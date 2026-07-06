@@ -1,0 +1,24 @@
+//! # tessera-core
+//!
+//! Foundational, storage-agnostic layer of Tessera: domain types, configuration,
+//! the error taxonomy, and the traits every storage backend implements.
+//!
+//! This crate has **zero AI dependencies** and, together with `tessera-store`,
+//! forms the free/open (AGPL-3.0) standalone core — see the master spec §4.
+#![forbid(unsafe_code)]
+#![warn(missing_debug_implementations)]
+
+pub mod config;
+pub mod error;
+pub mod hash;
+pub mod model;
+pub mod store;
+
+pub use config::Config;
+pub use error::{Error, Result};
+pub use hash::{ContentHash, Phash};
+pub use model::{
+    Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,
+    PhotoId, PhotoStatus, SensitivityTier, Timestamp,
+};
+pub use store::{AlbumStore, NearDuplicate, PhotoStore};

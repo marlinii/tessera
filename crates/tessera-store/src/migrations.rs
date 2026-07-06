@@ -1,0 +1,30 @@
+//! A minimal, dependency-free migration runner keyed on SQLite's `user_version`.
+
+use rusqlite::Connection;
+use tessera_core::{Error, Result};
+
+/// Ordered schema migrations. The resulting `user_version` is the migration's
+/// index + 1, so appending a new entry is the only step needed to add a migration.
+const MIGRATIONS: &[&str] = &[
+    // v1 — INDEX layer (spec §7.1): the zero-AI free core schema.
+    include_str!("sql/0001_index_layer.sql"),
+];
+
+/// Apply every migration newer than the database's current `user_version`.
+pub fn run(conn: &Connection) -> Result<()> {
+    let current: i64 = conn
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(Error::storage)?;
+    let current = current as usize;
+
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+        let version = i + 1;
+        // Each migration is applied atomically, and `user_version` is bumped in the
+        // same transaction so a crash mid-migration never leaves a half-applied schema.
+        conn.execute_batch(&format!(
+            "BEGIN;\n{sql}\nPRAGMA user_version = {version};\nCOMMIT;"
+        ))
+        .map_err(Error::storage)?;
+    }
+    Ok(())
+}

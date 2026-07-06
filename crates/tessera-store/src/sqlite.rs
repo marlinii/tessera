@@ -1,0 +1,431 @@
+//! SQLite implementation of the `tessera-core` storage traits.
+
+use std::sync::{Mutex, MutexGuard};
+
+use rusqlite::functions::FunctionFlags;
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use tessera_core::{
+    Album, AlbumId, AlbumKind, AlbumStore, ContentHash, DeviceId, Error, ExifEntry, Location,
+    NearDuplicate, NewAlbum, NewPhoto, Phash, Photo, PhotoId, PhotoStatus, PhotoStore, Result,
+    SensitivityTier, Timestamp,
+};
+
+use crate::migrations;
+
+/// The columns of `photo`, in the order [`map_raw`] expects.
+const PHOTO_COLS: &str = "id, content_hash, phash, file_path, taken_at, imported_at, width, \
+                          height, mime, device_id, live_photo_pair_id, sensitivity_tier, \
+                          vaulted, status";
+
+/// A SQLite-backed Tessera store. Cloneable access is via `&self`; the connection
+/// is guarded by a mutex so the type is `Send + Sync` for the future daemon.
+#[derive(Debug)]
+pub struct SqliteStore {
+    conn: Mutex<Connection>,
+}
+
+impl SqliteStore {
+    /// Open (creating if needed) a database at `path` and run migrations.
+    pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self> {
+        let conn = Connection::open(path).map_err(Error::storage)?;
+        Self::init(conn)
+    }
+
+    /// Open a private in-memory database (used by tests and the example).
+    pub fn open_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory().map_err(Error::storage)?;
+        Self::init(conn)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.execute_batch("PRAGMA foreign_keys = ON;\nPRAGMA journal_mode = WAL;")
+            .map_err(Error::storage)?;
+        register_functions(&conn)?;
+        migrations::run(&conn)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Connection> {
+        // Recover from a poisoned mutex rather than cascading the panic.
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Rebuild the full-text row for a photo from its filename, location, and EXIF.
+    fn reindex_fts(conn: &Connection, id: PhotoId) -> Result<()> {
+        let file_path: Option<String> = conn
+            .query_row("SELECT file_path FROM photo WHERE id = ?1", [id.0], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(Error::storage)?;
+        let Some(file_path) = file_path else {
+            return Ok(());
+        };
+
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(name) = std::path::Path::new(&file_path)
+            .file_name()
+            .and_then(|s| s.to_str())
+        {
+            parts.push(name.to_string());
+        }
+        parts.push(file_path);
+
+        if let Some((place, admin, country)) = conn
+            .query_row(
+                "SELECT place_name, admin_area, country FROM location WHERE photo_id = ?1",
+                [id.0],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(Error::storage)?
+        {
+            parts.extend([place, admin, country].into_iter().flatten());
+        }
+
+        {
+            let mut stmt = conn
+                .prepare("SELECT value FROM exif WHERE photo_id = ?1")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([id.0], |r| r.get::<_, String>(0))
+                .map_err(Error::storage)?;
+            for v in rows {
+                parts.push(v.map_err(Error::storage)?);
+            }
+        }
+
+        let body = parts.join(" ");
+        conn.execute("DELETE FROM photo_fts WHERE photo_id = ?1", [id.0])
+            .map_err(Error::storage)?;
+        conn.execute(
+            "INSERT INTO photo_fts (photo_id, body) VALUES (?1, ?2)",
+            params![id.0, body],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+}
+
+/// Native-typed projection of a `photo` row, converted to [`Photo`] by [`raw_to_photo`].
+struct RawPhoto {
+    id: i64,
+    content_hash: Vec<u8>,
+    phash: Option<i64>,
+    file_path: String,
+    taken_at: Option<i64>,
+    imported_at: i64,
+    width: Option<i64>,
+    height: Option<i64>,
+    mime: String,
+    device_id: Option<String>,
+    live_photo_pair_id: Option<String>,
+    sensitivity_tier: String,
+    vaulted: i64,
+    status: String,
+}
+
+fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
+    Ok(RawPhoto {
+        id: row.get(0)?,
+        content_hash: row.get(1)?,
+        phash: row.get(2)?,
+        file_path: row.get(3)?,
+        taken_at: row.get(4)?,
+        imported_at: row.get(5)?,
+        width: row.get(6)?,
+        height: row.get(7)?,
+        mime: row.get(8)?,
+        device_id: row.get(9)?,
+        live_photo_pair_id: row.get(10)?,
+        sensitivity_tier: row.get(11)?,
+        vaulted: row.get(12)?,
+        status: row.get(13)?,
+    })
+}
+
+fn raw_to_photo(raw: RawPhoto) -> Result<Photo> {
+    Ok(Photo {
+        id: PhotoId(raw.id),
+        content_hash: ContentHash::from_slice(&raw.content_hash)?,
+        phash: raw.phash.map(Phash::from_i64),
+        file_path: raw.file_path,
+        taken_at: raw.taken_at.map(Timestamp),
+        imported_at: Timestamp(raw.imported_at),
+        width: raw.width.map(|v| v as u32),
+        height: raw.height.map(|v| v as u32),
+        mime: raw.mime,
+        device_id: raw.device_id.map(DeviceId),
+        live_photo_pair_id: raw.live_photo_pair_id,
+        sensitivity_tier: SensitivityTier::parse(&raw.sensitivity_tier)?,
+        vaulted: raw.vaulted != 0,
+        status: PhotoStatus::parse(&raw.status)?,
+    })
+}
+
+fn register_functions(conn: &Connection) -> Result<()> {
+    // hamming(a, b): popcount of the XOR of two i64-encoded perceptual hashes.
+    conn.create_scalar_function(
+        "hamming",
+        2,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| {
+            let a: i64 = ctx.get(0)?;
+            let b: i64 = ctx.get(1)?;
+            Ok(i64::from((a ^ b).count_ones()))
+        },
+    )
+    .map_err(Error::storage)?;
+    Ok(())
+}
+
+impl PhotoStore for SqliteStore {
+    fn insert_photo(&self, new: &NewPhoto) -> Result<PhotoId> {
+        let conn = self.lock();
+        let imported = new.imported_at.unwrap_or_else(Timestamp::now);
+        let ch = new.content_hash.as_slice();
+        let phash = new.phash.map(Phash::to_i64);
+        let taken = new.taken_at.map(|t| t.0);
+        let device = new.device_id.as_ref().map(|d| d.0.as_str());
+        let tier = new.sensitivity_tier.as_str();
+        let status = PhotoStatus::Active.as_str();
+
+        conn.execute(
+            "INSERT INTO photo
+               (content_hash, phash, file_path, taken_at, imported_at, width, height, mime,
+                device_id, live_photo_pair_id, sensitivity_tier, vaulted, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                ch,
+                phash,
+                &new.file_path,
+                taken,
+                imported.0,
+                new.width,
+                new.height,
+                &new.mime,
+                device,
+                &new.live_photo_pair_id,
+                tier,
+                new.vaulted as i64,
+                status,
+            ],
+        )
+        .map_err(Error::storage)?;
+
+        let id = PhotoId(conn.last_insert_rowid());
+        Self::reindex_fts(&conn, id)?;
+        Ok(id)
+    }
+
+    fn get_photo(&self, id: PhotoId) -> Result<Option<Photo>> {
+        let conn = self.lock();
+        let raw = conn
+            .query_row(
+                &format!("SELECT {PHOTO_COLS} FROM photo WHERE id = ?1"),
+                [id.0],
+                map_raw,
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        raw.map(raw_to_photo).transpose()
+    }
+
+    fn find_by_content_hash(&self, hash: &ContentHash) -> Result<Option<Photo>> {
+        let conn = self.lock();
+        let raw = conn
+            .query_row(
+                &format!("SELECT {PHOTO_COLS} FROM photo WHERE content_hash = ?1"),
+                [hash.as_slice()],
+                map_raw,
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        raw.map(raw_to_photo).transpose()
+    }
+
+    fn find_near_duplicates(&self, phash: Phash, max_distance: u32) -> Result<Vec<NearDuplicate>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {PHOTO_COLS}, hamming(phash, ?1) AS dist
+                 FROM photo
+                 WHERE phash IS NOT NULL AND hamming(phash, ?1) <= ?2
+                 ORDER BY dist ASC, id ASC"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map(params![phash.to_i64(), i64::from(max_distance)], |row| {
+                Ok((map_raw(row)?, row.get::<_, i64>(14)?))
+            })
+            .map_err(Error::storage)?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            let (raw, dist) = r.map_err(Error::storage)?;
+            out.push(NearDuplicate {
+                photo: raw_to_photo(raw)?,
+                distance: dist as u32,
+            });
+        }
+        Ok(out)
+    }
+
+    fn search(&self, query: &str, limit: usize) -> Result<Vec<PhotoId>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT photo_id FROM photo_fts WHERE photo_fts MATCH ?1 ORDER BY rank LIMIT ?2",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map(params![query, limit as i64], |row| row.get::<_, i64>(0))
+            .map_err(Error::storage)?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(PhotoId(r.map_err(Error::storage)?));
+        }
+        Ok(out)
+    }
+
+    fn set_location(&self, photo: PhotoId, location: &Location) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO location
+               (photo_id, lat, lon, alt, geohash, place_name, admin_area, country)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(photo_id) DO UPDATE SET
+               lat = excluded.lat, lon = excluded.lon, alt = excluded.alt,
+               geohash = excluded.geohash, place_name = excluded.place_name,
+               admin_area = excluded.admin_area, country = excluded.country",
+            params![
+                photo.0,
+                location.lat,
+                location.lon,
+                location.alt,
+                &location.geohash,
+                &location.place_name,
+                &location.admin_area,
+                &location.country,
+            ],
+        )
+        .map_err(Error::storage)?;
+        Self::reindex_fts(&conn, photo)?;
+        Ok(())
+    }
+
+    fn add_exif(&self, photo: PhotoId, entries: &[ExifEntry]) -> Result<()> {
+        let conn = self.lock();
+        {
+            let mut stmt = conn
+                .prepare("INSERT INTO exif (photo_id, key, value) VALUES (?1, ?2, ?3)")
+                .map_err(Error::storage)?;
+            for e in entries {
+                stmt.execute(params![photo.0, &e.key, &e.value])
+                    .map_err(Error::storage)?;
+            }
+        }
+        Self::reindex_fts(&conn, photo)?;
+        Ok(())
+    }
+
+    fn count(&self) -> Result<u64> {
+        let conn = self.lock();
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM photo", [], |r| r.get(0))
+            .map_err(Error::storage)?;
+        Ok(n as u64)
+    }
+}
+
+impl AlbumStore for SqliteStore {
+    fn create_album(&self, new: &NewAlbum) -> Result<AlbumId> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO album (name, kind, rule_json, owner_identity) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                &new.name,
+                new.kind.as_str(),
+                &new.rule_json,
+                &new.owner_identity
+            ],
+        )
+        .map_err(Error::storage)?;
+        Ok(AlbumId(conn.last_insert_rowid()))
+    }
+
+    fn get_album(&self, id: AlbumId) -> Result<Option<Album>> {
+        let conn = self.lock();
+        let row = conn
+            .query_row(
+                "SELECT id, name, kind, rule_json, owner_identity FROM album WHERE id = ?1",
+                [id.0],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(Error::storage)?;
+
+        match row {
+            None => Ok(None),
+            Some((aid, name, kind, rule_json, owner_identity)) => Ok(Some(Album {
+                id: AlbumId(aid),
+                name,
+                kind: AlbumKind::parse(&kind)?,
+                rule_json,
+                owner_identity,
+            })),
+        }
+    }
+
+    fn add_photo_to_album(
+        &self,
+        album: AlbumId,
+        photo: PhotoId,
+        added_by: Option<&str>,
+    ) -> Result<()> {
+        let conn = self.lock();
+        // OR IGNORE makes re-adding idempotent; foreign-key violations still error.
+        conn.execute(
+            "INSERT OR IGNORE INTO album_photo (album_id, photo_id, added_by, added_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![album.0, photo.0, added_by, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn album_photos(&self, album: AlbumId) -> Result<Vec<PhotoId>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT photo_id FROM album_photo WHERE album_id = ?1 ORDER BY added_at, photo_id",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([album.0], |r| r.get::<_, i64>(0))
+            .map_err(Error::storage)?;
+
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(PhotoId(r.map_err(Error::storage)?));
+        }
+        Ok(out)
+    }
+}

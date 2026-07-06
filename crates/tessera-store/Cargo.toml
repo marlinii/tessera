@@ -1,0 +1,12 @@
+[package]
+name = "tessera-store"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "SQLite-backed storage for Tessera: schema, migrations, and the typed query API. Zero AI dependencies."
+
+[dependencies]
+tessera-core = { path = "../tessera-core" }
+rusqlite.workspace = true

@@ -1,0 +1,11 @@
+//! # tessera-store
+//!
+//! SQLite-backed implementation of the `tessera-core` storage traits: schema,
+//! migrations, and a typed query API. **Zero AI dependencies** — together with
+//! `tessera-core` this is the free/open standalone core (master spec §4).
+#![forbid(unsafe_code)]
+
+mod migrations;
+mod sqlite;
+
+pub use sqlite::SqliteStore;

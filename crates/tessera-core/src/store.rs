@@ -1,0 +1,62 @@
+//! Storage traits. Backends live behind these so the same callers run on SQLite
+//! (personal) or Postgres (enterprise) without change — spec §4, Design Law 11.
+
+use crate::error::Result;
+use crate::hash::{ContentHash, Phash};
+use crate::model::{Album, AlbumId, ExifEntry, Location, NewAlbum, NewPhoto, Photo, PhotoId};
+
+/// A near-duplicate match: a photo and its Hamming distance from the query hash.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NearDuplicate {
+    /// The matched photo.
+    pub photo: Photo,
+    /// Bit distance from the query perceptual hash (0 = identical).
+    pub distance: u32,
+}
+
+/// The core photo index.
+pub trait PhotoStore {
+    /// Insert a photo and return its new id. Also updates the full-text index.
+    fn insert_photo(&self, new: &NewPhoto) -> Result<PhotoId>;
+
+    /// Fetch a photo by id.
+    fn get_photo(&self, id: PhotoId) -> Result<Option<Photo>>;
+
+    /// Exact-duplicate lookup by BLAKE3 content hash.
+    fn find_by_content_hash(&self, hash: &ContentHash) -> Result<Option<Photo>>;
+
+    /// Near-duplicate lookup by perceptual hash within `max_distance` bits, closest first.
+    fn find_near_duplicates(&self, phash: Phash, max_distance: u32) -> Result<Vec<NearDuplicate>>;
+
+    /// Full-text search over indexed photo text (filename, place, EXIF); ids by relevance.
+    fn search(&self, query: &str, limit: usize) -> Result<Vec<PhotoId>>;
+
+    /// Attach or replace a photo's reverse-geocoded location.
+    fn set_location(&self, photo: PhotoId, location: &Location) -> Result<()>;
+
+    /// Append EXIF entries for a photo.
+    fn add_exif(&self, photo: PhotoId, entries: &[ExifEntry]) -> Result<()>;
+
+    /// Total number of photos (any status).
+    fn count(&self) -> Result<u64>;
+}
+
+/// Album structures — manual, smart, and shared (spec §7.1).
+pub trait AlbumStore {
+    /// Create an album and return its id.
+    fn create_album(&self, new: &NewAlbum) -> Result<AlbumId>;
+
+    /// Fetch an album by id.
+    fn get_album(&self, id: AlbumId) -> Result<Option<Album>>;
+
+    /// Add a photo to an album (idempotent). Fails if either does not exist.
+    fn add_photo_to_album(
+        &self,
+        album: AlbumId,
+        photo: PhotoId,
+        added_by: Option<&str>,
+    ) -> Result<()>;
+
+    /// List a album's photo ids in insertion order.
+    fn album_photos(&self, album: AlbumId) -> Result<Vec<PhotoId>>;
+}
