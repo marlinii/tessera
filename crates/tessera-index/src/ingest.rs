@@ -5,6 +5,7 @@ use std::path::Path;
 use tessera_core::{JobStore, NewPhoto, PhotoId, PhotoStore, Result};
 
 use crate::exif::read_exif;
+use crate::geocode::ReverseGeocoder;
 use crate::hash::{content_hash_file, perceptual_hash};
 use crate::walk::walk_images;
 
@@ -35,15 +36,24 @@ pub struct ScanStats {
 #[derive(Debug)]
 pub struct Indexer<'a, S> {
     store: &'a S,
+    geocoder: ReverseGeocoder,
 }
 
 impl<'a, S> Indexer<'a, S>
 where
     S: PhotoStore + JobStore,
 {
-    /// Create an indexer over `store`.
+    /// Create an indexer over `store`, using the bundled reverse geocoder.
     pub fn new(store: &'a S) -> Self {
-        Self { store }
+        Self {
+            store,
+            geocoder: ReverseGeocoder::bundled(),
+        }
+    }
+
+    /// Create an indexer with a custom reverse geocoder (e.g. a larger dataset).
+    pub fn with_geocoder(store: &'a S, geocoder: ReverseGeocoder) -> Self {
+        Self { store, geocoder }
     }
 
     /// Walk `root`, enqueue an ingest job per discovered image, then drain the queue.
@@ -100,8 +110,9 @@ where
         }
 
         let id = self.store.insert_photo(&new)?;
-        if let Some(location) = &exif.location {
-            self.store.set_location(id, location)?;
+        if let Some(mut location) = exif.location {
+            self.geocoder.enrich(&mut location);
+            self.store.set_location(id, &location)?;
         }
         if !exif.entries.is_empty() {
             self.store.add_exif(id, &exif.entries)?;

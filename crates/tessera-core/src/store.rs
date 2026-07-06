@@ -39,6 +39,17 @@ pub trait PhotoStore {
 
     /// Total number of photos (any status).
     fn count(&self) -> Result<u64>;
+
+    /// All active photos with a known capture time, ordered by capture time.
+    ///
+    /// Used by the burst / Live-Photo grouping pass; may be large (batch use).
+    fn list_active_by_time(&self) -> Result<Vec<Photo>>;
+
+    /// Set a photo's burst / Live-Photo group id (`live_photo_pair_id`).
+    fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()>;
+
+    /// The photo ids in a burst / Live-Photo group, in capture order.
+    fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>>;
 }
 
 /// Album structures — manual, smart, and shared (spec §7.1).

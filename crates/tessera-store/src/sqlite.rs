@@ -187,6 +187,25 @@ fn register_functions(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Turn arbitrary user input into a safe FTS5 query: each alphanumeric token is
+/// quoted and implicitly ANDed, so punctuation and FTS operators in user input
+/// can never cause a query syntax error.
+fn build_fts_query(input: &str) -> String {
+    let mut out = String::new();
+    for token in input
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+    {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push('"');
+        out.push_str(token);
+        out.push('"');
+    }
+    out
+}
+
 impl PhotoStore for SqliteStore {
     fn insert_photo(&self, new: &NewPhoto) -> Result<PhotoId> {
         let conn = self.lock();
@@ -280,6 +299,10 @@ impl PhotoStore for SqliteStore {
     }
 
     fn search(&self, query: &str, limit: usize) -> Result<Vec<PhotoId>> {
+        let fts = build_fts_query(query);
+        if fts.is_empty() {
+            return Ok(Vec::new());
+        }
         let conn = self.lock();
         let mut stmt = conn
             .prepare(
@@ -287,7 +310,7 @@ impl PhotoStore for SqliteStore {
             )
             .map_err(Error::storage)?;
         let rows = stmt
-            .query_map(params![query, limit as i64], |row| row.get::<_, i64>(0))
+            .query_map(params![fts, limit as i64], |row| row.get::<_, i64>(0))
             .map_err(Error::storage)?;
 
         let mut out = Vec::new();
@@ -344,6 +367,48 @@ impl PhotoStore for SqliteStore {
             .query_row("SELECT COUNT(*) FROM photo", [], |r| r.get(0))
             .map_err(Error::storage)?;
         Ok(n as u64)
+    }
+
+    fn list_active_by_time(&self) -> Result<Vec<Photo>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {PHOTO_COLS} FROM photo
+                 WHERE status = 'active' AND taken_at IS NOT NULL
+                 ORDER BY taken_at, id"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt.query_map([], map_raw).map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(raw_to_photo(r.map_err(Error::storage)?)?);
+        }
+        Ok(out)
+    }
+
+    fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE photo SET live_photo_pair_id = ?2 WHERE id = ?1",
+            params![photo.0, group],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT id FROM photo WHERE live_photo_pair_id = ?1 ORDER BY taken_at, id")
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([group], |r| r.get::<_, i64>(0))
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(PhotoId(r.map_err(Error::storage)?));
+        }
+        Ok(out)
     }
 }
 
@@ -427,5 +492,19 @@ impl AlbumStore for SqliteStore {
             out.push(PhotoId(r.map_err(Error::storage)?));
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod fts_tests {
+    use super::build_fts_query;
+
+    #[test]
+    fn builds_and_sanitizes_queries() {
+        assert_eq!(build_fts_query("beach"), "\"beach\"");
+        assert_eq!(build_fts_query("red truck"), "\"red\" \"truck\"");
+        assert_eq!(build_fts_query("EOS-R5"), "\"EOS\" \"R5\"");
+        assert_eq!(build_fts_query("   "), "");
+        assert_eq!(build_fts_query("!@#$"), "");
     }
 }

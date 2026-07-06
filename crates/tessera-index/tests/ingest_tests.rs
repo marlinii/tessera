@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use image::{Rgb, RgbImage};
-use tessera_core::{JobStore, PhotoStore, Timestamp};
+use tessera_core::{ContentHash, JobStore, NewPhoto, Phash, PhotoStore, Timestamp};
 use tessera_index::exif::read_exif;
 use tessera_index::Indexer;
 use tessera_store::SqliteStore;
@@ -94,4 +94,63 @@ fn ingesting_the_fixture_records_time_and_indexes_exif() {
     assert!(!ids.is_empty(), "EXIF date should be searchable via FTS");
     let photo = store.get_photo(ids[0]).unwrap().unwrap();
     assert_eq!(photo.taken_at, Some(Timestamp(1_720_096_200_000)));
+}
+
+#[test]
+fn reverse_geocode_makes_place_searchable() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    Indexer::new(&store)
+        .scan(fixture().parent().unwrap())
+        .unwrap();
+
+    // The fixture's GPS (Santa Monica) is reverse-geocoded to a searchable place name.
+    let ids = store.search("Monica", 10).unwrap();
+    assert!(
+        !ids.is_empty(),
+        "GPS should resolve to a searchable place name"
+    );
+}
+
+#[test]
+fn groups_time_adjacent_bursts() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let base = 1_720_096_200_000i64;
+    let mk = |seed: u8, offset_ms: i64| {
+        let mut p = NewPhoto::new(
+            ContentHash::from_bytes([seed; 32]),
+            format!("/p/{seed}.jpg"),
+            "image/jpeg",
+        );
+        p.taken_at = Some(Timestamp(base + offset_ms));
+        p.phash = Some(Phash(0x0F0F_0F0F_0F0F_0F0F));
+        store.insert_photo(&p).unwrap()
+    };
+
+    // Three frames within two seconds (a burst), then one ten minutes later.
+    let a = mk(1, 0);
+    let b = mk(2, 1_000);
+    let c = mk(3, 1_800);
+    let lone = mk(4, 600_000);
+
+    let groups = tessera_index::grouping::group_bursts(&store, 2_000, 16).unwrap();
+    assert_eq!(groups, 1);
+
+    let group = store.get_photo(a).unwrap().unwrap().live_photo_pair_id;
+    assert!(group.is_some());
+    assert_eq!(
+        store.get_photo(b).unwrap().unwrap().live_photo_pair_id,
+        group
+    );
+    assert_eq!(
+        store.get_photo(c).unwrap().unwrap().live_photo_pair_id,
+        group
+    );
+    assert_eq!(
+        store.get_photo(lone).unwrap().unwrap().live_photo_pair_id,
+        None
+    );
+    assert_eq!(
+        store.photos_in_group(&group.unwrap()).unwrap(),
+        vec![a, b, c]
+    );
 }

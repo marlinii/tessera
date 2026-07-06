@@ -1,0 +1,56 @@
+# Bundled reverse-geocode dataset: name<TAB>admin<TAB>country<TAB>lat<TAB>lon
+# A compact starter set of major places. Replace with a full GeoNames export
+# (e.g. cities1000, same columns) to widen coverage — the geocoder is agnostic.
+Santa Monica	California	United States	34.0195	-118.4912
+Los Angeles	California	United States	34.0522	-118.2437
+San Francisco	California	United States	37.7749	-122.4194
+San Diego	California	United States	32.7157	-117.1611
+Seattle	Washington	United States	47.6062	-122.3321
+Portland	Oregon	United States	45.5152	-122.6784
+Las Vegas	Nevada	United States	36.1699	-115.1398
+Phoenix	Arizona	United States	33.4484	-112.0740
+Denver	Colorado	United States	39.7392	-104.9903
+Austin	Texas	United States	30.2672	-97.7431
+Dallas	Texas	United States	32.7767	-96.7970
+Houston	Texas	United States	29.7604	-95.3698
+Chicago	Illinois	United States	41.8781	-87.6298
+Springfield	Illinois	United States	39.7817	-89.6501
+Minneapolis	Minnesota	United States	44.9778	-93.2650
+Miami	Florida	United States	25.7617	-80.1918
+Atlanta	Georgia	United States	33.7490	-84.3880
+Washington	District of Columbia	United States	38.9072	-77.0369
+New York	New York	United States	40.7128	-74.0060
+Boston	Massachusetts	United States	42.3601	-71.0589
+Toronto	Ontario	Canada	43.6532	-79.3832
+Vancouver	British Columbia	Canada	49.2827	-123.1207
+Mexico City	Mexico City	Mexico	19.4326	-99.1332
+Sao Paulo	Sao Paulo	Brazil	-23.5505	-46.6333
+Buenos Aires	Buenos Aires	Argentina	-34.6037	-58.3816
+Lima	Lima	Peru	-12.0464	-77.0428
+London	England	United Kingdom	51.5074	-0.1278
+Paris	Ile-de-France	France	48.8566	2.3522
+Madrid	Madrid	Spain	40.4168	-3.7038
+Barcelona	Catalonia	Spain	41.3874	2.1686
+Rome	Lazio	Italy	41.9028	12.4964
+Berlin	Berlin	Germany	52.5200	13.4050
+Amsterdam	North Holland	Netherlands	52.3676	4.9041
+Zurich	Zurich	Switzerland	47.3769	8.5417
+Stockholm	Stockholm	Sweden	59.3293	18.0686
+Moscow	Moscow	Russia	55.7558	37.6173
+Istanbul	Istanbul	Turkey	41.0082	28.9784
+Dubai	Dubai	United Arab Emirates	25.2048	55.2708
+Cairo	Cairo	Egypt	30.0444	31.2357
+Nairobi	Nairobi	Kenya	-1.2921	36.8219
+Cape Town	Western Cape	South Africa	-33.9249	18.4241
+Mumbai	Maharashtra	India	19.0760	72.8777
+Delhi	Delhi	India	28.7041	77.1025
+Bangkok	Bangkok	Thailand	13.7563	100.5018
+Singapore	Singapore	Singapore	1.3521	103.8198
+Hong Kong	Hong Kong	China	22.3193	114.1694
+Shanghai	Shanghai	China	31.2304	121.4737
+Beijing	Beijing	China	39.9042	116.4074
+Tokyo	Tokyo	Japan	35.6762	139.6503
+Seoul	Seoul	South Korea	37.5665	126.9780
+Sydney	New South Wales	Australia	-33.8688	151.2093
+Melbourne	Victoria	Australia	-37.8136	144.9631
+Auckland	Auckland	New Zealand	-36.8485	174.7633
