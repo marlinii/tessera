@@ -1,0 +1,28 @@
+[package]
+name = "tessera-index"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Tessera ingestion: filesystem walk, BLAKE3 + perceptual hashing, EXIF extraction, and a resumable ingest pipeline over the job queue. Zero AI dependencies."
+
+[dependencies]
+tessera-core = { path = "../tessera-core" }
+blake3 = "1"
+walkdir = "2"
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "gif",
+    "bmp",
+    "tiff",
+    "webp",
+] }
+kexif = { package = "kamadak-exif", version = "0.6" }
+time = "0.3"
+
+[dev-dependencies]
+tessera-store = { path = "../tessera-store" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+tempfile = "3"

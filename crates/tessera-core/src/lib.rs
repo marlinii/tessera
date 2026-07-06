@@ -11,12 +11,14 @@
 pub mod config;
 pub mod error;
 pub mod hash;
+pub mod job;
 pub mod model;
 pub mod store;
 
 pub use config::Config;
 pub use error::{Error, Result};
 pub use hash::{ContentHash, Phash};
+pub use job::{Job, JobId, JobState, JobStore};
 pub use model::{
     Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,
     PhotoId, PhotoStatus, SensitivityTier, Timestamp,

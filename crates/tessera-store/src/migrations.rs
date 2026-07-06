@@ -8,6 +8,8 @@ use tessera_core::{Error, Result};
 const MIGRATIONS: &[&str] = &[
     // v1 — INDEX layer (spec §7.1): the zero-AI free core schema.
     include_str!("sql/0001_index_layer.sql"),
+    // v2 — job queue (spec §7.1 `job`): resumable background work.
+    include_str!("sql/0002_job_queue.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

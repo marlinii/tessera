@@ -1,0 +1,130 @@
+//! The resumable ingest pipeline: walk → enqueue → drain, one file at a time.
+
+use std::path::Path;
+
+use tessera_core::{JobStore, NewPhoto, PhotoId, PhotoStore, Result};
+
+use crate::exif::read_exif;
+use crate::hash::{content_hash_file, perceptual_hash};
+use crate::walk::walk_images;
+
+/// The job kind used for ingestion work.
+pub const INGEST_KIND: &str = "ingest";
+
+/// The result of ingesting a single file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    /// A new photo was imported with this id.
+    Imported(PhotoId),
+    /// The file's content hash already existed; nothing was inserted.
+    SkippedDuplicate,
+}
+
+/// Aggregate results of a scan or drain.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct ScanStats {
+    /// Newly imported photos.
+    pub imported: u64,
+    /// Files skipped as exact duplicates.
+    pub skipped: u64,
+    /// Files that errored during ingestion.
+    pub failed: u64,
+}
+
+/// Drives ingestion over any store implementing both the photo and job traits.
+#[derive(Debug)]
+pub struct Indexer<'a, S> {
+    store: &'a S,
+}
+
+impl<'a, S> Indexer<'a, S>
+where
+    S: PhotoStore + JobStore,
+{
+    /// Create an indexer over `store`.
+    pub fn new(store: &'a S) -> Self {
+        Self { store }
+    }
+
+    /// Walk `root`, enqueue an ingest job per discovered image, then drain the queue.
+    pub fn scan(&self, root: impl AsRef<Path>) -> Result<ScanStats> {
+        // Recover anything left `running` by a previous crashed run.
+        self.store.requeue_stale_running(INGEST_KIND)?;
+        for path in walk_images(root.as_ref()) {
+            self.store.enqueue(INGEST_KIND, &path.to_string_lossy())?;
+        }
+        self.drain()
+    }
+
+    /// Process pending ingest jobs until the queue is empty. Safe to call after a
+    /// crash or restart — persisted jobs resume from where they stopped.
+    pub fn drain(&self) -> Result<ScanStats> {
+        let mut stats = ScanStats::default();
+        while let Some(job) = self.store.claim_next(INGEST_KIND)? {
+            match self.ingest_file(Path::new(&job.payload)) {
+                Ok(Outcome::Imported(_)) => {
+                    stats.imported += 1;
+                    self.store.complete(job.id)?;
+                }
+                Ok(Outcome::SkippedDuplicate) => {
+                    stats.skipped += 1;
+                    self.store.complete(job.id)?;
+                }
+                Err(e) => {
+                    stats.failed += 1;
+                    self.store.fail(job.id, &e.to_string(), false)?;
+                }
+            }
+        }
+        Ok(stats)
+    }
+
+    /// Ingest one file: hash, dedup, decode (dimensions + perceptual hash), extract
+    /// EXIF, then persist the photo plus its location and EXIF facts.
+    pub fn ingest_file(&self, path: &Path) -> Result<Outcome> {
+        let content_hash = content_hash_file(path)?;
+        if self.store.find_by_content_hash(&content_hash)?.is_some() {
+            return Ok(Outcome::SkippedDuplicate);
+        }
+
+        let bytes = std::fs::read(path)?;
+        let exif = read_exif(&bytes);
+
+        let mut new = NewPhoto::new(content_hash, path.to_string_lossy(), mime_for(path));
+        new.taken_at = exif.taken_at;
+        // Decode for dimensions + perceptual hash; tolerate undecodable/unsupported files.
+        if let Ok(img) = image::load_from_memory(&bytes) {
+            new.width = Some(img.width());
+            new.height = Some(img.height());
+            new.phash = Some(perceptual_hash(&img));
+        }
+
+        let id = self.store.insert_photo(&new)?;
+        if let Some(location) = &exif.location {
+            self.store.set_location(id, location)?;
+        }
+        if !exif.entries.is_empty() {
+            self.store.add_exif(id, &exif.entries)?;
+        }
+        Ok(Outcome::Imported(id))
+    }
+}
+
+/// Best-effort MIME type from a file extension.
+fn mime_for(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("gif") => "image/gif",
+        Some("bmp") => "image/bmp",
+        Some("tif" | "tiff") => "image/tiff",
+        Some("webp") => "image/webp",
+        Some("heic" | "heif") => "image/heic",
+        _ => "application/octet-stream",
+    }
+}
