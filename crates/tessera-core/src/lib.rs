@@ -14,6 +14,7 @@ pub mod hash;
 pub mod job;
 pub mod model;
 pub mod store;
+pub mod vector;
 
 pub use config::Config;
 pub use error::{Error, Result};
@@ -24,3 +25,4 @@ pub use model::{
     PhotoId, PhotoStatus, SensitivityTier, Timestamp,
 };
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
+pub use vector::{VectorHit, VectorStore};

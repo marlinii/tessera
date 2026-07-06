@@ -1,0 +1,23 @@
+[package]
+name = "tessera-ai"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Tessera AI enrichment (Pro tier): embeddings and semantic search. All AI/ML dependencies live here, keeping core/index/store zero-AI."
+
+[dependencies]
+tessera-core = { path = "../tessera-core" }
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "gif",
+    "bmp",
+    "tiff",
+    "webp",
+] }
+
+[dev-dependencies]
+tessera-store = { path = "../tessera-store" }
+tempfile = "3"

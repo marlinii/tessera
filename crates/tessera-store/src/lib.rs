@@ -8,5 +8,6 @@
 mod jobs;
 mod migrations;
 mod sqlite;
+mod vectors;
 
 pub use sqlite::SqliteStore;

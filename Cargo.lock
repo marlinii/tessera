@@ -844,6 +844,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tessera-ai"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "tempfile",
+ "tessera-core",
+ "tessera-store",
+]
+
+[[package]]
 name = "tessera-core"
 version = "0.1.0"
 dependencies = [

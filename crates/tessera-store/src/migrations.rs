@@ -13,6 +13,8 @@ const MIGRATIONS: &[&str] = &[
     // v3 — re-key the FTS index by rowid so re-index deletes are O(1) (was O(n),
     //      making bulk ingest O(n^2)).
     include_str!("sql/0003_fts_rowid.sql"),
+    // v4 — embedding vectors (spec §6.1): per-photo, per-model f32 blobs.
+    include_str!("sql/0004_embeddings.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
