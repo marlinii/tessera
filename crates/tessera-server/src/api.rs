@@ -29,6 +29,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/timeline", get(timeline))
         .route("/api/photos/:id", get(photo_details))
         .route("/api/photos/:id/file", get(photo_file))
+        .route("/api/photos/:id/thumb", get(photo_thumb))
         .route("/api/albums", get(list_albums).post(create_album))
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
@@ -240,6 +241,38 @@ async fn photo_file(State(st): State<AppState>, Path(id): Path<i64>) -> Result<R
     Ok(([(axum::http::header::CONTENT_TYPE, photo.mime)], bytes).into_response())
 }
 
+/// Serve a cached thumbnail, generating it on first request. Falls back to the
+/// original bytes if the image cannot be thumbnailed. Vaulted photos are hidden.
+async fn photo_thumb(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
+    let store = st.store.clone();
+    let thumbs = st.thumbs.clone();
+    let served = blocking(move || {
+        let Some(photo) = store.get_photo(PhotoId(id))? else {
+            return Ok(None);
+        };
+        if photo.vaulted {
+            return Ok(None);
+        }
+        let original = std::path::Path::new(&photo.file_path);
+        let result = match thumbs.ensure_from_file(&photo.content_hash, original) {
+            Ok(thumb) => (std::fs::read(&thumb)?, "image/jpeg".to_string()),
+            Err(_) => (std::fs::read(original)?, photo.mime),
+        };
+        Ok(Some(result))
+    })
+    .await?;
+
+    match served {
+        None => Err(ApiError::NotFound(format!("photo {id}"))),
+        Some((bytes, mime)) => {
+            Ok(([(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response())
+        }
+    }
+}
+
 async fn list_albums(State(st): State<AppState>) -> Result<Json<Vec<AlbumDto>>, ApiError> {
     let store = st.store.clone();
     let albums = blocking(move || store.list_albums()).await?;
@@ -311,6 +344,7 @@ struct ScanRequest {
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
     let events = st.events.clone();
+    let thumbs = st.thumbs.clone();
     let root = req.path;
 
     tokio::spawn(async move {
@@ -319,7 +353,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
         let root_for_task = root.clone();
 
         let joined = tokio::task::spawn_blocking(move || {
-            let indexer = Indexer::new(store.as_ref());
+            let indexer = Indexer::new(store.as_ref()).with_thumbnails(thumbs);
             indexer.scan_with(&root_for_task, |p| {
                 let _ = ev.send(progress_to_event(p));
             })

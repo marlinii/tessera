@@ -33,6 +33,7 @@ export const api = {
     getJson(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   photo: (id: number): Promise<PhotoDetails> => getJson(`/api/photos/${id}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
+  thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,
   albums: (): Promise<Album[]> => getJson('/api/albums'),
   album: (id: number): Promise<{ album: Album; photo_ids: number[] }> =>
     getJson(`/api/albums/${id}`),

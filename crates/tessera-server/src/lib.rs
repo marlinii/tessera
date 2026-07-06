@@ -12,3 +12,4 @@ mod state;
 pub use api::app;
 pub use events::ServerEvent;
 pub use state::AppState;
+pub use tessera_index::ThumbnailCache;

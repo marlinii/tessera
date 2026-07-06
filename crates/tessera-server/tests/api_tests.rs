@@ -8,7 +8,7 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use tessera_core::{ContentHash, NewPhoto, PhotoStore};
-use tessera_server::{app, AppState, ServerEvent};
+use tessera_server::{app, AppState, ServerEvent, ThumbnailCache};
 use tessera_store::SqliteStore;
 
 async fn body_json(resp: axum::response::Response) -> serde_json::Value {
@@ -22,13 +22,17 @@ fn photo(seed: u8, path: &str) -> NewPhoto {
     NewPhoto::new(ContentHash::from_bytes([seed; 32]), path, "image/jpeg")
 }
 
+fn thumbs() -> ThumbnailCache {
+    ThumbnailCache::new(std::env::temp_dir().join("tessera-test-thumbs"), 128)
+}
+
 #[tokio::test]
 async fn overview_search_and_photo_404() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     store
         .insert_photo(&photo(1, "/x/beach_sunset.jpg"))
         .unwrap();
-    let router = app(AppState::new(store));
+    let router = app(AppState::new(store, thumbs()));
 
     let resp = router
         .clone()
@@ -62,7 +66,7 @@ async fn overview_search_and_photo_404() {
 async fn album_create_list_and_membership() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let pid = store.insert_photo(&photo(2, "/x/a.jpg")).unwrap();
-    let router = app(AppState::new(store));
+    let router = app(AppState::new(store, thumbs()));
 
     let resp = router
         .clone()
@@ -119,7 +123,7 @@ async fn scan_streams_events_and_imports() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store);
+    let state = AppState::new(store, thumbs());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -173,7 +177,7 @@ async fn serves_photo_bytes_and_hides_vaulted() {
     np.vaulted = true;
     let vaulted_id = store.insert_photo(&np).unwrap();
 
-    let router = app(AppState::new(store));
+    let router = app(AppState::new(store, thumbs()));
 
     let resp = router
         .clone()
@@ -201,4 +205,41 @@ async fn serves_photo_bytes_and_hides_vaulted() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn serves_generated_thumbnail() {
+    let dir = tempfile::tempdir().unwrap();
+    let img_path = dir.path().join("pic.png");
+    image::RgbImage::from_pixel(300, 200, image::Rgb([90, 140, 90]))
+        .save(&img_path)
+        .unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let id = store
+        .insert_photo(&NewPhoto::new(
+            ContentHash::from_bytes([5; 32]),
+            img_path.to_string_lossy(),
+            "image/png",
+        ))
+        .unwrap();
+
+    let cache = ThumbnailCache::new(dir.path().join("thumbs"), 64);
+    let router = app(AppState::new(store, cache));
+
+    let resp = router
+        .oneshot(
+            Request::get(format!("/api/photos/{}/thumb", id.0))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "image/jpeg");
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    // A JPEG begins with the SOI marker.
+    assert_eq!(&bytes[0..2], &[0xFF, 0xD8]);
 }

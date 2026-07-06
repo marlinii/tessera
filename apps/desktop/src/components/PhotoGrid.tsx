@@ -27,7 +27,7 @@ export function PhotoGrid({
         >
           <img
             loading="lazy"
-            src={api.fileUrl(p.id)}
+            src={api.thumbUrl(p.id)}
             alt={p.file_path ? basename(p.file_path) : String(p.id)}
           />
           {p.group ? <span className="badge">burst</span> : null}

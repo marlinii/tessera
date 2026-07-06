@@ -104,10 +104,10 @@ impl SqliteStore {
         }
 
         let body = parts.join(" ");
-        conn.execute("DELETE FROM photo_fts WHERE photo_id = ?1", [id.0])
+        conn.execute("DELETE FROM photo_fts WHERE rowid = ?1", [id.0])
             .map_err(Error::storage)?;
         conn.execute(
-            "INSERT INTO photo_fts (photo_id, body) VALUES (?1, ?2)",
+            "INSERT INTO photo_fts (rowid, body) VALUES (?1, ?2)",
             params![id.0, body],
         )
         .map_err(Error::storage)?;
@@ -305,9 +305,7 @@ impl PhotoStore for SqliteStore {
         }
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
-                "SELECT photo_id FROM photo_fts WHERE photo_fts MATCH ?1 ORDER BY rank LIMIT ?2",
-            )
+            .prepare("SELECT rowid FROM photo_fts WHERE photo_fts MATCH ?1 ORDER BY rank LIMIT ?2")
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map(params![fts, limit as i64], |row| row.get::<_, i64>(0))

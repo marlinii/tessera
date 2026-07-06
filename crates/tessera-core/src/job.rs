@@ -76,6 +76,10 @@ pub trait JobStore {
     /// pending or running (dedup), otherwise the new job's id.
     fn enqueue(&self, kind: &str, payload: &str) -> Result<Option<JobId>>;
 
+    /// Enqueue many jobs in a single transaction (fast bulk enqueue for large scans).
+    /// Returns the number newly enqueued; duplicates of active payloads are skipped.
+    fn enqueue_batch(&self, kind: &str, payloads: &[String]) -> Result<u64>;
+
     /// Atomically claim the next pending job of `kind` (pending → running), if any.
     fn claim_next(&self, kind: &str) -> Result<Option<Job>>;
 

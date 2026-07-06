@@ -24,6 +24,28 @@ impl JobStore for SqliteStore {
         }
     }
 
+    fn enqueue_batch(&self, kind: &str, payloads: &[String]) -> Result<u64> {
+        let mut conn = self.lock();
+        let now = Timestamp::now().0;
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let mut inserted = 0u64;
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT OR IGNORE INTO job (kind, payload, state, attempts, created_at, updated_at)
+                     VALUES (?1, ?2, 'pending', 0, ?3, ?3)",
+                )
+                .map_err(Error::storage)?;
+            for payload in payloads {
+                inserted += stmt
+                    .execute(params![kind, payload, now])
+                    .map_err(Error::storage)? as u64;
+            }
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(inserted)
+    }
+
     fn claim_next(&self, kind: &str) -> Result<Option<Job>> {
         let conn = self.lock();
         let now = Timestamp::now().0;

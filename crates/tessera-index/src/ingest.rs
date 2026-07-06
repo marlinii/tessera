@@ -7,6 +7,7 @@ use tessera_core::{JobStore, NewPhoto, PhotoId, PhotoStore, Result};
 use crate::exif::read_exif;
 use crate::geocode::ReverseGeocoder;
 use crate::hash::{content_hash_file, perceptual_hash};
+use crate::thumbnail::ThumbnailCache;
 use crate::walk::walk_images;
 
 /// The job kind used for ingestion work.
@@ -61,6 +62,7 @@ pub enum Progress {
 pub struct Indexer<'a, S> {
     store: &'a S,
     geocoder: ReverseGeocoder,
+    thumbnails: Option<ThumbnailCache>,
 }
 
 impl<'a, S> Indexer<'a, S>
@@ -72,12 +74,23 @@ where
         Self {
             store,
             geocoder: ReverseGeocoder::bundled(),
+            thumbnails: None,
         }
     }
 
     /// Create an indexer with a custom reverse geocoder (e.g. a larger dataset).
     pub fn with_geocoder(store: &'a S, geocoder: ReverseGeocoder) -> Self {
-        Self { store, geocoder }
+        Self {
+            store,
+            geocoder,
+            thumbnails: None,
+        }
+    }
+
+    /// Attach a thumbnail cache so ingested photos get a cached preview generated.
+    pub fn with_thumbnails(mut self, cache: ThumbnailCache) -> Self {
+        self.thumbnails = Some(cache);
+        self
     }
 
     /// Walk `root`, enqueue an ingest job per discovered image, then drain the queue.
@@ -93,9 +106,11 @@ where
     ) -> Result<ScanStats> {
         // Recover anything left `running` by a previous crashed run.
         self.store.requeue_stale_running(INGEST_KIND)?;
-        for path in walk_images(root.as_ref()) {
-            self.store.enqueue(INGEST_KIND, &path.to_string_lossy())?;
-        }
+        let paths: Vec<String> = walk_images(root.as_ref())
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        self.store.enqueue_batch(INGEST_KIND, &paths)?;
         self.drain_with(on_progress)
     }
 
@@ -156,6 +171,10 @@ where
             new.width = Some(img.width());
             new.height = Some(img.height());
             new.phash = Some(perceptual_hash(&img));
+            if let Some(cache) = &self.thumbnails {
+                // Best-effort: a thumbnail failure must not fail ingestion.
+                let _ = cache.ensure_from_image(&content_hash, &img);
+            }
         }
 
         let id = self.store.insert_photo(&new)?;

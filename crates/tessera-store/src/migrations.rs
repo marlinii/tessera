@@ -10,6 +10,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0001_index_layer.sql"),
     // v2 — job queue (spec §7.1 `job`): resumable background work.
     include_str!("sql/0002_job_queue.sql"),
+    // v3 — re-key the FTS index by rowid so re-index deletes are O(1) (was O(n),
+    //      making bulk ingest O(n^2)).
+    include_str!("sql/0003_fts_rowid.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
