@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# The desktop app (Vite/React front-end + Tauri shell) is built with its own
+# toolchain (npm / tauri-cli), not cargo — keep it out of the workspace build.
+exclude = ["apps"]
 
 [workspace.package]
 edition = "2021"

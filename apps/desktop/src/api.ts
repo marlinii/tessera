@@ -1,0 +1,56 @@
+import type {
+  Album,
+  Overview,
+  PhotoDetails,
+  PhotoSummary,
+  ServerEvent,
+} from './types';
+
+const BASE: string = import.meta.env.VITE_TESSERA_API ?? 'http://127.0.0.1:4321';
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return (await res.json()) as T;
+}
+
+async function postJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return (await res.json()) as T;
+}
+
+/** Typed client for the tessera-server HTTP API + SSE event stream. */
+export const api = {
+  base: BASE,
+  overview: (): Promise<Overview> => getJson('/api/overview'),
+  timeline: (limit = 500): Promise<PhotoSummary[]> => getJson(`/api/timeline?limit=${limit}`),
+  search: (q: string, limit = 200): Promise<PhotoSummary[]> =>
+    getJson(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  photo: (id: number): Promise<PhotoDetails> => getJson(`/api/photos/${id}`),
+  fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
+  albums: (): Promise<Album[]> => getJson('/api/albums'),
+  album: (id: number): Promise<{ album: Album; photo_ids: number[] }> =>
+    getJson(`/api/albums/${id}`),
+  createAlbum: (name: string): Promise<{ id: number }> => postJson('/api/albums', { name }),
+  addToAlbum: (albumId: number, photoId: number): Promise<{ status: string }> =>
+    postJson(`/api/albums/${albumId}/photos`, { photo_id: photoId }),
+  startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
+
+  /** Subscribe to the live event stream; returns the `EventSource` to close. */
+  subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {
+    const es = new EventSource(`${BASE}/api/events`);
+    es.onmessage = (m: MessageEvent<string>) => {
+      try {
+        onEvent(JSON.parse(m.data) as ServerEvent);
+      } catch {
+        /* ignore malformed events */
+      }
+    };
+    return es;
+  },
+};

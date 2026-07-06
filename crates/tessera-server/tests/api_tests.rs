@@ -157,3 +157,48 @@ async fn scan_streams_events_and_imports() {
         .unwrap();
     assert_eq!(body_json(resp).await["photos"], 1);
 }
+
+#[tokio::test]
+async fn serves_photo_bytes_and_hides_vaulted() {
+    use std::io::Write;
+
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(b"PNG-BYTES-XYZ").unwrap();
+    let path = file.path().to_string_lossy().to_string();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let mut np = NewPhoto::new(ContentHash::from_bytes([9; 32]), path.clone(), "image/png");
+    let id = store.insert_photo(&np).unwrap();
+    np.content_hash = ContentHash::from_bytes([8; 32]);
+    np.vaulted = true;
+    let vaulted_id = store.insert_photo(&np).unwrap();
+
+    let router = app(AppState::new(store));
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/photos/{}/file", id.0))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers().get("content-type").unwrap(), "image/png");
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(&bytes[..], b"PNG-BYTES-XYZ");
+
+    // Vaulted content is not served.
+    let resp = router
+        .oneshot(
+            Request::get(format!("/api/photos/{}/file", vaulted_id.0))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

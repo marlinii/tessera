@@ -28,6 +28,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/search", get(search))
         .route("/api/timeline", get(timeline))
         .route("/api/photos/:id", get(photo_details))
+        .route("/api/photos/:id/file", get(photo_file))
         .route("/api/albums", get(list_albums).post(create_album))
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
@@ -223,6 +224,20 @@ async fn photo_details(
             "exif": exif,
         }))),
     }
+}
+
+/// Serve a photo's original bytes. Vaulted photos are invisible (Design Law 6).
+async fn photo_file(State(st): State<AppState>, Path(id): Path<i64>) -> Result<Response, ApiError> {
+    let store = st.store.clone();
+    let photo = blocking(move || store.get_photo(PhotoId(id))).await?;
+    let photo = match photo {
+        Some(p) if !p.vaulted => p,
+        _ => return Err(ApiError::NotFound(format!("photo {id}"))),
+    };
+    let bytes = tokio::fs::read(&photo.file_path)
+        .await
+        .map_err(|e| ApiError::Internal(format!("read {}: {e}", photo.file_path)))?;
+    Ok(([(axum::http::header::CONTENT_TYPE, photo.mime)], bytes).into_response())
 }
 
 async fn list_albums(State(st): State<AppState>) -> Result<Json<Vec<AlbumDto>>, ApiError> {
