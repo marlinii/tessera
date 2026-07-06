@@ -32,6 +32,30 @@ pub struct ScanStats {
     pub failed: u64,
 }
 
+/// A per-file progress event emitted during ingestion (for live UIs / event streams).
+#[derive(Clone, Debug)]
+pub enum Progress {
+    /// A file was imported as a new photo.
+    Imported {
+        /// The new photo's id.
+        id: PhotoId,
+        /// The source file path.
+        path: String,
+    },
+    /// A file was skipped as an exact duplicate.
+    Skipped {
+        /// The source file path.
+        path: String,
+    },
+    /// A file failed to ingest.
+    Failed {
+        /// The source file path.
+        path: String,
+        /// The error message.
+        error: String,
+    },
+}
+
 /// Drives ingestion over any store implementing both the photo and job traits.
 #[derive(Debug)]
 pub struct Indexer<'a, S> {
@@ -58,30 +82,55 @@ where
 
     /// Walk `root`, enqueue an ingest job per discovered image, then drain the queue.
     pub fn scan(&self, root: impl AsRef<Path>) -> Result<ScanStats> {
+        self.scan_with(root, |_| {})
+    }
+
+    /// Like [`Indexer::scan`], reporting per-file [`Progress`] to `on_progress`.
+    pub fn scan_with(
+        &self,
+        root: impl AsRef<Path>,
+        on_progress: impl FnMut(Progress),
+    ) -> Result<ScanStats> {
         // Recover anything left `running` by a previous crashed run.
         self.store.requeue_stale_running(INGEST_KIND)?;
         for path in walk_images(root.as_ref()) {
             self.store.enqueue(INGEST_KIND, &path.to_string_lossy())?;
         }
-        self.drain()
+        self.drain_with(on_progress)
     }
 
     /// Process pending ingest jobs until the queue is empty. Safe to call after a
     /// crash or restart — persisted jobs resume from where they stopped.
     pub fn drain(&self) -> Result<ScanStats> {
+        self.drain_with(|_| {})
+    }
+
+    /// Like [`Indexer::drain`], reporting per-file [`Progress`] to `on_progress`.
+    pub fn drain_with(&self, mut on_progress: impl FnMut(Progress)) -> Result<ScanStats> {
         let mut stats = ScanStats::default();
         while let Some(job) = self.store.claim_next(INGEST_KIND)? {
             match self.ingest_file(Path::new(&job.payload)) {
-                Ok(Outcome::Imported(_)) => {
+                Ok(Outcome::Imported(id)) => {
                     stats.imported += 1;
+                    on_progress(Progress::Imported {
+                        id,
+                        path: job.payload.clone(),
+                    });
                     self.store.complete(job.id)?;
                 }
                 Ok(Outcome::SkippedDuplicate) => {
                     stats.skipped += 1;
+                    on_progress(Progress::Skipped {
+                        path: job.payload.clone(),
+                    });
                     self.store.complete(job.id)?;
                 }
                 Err(e) => {
                     stats.failed += 1;
+                    on_progress(Progress::Failed {
+                        path: job.payload.clone(),
+                        error: e.to_string(),
+                    });
                     self.store.fail(job.id, &e.to_string(), false)?;
                 }
             }

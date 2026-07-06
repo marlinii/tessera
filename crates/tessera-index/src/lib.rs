@@ -14,4 +14,4 @@ pub mod ingest;
 pub mod walk;
 
 pub use geocode::ReverseGeocoder;
-pub use ingest::{Indexer, Outcome, ScanStats};
+pub use ingest::{Indexer, Outcome, Progress, ScanStats};

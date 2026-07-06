@@ -410,6 +410,48 @@ impl PhotoStore for SqliteStore {
         }
         Ok(out)
     }
+
+    fn get_location(&self, photo: PhotoId) -> Result<Option<Location>> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT lat, lon, alt, geohash, place_name, admin_area, country
+             FROM location WHERE photo_id = ?1",
+            [photo.0],
+            |r| {
+                Ok(Location {
+                    lat: r.get(0)?,
+                    lon: r.get(1)?,
+                    alt: r.get(2)?,
+                    geohash: r.get(3)?,
+                    place_name: r.get(4)?,
+                    admin_area: r.get(5)?,
+                    country: r.get(6)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Error::storage)
+    }
+
+    fn list_exif(&self, photo: PhotoId) -> Result<Vec<ExifEntry>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM exif WHERE photo_id = ?1 ORDER BY key")
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([photo.0], |r| {
+                Ok(ExifEntry {
+                    key: r.get(0)?,
+                    value: r.get(1)?,
+                })
+            })
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(Error::storage)?);
+        }
+        Ok(out)
+    }
 }
 
 impl AlbumStore for SqliteStore {
@@ -490,6 +532,36 @@ impl AlbumStore for SqliteStore {
         let mut out = Vec::new();
         for r in rows {
             out.push(PhotoId(r.map_err(Error::storage)?));
+        }
+        Ok(out)
+    }
+
+    fn list_albums(&self) -> Result<Vec<Album>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT id, name, kind, rule_json, owner_identity FROM album ORDER BY name")
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                ))
+            })
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (id, name, kind, rule_json, owner_identity) = r.map_err(Error::storage)?;
+            out.push(Album {
+                id: AlbumId(id),
+                name,
+                kind: AlbumKind::parse(&kind)?,
+                rule_json,
+                owner_identity,
+            });
         }
         Ok(out)
     }

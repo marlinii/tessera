@@ -1,0 +1,354 @@
+//! HTTP routes, handlers, and DTOs.
+
+use std::convert::Infallible;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt};
+use tower_http::cors::CorsLayer;
+
+use tessera_core::{Album, AlbumId, AlbumStore, NewAlbum, Photo, PhotoId, PhotoStore};
+use tessera_index::{Indexer, Progress};
+
+use crate::events::ServerEvent;
+use crate::state::AppState;
+
+/// Build the application router.
+pub fn app(state: AppState) -> Router {
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/overview", get(overview))
+        .route("/api/search", get(search))
+        .route("/api/timeline", get(timeline))
+        .route("/api/photos/:id", get(photo_details))
+        .route("/api/albums", get(list_albums).post(create_album))
+        .route("/api/albums/:id", get(get_album))
+        .route("/api/albums/:id/photos", post(add_to_album))
+        .route("/api/scan", post(scan))
+        .route("/api/events", get(event_stream))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+// ---------------------------------------------------------------------------
+// Error handling
+// ---------------------------------------------------------------------------
+
+/// A handler error mapped to an HTTP status + JSON body.
+enum ApiError {
+    NotFound(String),
+    Internal(String),
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            ApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+impl From<tessera_core::Error> for ApiError {
+    fn from(e: tessera_core::Error) -> Self {
+        match e {
+            tessera_core::Error::NotFound { .. } => ApiError::NotFound(e.to_string()),
+            other => ApiError::Internal(other.to_string()),
+        }
+    }
+}
+
+/// Run a blocking store closure on the blocking pool, mapping errors to [`ApiError`].
+async fn blocking<T, F>(f: F) -> Result<T, ApiError>
+where
+    F: FnOnce() -> tessera_core::Result<T> + Send + 'static,
+    T: Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ApiError::Internal(format!("task join error: {e}")))?
+        .map_err(ApiError::from)
+}
+
+// ---------------------------------------------------------------------------
+// DTOs
+// ---------------------------------------------------------------------------
+
+/// A compact photo record for list/search responses.
+#[derive(Serialize)]
+struct PhotoSummary {
+    id: i64,
+    file_path: String,
+    taken_at: Option<i64>,
+    imported_at: i64,
+    width: Option<u32>,
+    height: Option<u32>,
+    mime: String,
+    sensitivity_tier: String,
+    vaulted: bool,
+    group: Option<String>,
+}
+
+impl From<Photo> for PhotoSummary {
+    fn from(p: Photo) -> Self {
+        Self {
+            id: p.id.0,
+            file_path: p.file_path,
+            taken_at: p.taken_at.map(|t| t.0),
+            imported_at: p.imported_at.0,
+            width: p.width,
+            height: p.height,
+            mime: p.mime,
+            sensitivity_tier: p.sensitivity_tier.as_str().to_string(),
+            vaulted: p.vaulted,
+            group: p.live_photo_pair_id,
+        }
+    }
+}
+
+/// A compact album record.
+#[derive(Serialize)]
+struct AlbumDto {
+    id: i64,
+    name: String,
+    kind: String,
+}
+
+impl From<Album> for AlbumDto {
+    fn from(a: Album) -> Self {
+        Self {
+            id: a.id.0,
+            name: a.name,
+            kind: a.kind.as_str().to_string(),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Read handlers
+// ---------------------------------------------------------------------------
+
+async fn health() -> Json<Value> {
+    Json(json!({ "status": "ok", "service": "tessera-server" }))
+}
+
+async fn overview(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let (photos, albums) =
+        blocking(move || Ok((store.count()?, store.list_albums()?.len() as u64))).await?;
+    Ok(Json(json!({ "photos": photos, "albums": albums })))
+}
+
+#[derive(Deserialize)]
+struct SearchQuery {
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn search(
+    State(st): State<AppState>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(50).min(500);
+    let out = blocking(move || {
+        let mut v = Vec::new();
+        for id in store.search(&query.q, limit)? {
+            if let Some(p) = store.get_photo(id)? {
+                v.push(PhotoSummary::from(p));
+            }
+        }
+        Ok(v)
+    })
+    .await?;
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct TimelineQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn timeline(
+    State(st): State<AppState>,
+    Query(query): Query<TimelineQuery>,
+) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(200).min(2000);
+    let out = blocking(move || {
+        let mut photos = store.list_active_by_time()?;
+        photos.truncate(limit);
+        Ok(photos
+            .into_iter()
+            .map(PhotoSummary::from)
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(out))
+}
+
+async fn photo_details(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let detail = blocking(move || {
+        let pid = PhotoId(id);
+        let Some(photo) = store.get_photo(pid)? else {
+            return Ok(None);
+        };
+        Ok(Some((
+            photo,
+            store.get_location(pid)?,
+            store.list_exif(pid)?,
+        )))
+    })
+    .await?;
+
+    match detail {
+        None => Err(ApiError::NotFound(format!("photo {id}"))),
+        Some((photo, location, exif)) => Ok(Json(json!({
+            "photo": PhotoSummary::from(photo),
+            "location": location,
+            "exif": exif,
+        }))),
+    }
+}
+
+async fn list_albums(State(st): State<AppState>) -> Result<Json<Vec<AlbumDto>>, ApiError> {
+    let store = st.store.clone();
+    let albums = blocking(move || store.list_albums()).await?;
+    Ok(Json(albums.into_iter().map(AlbumDto::from).collect()))
+}
+
+async fn get_album(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let out = blocking(move || {
+        let aid = AlbumId(id);
+        let Some(album) = store.get_album(aid)? else {
+            return Ok(None);
+        };
+        Ok(Some((album, store.album_photos(aid)?)))
+    })
+    .await?;
+
+    match out {
+        None => Err(ApiError::NotFound(format!("album {id}"))),
+        Some((album, photos)) => Ok(Json(json!({
+            "album": AlbumDto::from(album),
+            "photo_ids": photos.into_iter().map(|p| p.0).collect::<Vec<_>>(),
+        }))),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Write / action handlers
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct CreateAlbum {
+    name: String,
+}
+
+async fn create_album(
+    State(st): State<AppState>,
+    Json(req): Json<CreateAlbum>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let id = blocking(move || store.create_album(&NewAlbum::manual(req.name))).await?;
+    Ok(Json(json!({ "id": id.0 })))
+}
+
+#[derive(Deserialize)]
+struct AddToAlbum {
+    photo_id: i64,
+}
+
+async fn add_to_album(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<AddToAlbum>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    blocking(move || store.add_photo_to_album(AlbumId(id), PhotoId(req.photo_id), None)).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+#[derive(Deserialize)]
+struct ScanRequest {
+    path: String,
+}
+
+/// Kick off a background scan. Returns immediately; progress arrives over `/api/events`.
+async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
+    let store = st.store.clone();
+    let events = st.events.clone();
+    let root = req.path;
+
+    tokio::spawn(async move {
+        let _ = events.send(ServerEvent::ScanStarted { root: root.clone() });
+        let ev = events.clone();
+        let root_for_task = root.clone();
+
+        let joined = tokio::task::spawn_blocking(move || {
+            let indexer = Indexer::new(store.as_ref());
+            indexer.scan_with(&root_for_task, |p| {
+                let _ = ev.send(progress_to_event(p));
+            })
+        })
+        .await;
+
+        let final_event = match joined {
+            Ok(Ok(stats)) => ServerEvent::ScanComplete {
+                imported: stats.imported,
+                skipped: stats.skipped,
+                failed: stats.failed,
+            },
+            Ok(Err(e)) => ServerEvent::PhotoFailed {
+                path: root.clone(),
+                error: e.to_string(),
+            },
+            Err(e) => ServerEvent::PhotoFailed {
+                path: root.clone(),
+                error: format!("scan task panicked: {e}"),
+            },
+        };
+        let _ = events.send(final_event);
+    });
+
+    Json(json!({ "status": "started" }))
+}
+
+fn progress_to_event(p: Progress) -> ServerEvent {
+    match p {
+        Progress::Imported { id, path } => ServerEvent::PhotoImported { id: id.0, path },
+        Progress::Skipped { path } => ServerEvent::PhotoSkipped { path },
+        Progress::Failed { path, error } => ServerEvent::PhotoFailed { path, error },
+    }
+}
+
+/// Server-Sent Events stream of [`ServerEvent`]s.
+async fn event_stream(
+    State(st): State<AppState>,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let stream = BroadcastStream::new(st.events.subscribe()).filter_map(|msg| {
+        let event = msg.ok()?;
+        Some(Ok(Event::default().json_data(event).unwrap_or_else(|_| {
+            Event::default().comment("serialization error")
+        })))
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}

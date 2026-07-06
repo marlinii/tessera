@@ -1,0 +1,159 @@
+//! Integration tests driving the router directly (no network) via `oneshot`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use tower::ServiceExt;
+
+use tessera_core::{ContentHash, NewPhoto, PhotoStore};
+use tessera_server::{app, AppState, ServerEvent};
+use tessera_store::SqliteStore;
+
+async fn body_json(resp: axum::response::Response) -> serde_json::Value {
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn photo(seed: u8, path: &str) -> NewPhoto {
+    NewPhoto::new(ContentHash::from_bytes([seed; 32]), path, "image/jpeg")
+}
+
+#[tokio::test]
+async fn overview_search_and_photo_404() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    store
+        .insert_photo(&photo(1, "/x/beach_sunset.jpg"))
+        .unwrap();
+    let router = app(AppState::new(store));
+
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/overview").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["photos"], 1);
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/search?q=beach")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 1);
+    assert_eq!(j[0]["file_path"], "/x/beach_sunset.jpg");
+
+    let resp = router
+        .oneshot(Request::get("/api/photos/999").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn album_create_list_and_membership() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let pid = store.insert_photo(&photo(2, "/x/a.jpg")).unwrap();
+    let router = app(AppState::new(store));
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/albums")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"Trip"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let album_id = body_json(resp).await["id"].as_i64().unwrap();
+
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/albums").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 1);
+    assert_eq!(j[0]["name"], "Trip");
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/albums/{album_id}/photos"))
+                .header("content-type", "application/json")
+                .body(Body::from(format!(r#"{{"photo_id":{}}}"#, pid.0)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp = router
+        .oneshot(
+            Request::get(format!("/api/albums/{album_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["photo_ids"].as_array().unwrap().len(), 1);
+    assert_eq!(j["photo_ids"][0], pid.0);
+}
+
+#[tokio::test]
+async fn scan_streams_events_and_imports() {
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::from_pixel(8, 8, image::Rgb([10, 20, 30]))
+        .save(dir.path().join("x.png"))
+        .unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(store);
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Await the terminal ScanComplete event.
+    let imported = loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("an event within 10s")
+            .expect("event channel open");
+        if let ServerEvent::ScanComplete { imported, .. } = ev {
+            break imported;
+        }
+    };
+    assert_eq!(imported, 1);
+
+    let resp = router
+        .oneshot(Request::get("/api/overview").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(body_json(resp).await["photos"], 1);
+}

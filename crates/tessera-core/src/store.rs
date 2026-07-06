@@ -50,10 +50,19 @@ pub trait PhotoStore {
 
     /// The photo ids in a burst / Live-Photo group, in capture order.
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>>;
+
+    /// A photo's reverse-geocoded location, if any.
+    fn get_location(&self, photo: PhotoId) -> Result<Option<Location>>;
+
+    /// A photo's EXIF entries, ordered by key.
+    fn list_exif(&self, photo: PhotoId) -> Result<Vec<ExifEntry>>;
 }
 
 /// Album structures — manual, smart, and shared (spec §7.1).
 pub trait AlbumStore {
+    /// All albums, ordered by name.
+    fn list_albums(&self) -> Result<Vec<Album>>;
+
     /// Create an album and return its id.
     fn create_album(&self, new: &NewAlbum) -> Result<AlbumId>;
 
