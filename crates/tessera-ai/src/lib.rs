@@ -14,5 +14,11 @@
 pub mod embedder;
 pub mod semantic;
 
+#[cfg(feature = "clip")]
+pub mod clip;
+
 pub use embedder::{Embedder, MockEmbedder};
 pub use semantic::SemanticIndex;
+
+#[cfg(feature = "clip")]
+pub use clip::ClipEmbedder;
