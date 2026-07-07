@@ -2500,6 +2500,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tessera-ai",
  "tessera-core",
  "tessera-index",
  "tessera-store",

@@ -29,6 +29,7 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null);
   const [scan, setScan] = useState<ScanState | null>(null);
   const [queryInput, setQueryInput] = useState('');
+  const [semantic, setSemantic] = useState(false);
   const [scanPath, setScanPath] = useState('');
 
   const refreshOverview = useCallback((): void => {
@@ -49,9 +50,9 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  const runSearch = useCallback((query: string): void => {
+  const runSearch = useCallback((query: string, useSemantic: boolean): void => {
     api
-      .search(query)
+      .search(query, 200, useSemantic)
       .then((p) => {
         setPhotos(p);
         setView({ kind: 'search', query });
@@ -108,7 +109,7 @@ export default function App() {
   const onSubmitSearch = (e: FormEvent): void => {
     e.preventDefault();
     const q = queryInput.trim();
-    if (q) runSearch(q);
+    if (q) runSearch(q, semantic);
     else showTimeline();
   };
 
@@ -134,8 +135,18 @@ export default function App() {
             className="search"
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
-            placeholder="Search photos — people, places, text…"
+            placeholder={
+              semantic ? 'Semantic search — “a dog on the beach”…' : 'Search — names, places, text…'
+            }
           />
+          <label className="semtoggle" title="Semantic (CLIP) search">
+            <input
+              type="checkbox"
+              checked={semantic}
+              onChange={(e) => setSemantic(e.target.checked)}
+            />
+            semantic
+          </label>
         </form>
         <form className="scanform" onSubmit={onSubmitScan}>
           <input

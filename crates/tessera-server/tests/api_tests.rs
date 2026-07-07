@@ -8,7 +8,7 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use tessera_core::{ContentHash, NewPhoto, PhotoStore};
-use tessera_server::{app, AppState, ServerEvent, ThumbnailCache};
+use tessera_server::{app, AppState, Embedder, MockEmbedder, ServerEvent, ThumbnailCache};
 use tessera_store::SqliteStore;
 
 async fn body_json(resp: axum::response::Response) -> serde_json::Value {
@@ -26,13 +26,17 @@ fn thumbs() -> ThumbnailCache {
     ThumbnailCache::new(std::env::temp_dir().join("tessera-test-thumbs"), 128)
 }
 
+fn embedder() -> Arc<dyn Embedder + Send + Sync> {
+    Arc::new(MockEmbedder::new())
+}
+
 #[tokio::test]
 async fn overview_search_and_photo_404() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     store
         .insert_photo(&photo(1, "/x/beach_sunset.jpg"))
         .unwrap();
-    let router = app(AppState::new(store, thumbs()));
+    let router = app(AppState::new(store, thumbs(), embedder()));
 
     let resp = router
         .clone()
@@ -66,7 +70,7 @@ async fn overview_search_and_photo_404() {
 async fn album_create_list_and_membership() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let pid = store.insert_photo(&photo(2, "/x/a.jpg")).unwrap();
-    let router = app(AppState::new(store, thumbs()));
+    let router = app(AppState::new(store, thumbs(), embedder()));
 
     let resp = router
         .clone()
@@ -123,7 +127,7 @@ async fn scan_streams_events_and_imports() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs());
+    let state = AppState::new(store, thumbs(), embedder());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -177,7 +181,7 @@ async fn serves_photo_bytes_and_hides_vaulted() {
     np.vaulted = true;
     let vaulted_id = store.insert_photo(&np).unwrap();
 
-    let router = app(AppState::new(store, thumbs()));
+    let router = app(AppState::new(store, thumbs(), embedder()));
 
     let resp = router
         .clone()
@@ -225,7 +229,7 @@ async fn serves_generated_thumbnail() {
         .unwrap();
 
     let cache = ThumbnailCache::new(dir.path().join("thumbs"), 64);
-    let router = app(AppState::new(store, cache));
+    let router = app(AppState::new(store, cache, embedder()));
 
     let resp = router
         .oneshot(
@@ -242,4 +246,64 @@ async fn serves_generated_thumbnail() {
         .unwrap();
     // A JPEG begins with the SOI marker.
     assert_eq!(&bytes[0..2], &[0xFF, 0xD8]);
+}
+
+#[tokio::test]
+async fn semantic_search_over_scanned_photos() {
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::from_pixel(16, 16, image::Rgb([230, 20, 20]))
+        .save(dir.path().join("red.png"))
+        .unwrap();
+    image::RgbImage::from_pixel(16, 16, image::Rgb([20, 20, 230]))
+        .save(dir.path().join("blue.png"))
+        .unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(store, thumbs(), embedder());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // The embed pass runs as part of the scan task, before ScanComplete fires.
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if matches!(ev, ServerEvent::ScanComplete { .. }) {
+            break;
+        }
+    }
+
+    // A semantic query for "red" ranks the red image first (mock colour embedder).
+    let resp = router
+        .oneshot(
+            Request::get("/api/search?q=red&mode=semantic")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let arr = j.as_array().unwrap();
+    assert!(!arr.is_empty(), "semantic search returned nothing");
+    assert!(
+        arr[0]["file_path"].as_str().unwrap().contains("red"),
+        "top semantic hit should be the red image, got {}",
+        arr[0]["file_path"]
+    );
 }

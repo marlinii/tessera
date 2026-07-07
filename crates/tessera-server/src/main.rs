@@ -20,7 +20,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| std::path::Path::new("."))
         .join("tessera-thumbnails");
-    let state = AppState::new(store, ThumbnailCache::new(thumb_dir, 384));
+
+    #[cfg(feature = "clip")]
+    let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> = {
+        eprintln!("loading CLIP embedder (first run downloads weights)…");
+        Arc::new(tessera_ai::ClipEmbedder::load()?)
+    };
+    #[cfg(not(feature = "clip"))]
+    let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> =
+        Arc::new(tessera_ai::MockEmbedder::new());
+
+    let state = AppState::new(store, ThumbnailCache::new(thumb_dir, 384), embedder);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     eprintln!("tessera-server listening on http://{addr}  (db: {db})");

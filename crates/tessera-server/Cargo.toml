@@ -11,6 +11,7 @@ description = "The Tessera daemon: an axum HTTP API + live SSE event stream over
 tessera-core = { path = "../tessera-core" }
 tessera-store = { path = "../tessera-store" }
 tessera-index = { path = "../tessera-index" }
+tessera-ai = { path = "../tessera-ai" }
 axum = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
@@ -22,3 +23,8 @@ serde_json = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png"] }
+
+[features]
+# Enable the real CLIP embedder (pulls candle via tessera-ai). Off by default:
+# the daemon uses MockEmbedder for semantic search unless this is set.
+clip = ["tessera-ai/clip"]

@@ -4,12 +4,13 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 
+use tessera_ai::Embedder;
 use tessera_index::ThumbnailCache;
 use tessera_store::SqliteStore;
 
 use crate::events::ServerEvent;
 
-/// State handed to every request handler. Cheap to clone (an `Arc`, a channel
+/// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
 #[derive(Clone)]
 pub struct AppState {
@@ -19,16 +20,25 @@ pub struct AppState {
     pub events: broadcast::Sender<ServerEvent>,
     /// On-disk thumbnail cache for grid previews.
     pub thumbs: ThumbnailCache,
+    /// The embedder backing semantic search (a mock by default; CLIP with the
+    /// `clip` feature).
+    pub embedder: Arc<dyn Embedder + Send + Sync>,
 }
 
 impl AppState {
-    /// Build state around a store and thumbnail cache, creating the event channel.
-    pub fn new(store: Arc<SqliteStore>, thumbs: ThumbnailCache) -> Self {
+    /// Build state around a store, thumbnail cache, and embedder; creates the
+    /// event broadcast channel.
+    pub fn new(
+        store: Arc<SqliteStore>,
+        thumbs: ThumbnailCache,
+        embedder: Arc<dyn Embedder + Send + Sync>,
+    ) -> Self {
         let (events, _rx) = broadcast::channel(1024);
         Self {
             store,
             events,
             thumbs,
+            embedder,
         }
     }
 }

@@ -14,6 +14,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
+use tessera_ai::SemanticIndex;
 use tessera_core::{Album, AlbumId, AlbumStore, NewAlbum, Photo, PhotoId, PhotoStore};
 use tessera_index::{Indexer, Progress};
 
@@ -154,6 +155,9 @@ struct SearchQuery {
     q: String,
     #[serde(default)]
     limit: Option<usize>,
+    /// `"semantic"` for CLIP vector search; otherwise keyword (FTS) search.
+    #[serde(default)]
+    mode: Option<String>,
 }
 
 async fn search(
@@ -161,10 +165,17 @@ async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
     let store = st.store.clone();
+    let embedder = st.embedder.clone();
     let limit = query.limit.unwrap_or(50).min(500);
+    let semantic = query.mode.as_deref() == Some("semantic");
     let out = blocking(move || {
+        let ids = if semantic {
+            SemanticIndex::new(embedder.as_ref(), store.as_ref()).search(&query.q, limit)?
+        } else {
+            store.search(&query.q, limit)?
+        };
         let mut v = Vec::new();
-        for id in store.search(&query.q, limit)? {
+        for id in ids {
             if let Some(p) = store.get_photo(id)? {
                 v.push(PhotoSummary::from(p));
             }
@@ -345,6 +356,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
     let store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
+    let embedder = st.embedder.clone();
     let root = req.path;
 
     tokio::spawn(async move {
@@ -354,9 +366,12 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
 
         let joined = tokio::task::spawn_blocking(move || {
             let indexer = Indexer::new(store.as_ref()).with_thumbnails(thumbs);
-            indexer.scan_with(&root_for_task, |p| {
+            let stats = indexer.scan_with(&root_for_task, |p| {
                 let _ = ev.send(progress_to_event(p));
-            })
+            })?;
+            // Embed newly ingested photos for semantic search (best-effort).
+            let _ = SemanticIndex::new(embedder.as_ref(), store.as_ref()).index_pending(usize::MAX);
+            Ok::<_, tessera_core::Error>(stats)
         })
         .await;
 

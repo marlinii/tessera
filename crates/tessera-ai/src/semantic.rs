@@ -6,15 +6,16 @@ use crate::embedder::Embedder;
 
 /// Ties an [`Embedder`] to a store that is both a [`PhotoStore`] and a
 /// [`VectorStore`]: it embeds photos (the CLIP pass) and answers semantic queries.
-#[derive(Debug)]
-pub struct SemanticIndex<'a, E, S> {
+/// `E` may be a trait object (`dyn Embedder`), so the daemon can hold a boxed
+/// embedder chosen at runtime.
+pub struct SemanticIndex<'a, E: ?Sized, S> {
     embedder: &'a E,
     store: &'a S,
 }
 
 impl<'a, E, S> SemanticIndex<'a, E, S>
 where
-    E: Embedder,
+    E: Embedder + ?Sized,
     S: PhotoStore + VectorStore,
 {
     /// Create an index over `embedder` and `store`.

@@ -29,8 +29,10 @@ export const api = {
   base: BASE,
   overview: (): Promise<Overview> => getJson('/api/overview'),
   timeline: (limit = 500): Promise<PhotoSummary[]> => getJson(`/api/timeline?limit=${limit}`),
-  search: (q: string, limit = 200): Promise<PhotoSummary[]> =>
-    getJson(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  search: (q: string, limit = 200, semantic = false): Promise<PhotoSummary[]> =>
+    getJson(
+      `/api/search?q=${encodeURIComponent(q)}&limit=${limit}${semantic ? '&mode=semantic' : ''}`,
+    ),
   photo: (id: number): Promise<PhotoDetails> => getJson(`/api/photos/${id}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
   thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,
