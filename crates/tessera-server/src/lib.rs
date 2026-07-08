@@ -12,8 +12,11 @@ mod state;
 pub use api::app;
 pub use events::ServerEvent;
 pub use state::AppState;
-pub use tessera_ai::{Embedder, MockEmbedder};
+pub use tessera_ai::{Captioner, Embedder, MockCaptioner, MockEmbedder};
 pub use tessera_index::ThumbnailCache;
 
 #[cfg(feature = "clip")]
 pub use tessera_ai::ClipEmbedder;
+
+#[cfg(feature = "moondream")]
+pub use tessera_ai::MoondreamCaptioner;

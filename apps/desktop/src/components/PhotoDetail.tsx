@@ -54,6 +54,11 @@ export function PhotoDetail({
           {details ? (
             <>
               <div className="detail-path">{details.photo.file_path}</div>
+              {details.captions.length > 0 ? (
+                <p className="caption" title={details.captions[0].model}>
+                  {details.captions[0].text}
+                </p>
+              ) : null}
               <dl className="facts">
                 <dt>Taken</dt>
                 <dd>{formatTime(details.photo.taken_at)}</dd>

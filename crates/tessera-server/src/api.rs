@@ -14,8 +14,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::SemanticIndex;
-use tessera_core::{Album, AlbumId, AlbumStore, NewAlbum, Photo, PhotoId, PhotoStore};
+use tessera_ai::{CaptionIndex, SemanticIndex};
+use tessera_core::{
+    Album, AlbumId, AlbumStore, CaptionStore, NewAlbum, Photo, PhotoId, PhotoStore,
+};
 use tessera_index::{Indexer, Progress};
 
 use crate::events::ServerEvent;
@@ -224,16 +226,21 @@ async fn photo_details(
             photo,
             store.get_location(pid)?,
             store.list_exif(pid)?,
+            store.captions_for(pid)?,
         )))
     })
     .await?;
 
     match detail {
         None => Err(ApiError::NotFound(format!("photo {id}"))),
-        Some((photo, location, exif)) => Ok(Json(json!({
+        Some((photo, location, exif, captions)) => Ok(Json(json!({
             "photo": PhotoSummary::from(photo),
             "location": location,
             "exif": exif,
+            "captions": captions
+                .into_iter()
+                .map(|c| json!({ "model": c.model, "pass_version": c.pass_version, "text": c.text }))
+                .collect::<Vec<_>>(),
         }))),
     }
 }
@@ -354,9 +361,11 @@ struct ScanRequest {
 /// Kick off a background scan. Returns immediately; progress arrives over `/api/events`.
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
+    let caption_store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
     let embedder = st.embedder.clone();
+    let captioner = st.captioner.clone();
     let root = req.path;
 
     tokio::spawn(async move {
@@ -391,6 +400,31 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
             },
         };
         let _ = events.send(final_event);
+
+        // The caption pass (spec §6 Pass 3) runs *after* the scan completes:
+        // VLM captioning is slow, so the library becomes browsable first and
+        // descriptions trickle in over the event stream (best-effort).
+        let ev = events.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let pass = CaptionIndex::new(captioner.as_ref(), caption_store.as_ref());
+            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
+            if pending == 0 {
+                return;
+            }
+            let _ = ev.send(ServerEvent::CaptionStarted { pending });
+            let captioned = pass
+                .index_pending_with(usize::MAX, |id, caption| {
+                    let _ = ev.send(ServerEvent::PhotoCaptioned {
+                        id: id.0,
+                        caption: caption.to_string(),
+                    });
+                })
+                .unwrap_or(0);
+            let _ = ev.send(ServerEvent::CaptionComplete {
+                captioned: captioned as u64,
+            });
+        })
+        .await;
     });
 
     Json(json!({ "status": "started" }))

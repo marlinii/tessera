@@ -101,6 +101,16 @@ export default function App() {
         loadAlbums();
         showTimeline();
         window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'caption_started') {
+        setScan({ active: true, text: `Describing ${e.pending} photos…` });
+      } else if (e.type === 'photo_captioned') {
+        setScan({ active: true, text: `Described — “${e.caption}”` });
+      } else if (e.type === 'caption_complete') {
+        setScan({
+          active: false,
+          text: `Descriptions ready — ${e.captioned} photos captioned`,
+        });
+        window.setTimeout(() => setScan(null), 5000);
       }
     });
     return () => es.close();

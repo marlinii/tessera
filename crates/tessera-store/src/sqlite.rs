@@ -52,8 +52,9 @@ impl SqliteStore {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Rebuild the full-text row for a photo from its filename, location, and EXIF.
-    fn reindex_fts(conn: &Connection, id: PhotoId) -> Result<()> {
+    /// Rebuild the full-text row for a photo from its filename, location, EXIF,
+    /// and captions.
+    pub(crate) fn reindex_fts(conn: &Connection, id: PhotoId) -> Result<()> {
         let file_path: Option<String> = conn
             .query_row("SELECT file_path FROM photo WHERE id = ?1", [id.0], |r| {
                 r.get(0)
@@ -94,6 +95,18 @@ impl SqliteStore {
         {
             let mut stmt = conn
                 .prepare("SELECT value FROM exif WHERE photo_id = ?1")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([id.0], |r| r.get::<_, String>(0))
+                .map_err(Error::storage)?;
+            for v in rows {
+                parts.push(v.map_err(Error::storage)?);
+            }
+        }
+
+        {
+            let mut stmt = conn
+                .prepare("SELECT text FROM caption WHERE photo_id = ?1")
                 .map_err(Error::storage)?;
             let rows = stmt
                 .query_map([id.0], |r| r.get::<_, String>(0))

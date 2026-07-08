@@ -8,7 +8,9 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use tessera_core::{ContentHash, NewPhoto, PhotoStore};
-use tessera_server::{app, AppState, Embedder, MockEmbedder, ServerEvent, ThumbnailCache};
+use tessera_server::{
+    app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, ServerEvent, ThumbnailCache,
+};
 use tessera_store::SqliteStore;
 
 async fn body_json(resp: axum::response::Response) -> serde_json::Value {
@@ -30,13 +32,17 @@ fn embedder() -> Arc<dyn Embedder + Send + Sync> {
     Arc::new(MockEmbedder::new())
 }
 
+fn captioner() -> Arc<dyn Captioner + Send + Sync> {
+    Arc::new(MockCaptioner::new())
+}
+
 #[tokio::test]
 async fn overview_search_and_photo_404() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     store
         .insert_photo(&photo(1, "/x/beach_sunset.jpg"))
         .unwrap();
-    let router = app(AppState::new(store, thumbs(), embedder()));
+    let router = app(AppState::new(store, thumbs(), embedder(), captioner()));
 
     let resp = router
         .clone()
@@ -70,7 +76,7 @@ async fn overview_search_and_photo_404() {
 async fn album_create_list_and_membership() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let pid = store.insert_photo(&photo(2, "/x/a.jpg")).unwrap();
-    let router = app(AppState::new(store, thumbs(), embedder()));
+    let router = app(AppState::new(store, thumbs(), embedder(), captioner()));
 
     let resp = router
         .clone()
@@ -127,7 +133,7 @@ async fn scan_streams_events_and_imports() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder());
+    let state = AppState::new(store, thumbs(), embedder(), captioner());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -181,7 +187,7 @@ async fn serves_photo_bytes_and_hides_vaulted() {
     np.vaulted = true;
     let vaulted_id = store.insert_photo(&np).unwrap();
 
-    let router = app(AppState::new(store, thumbs(), embedder()));
+    let router = app(AppState::new(store, thumbs(), embedder(), captioner()));
 
     let resp = router
         .clone()
@@ -229,7 +235,7 @@ async fn serves_generated_thumbnail() {
         .unwrap();
 
     let cache = ThumbnailCache::new(dir.path().join("thumbs"), 64);
-    let router = app(AppState::new(store, cache, embedder()));
+    let router = app(AppState::new(store, cache, embedder(), captioner()));
 
     let resp = router
         .oneshot(
@@ -259,7 +265,7 @@ async fn semantic_search_over_scanned_photos() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder());
+    let state = AppState::new(store, thumbs(), embedder(), captioner());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -306,4 +312,81 @@ async fn semantic_search_over_scanned_photos() {
         "top semantic hit should be the red image, got {}",
         arr[0]["file_path"]
     );
+}
+
+#[tokio::test]
+async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
+    let dir = tempfile::tempdir().unwrap();
+    // Neutral filename: any "red" hit must come from the generated caption.
+    image::RgbImage::from_pixel(16, 16, image::Rgb([230, 20, 20]))
+        .save(dir.path().join("IMG_0001.png"))
+        .unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(store, thumbs(), embedder(), captioner());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // The caption pass runs after ScanComplete and reports per-photo progress.
+    let (id, streamed_caption) = loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if let ServerEvent::PhotoCaptioned { id, caption } = ev {
+            break (id, caption);
+        }
+    };
+    assert!(streamed_caption.contains("red"), "got: {streamed_caption}");
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if let ServerEvent::CaptionComplete { captioned } = ev {
+            assert_eq!(captioned, 1);
+            break;
+        }
+    }
+
+    // Photo details expose the stored caption…
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/photos/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["captions"][0]["text"], "a solid red image");
+
+    // …and plain keyword search now finds the photo by its description.
+    let resp = router
+        .oneshot(
+            Request::get("/api/search?q=red")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 1);
+    assert_eq!(j[0]["id"], id);
 }

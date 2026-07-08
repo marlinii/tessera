@@ -302,6 +302,17 @@ button:disabled {
   padding-right: 32px;
 }
 
+.caption {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent-2);
+  border-radius: 8px;
+  font-style: italic;
+  color: var(--text);
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

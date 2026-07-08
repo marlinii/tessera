@@ -28,3 +28,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # Enable the real CLIP embedder (pulls candle via tessera-ai). Off by default:
 # the daemon uses MockEmbedder for semantic search unless this is set.
 clip = ["tessera-ai/clip"]
+# Enable the real Moondream captioner (pulls candle via tessera-ai). Off by
+# default: the daemon uses MockCaptioner for the caption pass unless this is set.
+moondream = ["tessera-ai/moondream"]
+# Everything real: CLIP semantic search + Moondream captions.
+ai = ["clip", "moondream"]

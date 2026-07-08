@@ -44,10 +44,18 @@ export interface GeoLocation {
   country: string | null;
 }
 
+/** A stored VLM description of a photo. */
+export interface CaptionInfo {
+  model: string;
+  pass_version: number;
+  text: string;
+}
+
 export interface PhotoDetails {
   photo: PhotoSummary;
   location: GeoLocation | null;
   exif: ExifEntry[];
+  captions: CaptionInfo[];
 }
 
 export type ServerEvent =
@@ -55,4 +63,7 @@ export type ServerEvent =
   | { type: 'photo_imported'; id: number; path: string }
   | { type: 'photo_skipped'; path: string }
   | { type: 'photo_failed'; path: string; error: string }
-  | { type: 'scan_complete'; imported: number; skipped: number; failed: number };
+  | { type: 'scan_complete'; imported: number; skipped: number; failed: number }
+  | { type: 'caption_started'; pending: number }
+  | { type: 'photo_captioned'; id: number; caption: string }
+  | { type: 'caption_complete'; captioned: number };

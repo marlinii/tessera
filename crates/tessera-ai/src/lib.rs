@@ -5,20 +5,29 @@
 //! `tessera-core` / `tessera-index` / `tessera-store` stay zero-AI: that boundary
 //! is the free/paid licensing seam (master spec §4).
 //!
-//! The [`Embedder`] trait is the provider seam (spec §12): a real CLIP-class model
-//! is the production implementation, while [`MockEmbedder`] is a deterministic,
-//! weight-free stand-in that lets the whole embed → store → search pipeline be
-//! tested without model downloads.
+//! The [`Embedder`] and [`Captioner`] traits are the provider seams (spec §12):
+//! real CLIP-class / VLM models are the production implementations, while
+//! [`MockEmbedder`] / [`MockCaptioner`] are deterministic, weight-free stand-ins
+//! that let the whole enrich → store → search pipeline be tested without model
+//! downloads.
 #![forbid(unsafe_code)]
 
+pub mod caption;
 pub mod embedder;
 pub mod semantic;
 
 #[cfg(feature = "clip")]
 pub mod clip;
 
+#[cfg(feature = "moondream")]
+pub mod moondream;
+
+pub use caption::{CaptionIndex, Captioner, MockCaptioner};
 pub use embedder::{Embedder, MockEmbedder};
 pub use semantic::SemanticIndex;
 
 #[cfg(feature = "clip")]
 pub use clip::ClipEmbedder;
+
+#[cfg(feature = "moondream")]
+pub use moondream::MoondreamCaptioner;

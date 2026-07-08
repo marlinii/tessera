@@ -39,4 +39,21 @@ pub enum ServerEvent {
         /// Files that errored.
         failed: u64,
     },
+    /// The caption pass has begun over photos lacking descriptions.
+    CaptionStarted {
+        /// How many photos will be captioned.
+        pending: u64,
+    },
+    /// A photo was captioned.
+    PhotoCaptioned {
+        /// The captioned photo's id.
+        id: i64,
+        /// The generated description.
+        caption: String,
+    },
+    /// The caption pass finished.
+    CaptionComplete {
+        /// How many photos were captioned.
+        captioned: u64,
+    },
 }

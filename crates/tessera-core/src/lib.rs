@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 
+pub mod caption;
 pub mod config;
 pub mod error;
 pub mod hash;
@@ -16,6 +17,7 @@ pub mod model;
 pub mod store;
 pub mod vector;
 
+pub use caption::{Caption, CaptionStore};
 pub use config::Config;
 pub use error::{Error, Result};
 pub use hash::{ContentHash, Phash};

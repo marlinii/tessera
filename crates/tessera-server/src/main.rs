@@ -30,7 +30,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> =
         Arc::new(tessera_ai::MockEmbedder::new());
 
-    let state = AppState::new(store, ThumbnailCache::new(thumb_dir, 384), embedder);
+    #[cfg(feature = "moondream")]
+    let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> = {
+        eprintln!("loading Moondream captioner (first run downloads weights)…");
+        Arc::new(tessera_ai::MoondreamCaptioner::load()?)
+    };
+    #[cfg(not(feature = "moondream"))]
+    let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> =
+        Arc::new(tessera_ai::MockCaptioner::new());
+
+    let state = AppState::new(
+        store,
+        ThumbnailCache::new(thumb_dir, 384),
+        embedder,
+        captioner,
+    );
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     eprintln!("tessera-server listening on http://{addr}  (db: {db})");

@@ -37,7 +37,20 @@ clip = [
     "dep:tokenizers",
     "dep:hf-hub",
 ]
+# Real Moondream 2 captioner (quantized, pure-Rust candle, CPU) — the VLM
+# floor for the caption pass (spec §6 Pass 3). Same dependency tree as `clip`.
+moondream = [
+    "dep:candle-core",
+    "dep:candle-nn",
+    "dep:candle-transformers",
+    "dep:tokenizers",
+    "dep:hf-hub",
+]
 
 [[example]]
 name = "clip_demo"
 required-features = ["clip"]
+
+[[example]]
+name = "moondream_demo"
+required-features = ["moondream"]

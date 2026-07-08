@@ -15,6 +15,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0003_fts_rowid.sql"),
     // v4 — embedding vectors (spec §6.1): per-photo, per-model f32 blobs.
     include_str!("sql/0004_embeddings.sql"),
+    // v5 — VLM captions (spec §6 Pass 3): per-photo, per-model narrative text,
+    //      re-runnable by pass_version and folded into FTS.
+    include_str!("sql/0005_captions.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
