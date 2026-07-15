@@ -14,9 +14,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::{CaptionIndex, SemanticIndex};
+use tessera_ai::{CaptionIndex, RollupEngine, SemanticIndex};
 use tessera_core::{
-    Album, AlbumId, AlbumStore, CaptionStore, NewAlbum, Photo, PhotoId, PhotoStore,
+    Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, NewAlbum,
+    Photo, PhotoId, PhotoStore, RollupScope,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -37,6 +38,11 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
         .route("/api/scan", post(scan))
+        .route("/api/brain/events", get(list_brain_events))
+        .route("/api/brain/events/:id", get(get_brain_event))
+        .route("/api/brain/rollups/:scope", get(rollups_by_scope))
+        .route("/api/brain/rollups/:scope/:key", get(rollup_by_key))
+        .route("/api/brain/rebuild", post(rebuild_brain))
         .route("/api/events", get(event_stream))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -147,9 +153,21 @@ async fn health() -> Json<Value> {
 
 async fn overview(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
-    let (photos, albums) =
-        blocking(move || Ok((store.count()?, store.list_albums()?.len() as u64))).await?;
-    Ok(Json(json!({ "photos": photos, "albums": albums })))
+    let (photos, albums, entities, events) = blocking(move || {
+        Ok((
+            store.count()?,
+            store.list_albums()?.len() as u64,
+            store.list_entities(None)?.len() as u64,
+            store.list_events()?.len() as u64,
+        ))
+    })
+    .await?;
+    Ok(Json(json!({
+        "photos": photos,
+        "albums": albums,
+        "entities": entities,
+        "events": events,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -321,6 +339,96 @@ async fn get_album(
 }
 
 // ---------------------------------------------------------------------------
+// Brain reads (spec §7.2 Tier 1): events and pre-written rollups
+// ---------------------------------------------------------------------------
+
+async fn list_brain_events(State(st): State<AppState>) -> Result<Json<Vec<BrainEvent>>, ApiError> {
+    let store = st.store.clone();
+    let events = blocking(move || store.list_events()).await?;
+    Ok(Json(events))
+}
+
+/// An event plus its rollup and member photos. Membership is derived from the
+/// event's time range (spec §7.1 has no event↔photo join table); vaulted
+/// photos stay invisible (Design Law 6).
+async fn get_brain_event(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let out = blocking(move || {
+        let Some(event) = store.get_event(EventId(id))? else {
+            return Ok(None);
+        };
+        let rollup = store.get_rollup(RollupScope::Event, &id.to_string())?;
+        let photo_ids: Vec<i64> = store
+            .list_active_by_time()?
+            .into_iter()
+            .filter(|p| !p.vaulted)
+            .filter(|p| {
+                p.taken_at
+                    .is_some_and(|t| t.0 >= event.time_start.0 && t.0 <= event.time_end.0)
+            })
+            .map(|p| p.id.0)
+            .collect();
+        Ok(Some((event, rollup, photo_ids)))
+    })
+    .await?;
+
+    match out {
+        None => Err(ApiError::NotFound(format!("event {id}"))),
+        Some((event, rollup, photo_ids)) => Ok(Json(json!({
+            "event": event,
+            "rollup": rollup,
+            "photo_ids": photo_ids,
+        }))),
+    }
+}
+
+fn parse_scope(scope: &str) -> Result<RollupScope, ApiError> {
+    RollupScope::parse(scope).map_err(|_| ApiError::NotFound(format!("rollup scope {scope}")))
+}
+
+async fn rollups_by_scope(
+    State(st): State<AppState>,
+    Path(scope): Path<String>,
+) -> Result<Json<Vec<tessera_core::Rollup>>, ApiError> {
+    let scope = parse_scope(&scope)?;
+    let store = st.store.clone();
+    let rollups = blocking(move || store.list_rollups(scope)).await?;
+    Ok(Json(rollups))
+}
+
+async fn rollup_by_key(
+    State(st): State<AppState>,
+    Path((scope, key)): Path<(String, String)>,
+) -> Result<Json<tessera_core::Rollup>, ApiError> {
+    let scope = parse_scope(&scope)?;
+    let store = st.store.clone();
+    let k = key.clone();
+    let rollup = blocking(move || store.get_rollup(scope, &k)).await?;
+    rollup
+        .map(Json)
+        .ok_or_else(|| ApiError::NotFound(format!("rollup {}/{key}", scope.as_str())))
+}
+
+/// Rebuild the BRAIN layer on demand (Pass 4 is idempotent wipe-and-rebuild).
+async fn rebuild_brain(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let report = blocking(move || RollupEngine::new(store.as_ref()).run()).await?;
+    let _ = st.events.send(ServerEvent::BrainUpdated {
+        entities: report.entities,
+        events: report.events,
+        rollups: report.rollups,
+    });
+    Ok(Json(json!({
+        "entities": report.entities,
+        "events": report.events,
+        "rollups": report.rollups,
+    })))
+}
+
+// ---------------------------------------------------------------------------
 // Write / action handlers
 // ---------------------------------------------------------------------------
 
@@ -362,6 +470,7 @@ struct ScanRequest {
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
     let caption_store = st.store.clone();
+    let brain_store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
     let embedder = st.embedder.clone();
@@ -423,6 +532,20 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
             let _ = ev.send(ServerEvent::CaptionComplete {
                 captioned: captioned as u64,
             });
+        })
+        .await;
+
+        // Pass 4: rebuild the brain over the enriched library (best-effort).
+        // Idempotent wipe-and-rebuild, so re-running after every scan is safe.
+        let ev = events.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(report) = RollupEngine::new(brain_store.as_ref()).run() {
+                let _ = ev.send(ServerEvent::BrainUpdated {
+                    entities: report.entities,
+                    events: report.events,
+                    rollups: report.rollups,
+                });
+            }
         })
         .await;
     });

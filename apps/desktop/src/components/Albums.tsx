@@ -1,20 +1,33 @@
 import { useState, type FormEvent } from 'react';
 
-import type { Album } from '../types';
+import type { Album, BrainEvent } from '../types';
+
+const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
+  trip: '🧳',
+  gathering: '🎉',
+  job: '🔧',
+  milestone: '⭐',
+};
 
 export function AlbumsPanel({
   albums,
+  events,
   activeId,
+  activeEventId,
   isTimeline,
   onTimeline,
   onOpen,
+  onOpenEvent,
   onCreate,
 }: {
   albums: Album[];
+  events: BrainEvent[];
   activeId: number | null;
+  activeEventId: number | null;
   isTimeline: boolean;
   onTimeline: () => void;
   onOpen: (a: Album) => void;
+  onOpenEvent: (e: BrainEvent) => void;
   onCreate: (name: string) => void;
 }) {
   const [name, setName] = useState('');
@@ -33,6 +46,20 @@ export function AlbumsPanel({
       <button className={`navitem ${isTimeline ? 'active' : ''}`} onClick={onTimeline}>
         📸 Timeline
       </button>
+      {events.length > 0 ? (
+        <>
+          <div className="side-h">Events</div>
+          {events.map((e) => (
+            <button
+              key={e.id}
+              className={`navitem ${activeEventId === e.id ? 'active' : ''}`}
+              onClick={() => onOpenEvent(e)}
+            >
+              {EVENT_ICONS[e.kind] ?? '📅'} {e.title}
+            </button>
+          ))}
+        </>
+      ) : null}
       <div className="side-h">Albums</div>
       {albums.map((a) => (
         <button

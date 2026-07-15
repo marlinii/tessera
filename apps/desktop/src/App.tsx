@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { api } from './api';
-import type { Album, Overview, ServerEvent, TilePhoto } from './types';
+import type {
+  Album,
+  BrainEvent,
+  Overview,
+  Rollup,
+  ServerEvent,
+  TilePhoto,
+} from './types';
 import { PhotoGrid } from './components/PhotoGrid';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
@@ -9,7 +16,8 @@ import { AlbumsPanel } from './components/Albums';
 type View =
   | { kind: 'timeline' }
   | { kind: 'search'; query: string }
-  | { kind: 'album'; album: Album };
+  | { kind: 'album'; album: Album }
+  | { kind: 'event'; event: BrainEvent; rollup: Rollup | null };
 
 interface ScanState {
   active: boolean;
@@ -22,8 +30,14 @@ function basename(path: string): string {
 }
 
 export default function App() {
-  const [overview, setOverview] = useState<Overview>({ photos: 0, albums: 0 });
+  const [overview, setOverview] = useState<Overview>({
+    photos: 0,
+    albums: 0,
+    entities: 0,
+    events: 0,
+  });
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [events, setEvents] = useState<BrainEvent[]>([]);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -38,6 +52,10 @@ export default function App() {
 
   const loadAlbums = useCallback((): void => {
     api.albums().then(setAlbums).catch(() => undefined);
+  }, []);
+
+  const loadEvents = useCallback((): void => {
+    api.brainEvents().then(setEvents).catch(() => undefined);
   }, []);
 
   const showTimeline = useCallback((): void => {
@@ -70,6 +88,16 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  const openEvent = useCallback((event: BrainEvent): void => {
+    api
+      .brainEvent(event.id)
+      .then((res) => {
+        setPhotos(res.photo_ids.map((id) => ({ id })));
+        setView({ kind: 'event', event: res.event, rollup: res.rollup });
+      })
+      .catch(() => undefined);
+  }, []);
+
   const createAlbum = useCallback(
     (name: string): void => {
       api
@@ -83,8 +111,9 @@ export default function App() {
   useEffect(() => {
     refreshOverview();
     loadAlbums();
+    loadEvents();
     showTimeline();
-  }, [refreshOverview, loadAlbums, showTimeline]);
+  }, [refreshOverview, loadAlbums, loadEvents, showTimeline]);
 
   useEffect(() => {
     const es = api.subscribe((e: ServerEvent) => {
@@ -111,10 +140,18 @@ export default function App() {
           text: `Descriptions ready — ${e.captioned} photos captioned`,
         });
         window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'brain_updated') {
+        setScan({
+          active: false,
+          text: `Memory updated — ${e.events} events, ${e.entities} entities`,
+        });
+        refreshOverview();
+        loadEvents();
+        window.setTimeout(() => setScan(null), 5000);
       }
     });
     return () => es.close();
-  }, [refreshOverview, loadAlbums, showTimeline]);
+  }, [refreshOverview, loadAlbums, loadEvents, showTimeline]);
 
   const onSubmitSearch = (e: FormEvent): void => {
     e.preventDefault();
@@ -134,7 +171,9 @@ export default function App() {
       ? 'Timeline'
       : view.kind === 'search'
         ? `Search: “${view.query}”`
-        : view.album.name;
+        : view.kind === 'event'
+          ? view.event.title
+          : view.album.name;
 
   return (
     <div className="app">
@@ -168,7 +207,7 @@ export default function App() {
           <button type="submit">Scan</button>
         </form>
         <div className="stats">
-          {overview.photos} photos · {overview.albums} albums
+          {overview.photos} photos · {overview.albums} albums · {overview.events} events
         </div>
       </header>
 
@@ -181,14 +220,20 @@ export default function App() {
       <div className="body">
         <AlbumsPanel
           albums={albums}
+          events={events}
           activeId={view.kind === 'album' ? view.album.id : null}
-          isTimeline={view.kind !== 'album'}
+          activeEventId={view.kind === 'event' ? view.event.id : null}
+          isTimeline={view.kind === 'timeline' || view.kind === 'search'}
           onTimeline={showTimeline}
           onOpen={openAlbum}
+          onOpenEvent={openEvent}
           onCreate={createAlbum}
         />
         <main className="content">
           <h2 className="viewtitle">{heading}</h2>
+          {view.kind === 'event' && view.rollup ? (
+            <p className="event-summary">{view.rollup.summary_text}</p>
+          ) : null}
           <PhotoGrid photos={photos} onSelect={setSelected} />
         </main>
       </div>

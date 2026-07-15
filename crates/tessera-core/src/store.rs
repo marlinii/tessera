@@ -45,6 +45,12 @@ pub trait PhotoStore {
     /// Used by the burst / Live-Photo grouping pass; may be large (batch use).
     fn list_active_by_time(&self) -> Result<Vec<Photo>>;
 
+    /// All active photos, dated ones first in capture order, undated last.
+    ///
+    /// Used by whole-library passes that must see undated photos too (e.g.
+    /// Pass 4 entity resolution); may be large (batch use).
+    fn list_active(&self) -> Result<Vec<Photo>>;
+
     /// Set a photo's burst / Live-Photo group id (`live_photo_pair_id`).
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()>;
 

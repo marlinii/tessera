@@ -10,3 +10,4 @@ description = "SQLite-backed storage for Tessera: schema, migrations, and the ty
 [dependencies]
 tessera-core = { path = "../tessera-core" }
 rusqlite.workspace = true
+serde_json.workspace = true

@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 
+pub mod brain;
 pub mod caption;
 pub mod config;
 pub mod error;
@@ -17,6 +18,9 @@ pub mod model;
 pub mod store;
 pub mod vector;
 
+pub use brain::{
+    BrainStore, Entity, EntityId, EntityKind, Event, EventId, EventKind, Rollup, RollupScope,
+};
 pub use caption::{Caption, CaptionStore};
 pub use config::Config;
 pub use error::{Error, Result};

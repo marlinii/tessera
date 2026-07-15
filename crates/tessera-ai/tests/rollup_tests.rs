@@ -1,0 +1,237 @@
+//! Pass 4 end-to-end: a synthetic March-2025 library (home in Fenton, a trip
+//! to Nashville, a dense gathering) run through [`RollupEngine`] against the
+//! real SQLite store, asserting entities, events, and Tier-1 rollups.
+
+use tessera_ai::RollupEngine;
+use tessera_core::{
+    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoStore,
+    RollupScope, Timestamp,
+};
+use tessera_store::SqliteStore;
+
+/// 2025-03-01 00:00 UTC in ms.
+const MARCH: i64 = 1_740_787_200_000;
+
+/// ms timestamp for March `day` 2025 at `hour:min` UTC.
+fn ms(day: i64, hour: i64, min: i64) -> i64 {
+    MARCH + (day - 1) * 86_400_000 + hour * 3_600_000 + min * 60_000
+}
+
+struct Lib {
+    store: SqliteStore,
+    next_seed: u8,
+}
+
+impl Lib {
+    fn new() -> Self {
+        Self {
+            store: SqliteStore::open_in_memory().unwrap(),
+            next_seed: 1,
+        }
+    }
+
+    fn add(&mut self, taken: Option<i64>, place: Option<&str>, caption: Option<&str>) {
+        let seed = self.next_seed;
+        self.next_seed += 1;
+        let mut p = NewPhoto::new(
+            ContentHash::from_bytes([seed; 32]),
+            format!("/lib/{seed}.jpg"),
+            "image/jpeg",
+        );
+        p.taken_at = taken.map(Timestamp);
+        let id = self.store.insert_photo(&p).unwrap();
+        if let Some(place) = place {
+            let loc = Location {
+                place_name: Some(place.to_string()),
+                ..Location::default()
+            };
+            self.store.set_location(id, &loc).unwrap();
+        }
+        if let Some(text) = caption {
+            self.store.put_caption(id, "mock", 1, text).unwrap();
+        }
+    }
+
+    fn add_vaulted(&mut self, taken: i64, place: &str) {
+        let seed = self.next_seed;
+        self.next_seed += 1;
+        let mut p = NewPhoto::new(
+            ContentHash::from_bytes([seed; 32]),
+            format!("/lib/vault-{seed}.jpg"),
+            "image/jpeg",
+        );
+        p.taken_at = Some(Timestamp(taken));
+        p.vaulted = true;
+        let id = self.store.insert_photo(&p).unwrap();
+        let loc = Location {
+            place_name: Some(place.to_string()),
+            ..Location::default()
+        };
+        self.store.set_location(id, &loc).unwrap();
+    }
+}
+
+/// Home in Fenton (Mar 1–3 + a Mar 22 gathering + one undated photo, 20
+/// photos), a Nashville trip (Mar 14–16, 6 photos), one vaulted photo that
+/// must never surface.
+fn march_library() -> Lib {
+    let mut lib = Lib::new();
+
+    // Ordinary home days: small sessions, no event expected.
+    for (day, times) in [
+        (1, vec![(10, 0), (10, 5), (10, 10), (14, 0)]),
+        (2, vec![(9, 0), (9, 30), (10, 0)]),
+        (3, vec![(16, 0), (16, 20), (16, 40)]),
+    ] {
+        for (h, m) in times {
+            lib.add(
+                Some(ms(day, h, m)),
+                Some("Fenton"),
+                Some("A dog in the yard"),
+            );
+        }
+    }
+
+    // The trip: daily bursts in Nashville reconnect into one multi-day cluster.
+    for (day, times) in [
+        (14, vec![(15, 0), (15, 30), (20, 0)]),
+        (15, vec![(11, 0), (12, 0)]),
+        (16, vec![(9, 0)]),
+    ] {
+        for (h, m) in times {
+            lib.add(
+                Some(ms(day, h, m)),
+                Some("Nashville"),
+                Some("A guitar on a stage"),
+            );
+        }
+    }
+
+    // A dense single evening at home: a gathering.
+    for i in 0..9 {
+        lib.add(
+            Some(ms(22, 18, i * 25)),
+            Some("Fenton"),
+            Some("A dog wearing a party hat"),
+        );
+    }
+
+    // Undated photos still count toward place entities, never toward events.
+    lib.add(None, Some("Fenton"), None);
+
+    // Vaulted photos never enter the brain (Design Law 6).
+    lib.add_vaulted(ms(15, 13, 0), "Nashville");
+
+    lib
+}
+
+#[test]
+fn march_library_builds_entities_events_and_rollups() {
+    let lib = march_library();
+    let store = &lib.store;
+
+    let report = RollupEngine::new(store).run().unwrap();
+    assert_eq!(report.entities, 2);
+    assert_eq!(report.events, 2);
+    assert_eq!(report.rollups, 6);
+
+    // Place entities: Fenton (home) and Nashville, GPS-grounded appearances.
+    let places = store.list_entities(Some(EntityKind::Place)).unwrap();
+    let fenton = places.iter().find(|e| e.label == "Fenton").unwrap();
+    let nashville = places.iter().find(|e| e.label == "Nashville").unwrap();
+    assert_eq!(store.entity_photos(fenton.id).unwrap().len(), 20);
+    // The vaulted Nashville photo is excluded.
+    assert_eq!(store.entity_photos(nashville.id).unwrap().len(), 6);
+
+    // Events: the trip and the gathering, newest first.
+    let events = store.list_events().unwrap();
+    assert_eq!(events.len(), 2);
+    let gathering = &events[0];
+    assert_eq!(gathering.kind, EventKind::Gathering);
+    assert_eq!(gathering.place.as_deref(), Some("Fenton"));
+    assert_eq!(gathering.title, "Mar 22, 2025 — Fenton");
+    assert_eq!(gathering.member_entities, vec![fenton.id]);
+    let trip = &events[1];
+    assert_eq!(trip.kind, EventKind::Trip);
+    assert_eq!(trip.title, "Trip to Nashville");
+    assert_eq!(trip.place.as_deref(), Some("Nashville"));
+    assert_eq!(trip.member_entities, vec![nashville.id]);
+    assert_eq!(trip.time_start, Timestamp(ms(14, 15, 0)));
+    assert_eq!(trip.time_end, Timestamp(ms(16, 9, 0)));
+
+    // Event rollup narrates the trip.
+    let trip_rollup = store
+        .get_rollup(RollupScope::Event, &trip.id.0.to_string())
+        .unwrap()
+        .unwrap();
+    assert!(trip_rollup.summary_text.contains("Trip to Nashville"));
+    assert!(trip_rollup.summary_text.contains("Mar 14–16, 2025"));
+    assert!(trip_rollup.summary_text.contains("6 photos"));
+
+    // Month rollup: dated photos only (25 across 7 days), events + terms.
+    let month = store
+        .get_rollup(RollupScope::Month, "2025-03")
+        .unwrap()
+        .unwrap();
+    assert!(
+        month.summary_text.contains("25 photos across 7 days"),
+        "got: {}",
+        month.summary_text
+    );
+    assert!(month.summary_text.contains("Trip to Nashville"));
+    assert!(month.summary_text.contains("dog"));
+    let stats: serde_json::Value = serde_json::from_str(&month.stats_json).unwrap();
+    assert_eq!(stats["photos"], 25);
+    assert_eq!(stats["days"], 7);
+
+    // Year rollup mirrors the month (one active month).
+    let year = store
+        .get_rollup(RollupScope::Year, "2025")
+        .unwrap()
+        .unwrap();
+    assert!(year.summary_text.contains("25 photos across 7 days"));
+
+    // Place rollup keyed by entity id; the undated photo counts, days don't grow.
+    let fenton_rollup = store
+        .get_rollup(RollupScope::Place, &fenton.id.0.to_string())
+        .unwrap()
+        .unwrap();
+    assert!(
+        fenton_rollup
+            .summary_text
+            .contains("20 photos across 4 days"),
+        "got: {}",
+        fenton_rollup.summary_text
+    );
+}
+
+#[test]
+fn rerun_is_idempotent() {
+    let lib = march_library();
+    let store = &lib.store;
+
+    let first = RollupEngine::new(store).run().unwrap();
+    let second = RollupEngine::new(store).run().unwrap();
+    assert_eq!(first, second);
+
+    // No duplicate entities/events/rollups accumulate across runs.
+    assert_eq!(store.list_entities(None).unwrap().len(), 2);
+    assert_eq!(store.list_events().unwrap().len(), 2);
+    assert_eq!(store.list_rollups(RollupScope::Month).unwrap().len(), 1);
+}
+
+#[test]
+fn quiet_library_asserts_nothing() {
+    // Precision over delight: two lightly photographed days produce no
+    // entities (one day per place), no events, and only time rollups.
+    let mut lib = Lib::new();
+    lib.add(Some(ms(1, 10, 0)), Some("Fenton"), None);
+    lib.add(Some(ms(2, 10, 0)), Some("Lake Orion"), None);
+    lib.add(None, None, None);
+
+    let report = RollupEngine::new(&lib.store).run().unwrap();
+    assert_eq!(report.entities, 0);
+    assert_eq!(report.events, 0);
+    // Month + year only.
+    assert_eq!(report.rollups, 2);
+}

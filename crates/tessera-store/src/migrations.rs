@@ -18,6 +18,9 @@ const MIGRATIONS: &[&str] = &[
     // v5 — VLM captions (spec §6 Pass 3): per-photo, per-model narrative text,
     //      re-runnable by pass_version and folded into FTS.
     include_str!("sql/0005_captions.sql"),
+    // v6 — BRAIN layer (spec §7.1, Pass 4): entities, events, rollups, and the
+    //      schema for relationships/corrections.
+    include_str!("sql/0006_brain.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

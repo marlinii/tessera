@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use tessera_core::{ContentHash, NewPhoto, PhotoStore};
+use tessera_core::{CaptionStore, ContentHash, Location, NewPhoto, PhotoStore, Timestamp};
 use tessera_server::{
     app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, ServerEvent, ThumbnailCache,
 };
@@ -389,4 +389,178 @@ async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
     let j = body_json(resp).await;
     assert_eq!(j.as_array().unwrap().len(), 1);
     assert_eq!(j[0]["id"], id);
+}
+
+#[tokio::test]
+async fn brain_rebuild_exposes_events_and_rollups() {
+    // 2025-03-01 00:00 UTC in ms.
+    const MARCH: i64 = 1_740_787_200_000;
+    let ms = |day: i64, hour: i64| MARCH + (day - 1) * 86_400_000 + hour * 3_600_000;
+
+    // Home in Fenton (Mar 1–3), a trip to Nashville (Mar 14–16), one vaulted
+    // photo inside the trip window that must stay invisible.
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let mut seed = 0u8;
+    let mut add = |taken: i64, place: &str, vaulted: bool| {
+        seed += 1;
+        let mut np = photo(seed, &format!("/lib/{seed}.jpg"));
+        np.taken_at = Some(Timestamp(taken));
+        np.vaulted = vaulted;
+        let id = store.insert_photo(&np).unwrap();
+        let loc = Location {
+            place_name: Some(place.to_string()),
+            ..Location::default()
+        };
+        store.set_location(id, &loc).unwrap();
+        store
+            .put_caption(id, "mock", 1, "a dog by a truck")
+            .unwrap();
+        id
+    };
+    for day in 1..=3 {
+        add(ms(day, 9), "Fenton", false);
+        add(ms(day, 10), "Fenton", false);
+    }
+    let trip_photo = add(ms(14, 15), "Nashville", false);
+    add(ms(14, 16), "Nashville", false);
+    add(ms(15, 11), "Nashville", false);
+    add(ms(15, 12), "Nashville", false);
+    add(ms(16, 9), "Nashville", false);
+    add(ms(16, 10), "Nashville", false);
+    let vaulted_photo = add(ms(15, 13), "Nashville", true);
+
+    let state = AppState::new(store, thumbs(), embedder(), captioner());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    // Rebuild on demand; the report comes back and BrainUpdated is broadcast.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/brain/rebuild")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let report = body_json(resp).await;
+    assert_eq!(report["entities"], 2);
+    assert_eq!(report["events"], 1);
+    // 1 event + 1 month + 1 year + 2 places.
+    assert_eq!(report["rollups"], 5);
+    let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        .await
+        .expect("event within 10s")
+        .expect("channel open");
+    assert!(matches!(
+        ev,
+        ServerEvent::BrainUpdated {
+            entities: 2,
+            events: 1,
+            rollups: 5
+        }
+    ));
+
+    // The overview now counts brain facts.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/overview").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["entities"], 2);
+    assert_eq!(j["events"], 1);
+
+    // The event list carries the detected trip.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/brain/events")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 1);
+    assert_eq!(j[0]["title"], "Trip to Nashville");
+    assert_eq!(j[0]["kind"], "trip");
+    let event_id = j[0]["id"].as_i64().unwrap();
+
+    // Event detail: rollup summary + time-range members, vaulted excluded.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/brain/events/{event_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["event"]["place"], "Nashville");
+    let summary = j["rollup"]["summary_text"].as_str().unwrap();
+    assert!(summary.contains("Trip to Nashville"), "got: {summary}");
+    let ids: Vec<i64> = j["photo_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_i64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 6);
+    assert!(ids.contains(&trip_photo.0));
+    assert!(!ids.contains(&vaulted_photo.0));
+
+    // Rollups are directly addressable by scope and key.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/brain/rollups/month/2025-03")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let j = body_json(resp).await;
+    let summary = j["summary_text"].as_str().unwrap();
+    assert!(
+        summary.contains("12 photos across 6 days"),
+        "got: {summary}"
+    );
+    assert!(summary.contains("dog"), "got: {summary}");
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/brain/rollups/place")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 2);
+
+    // Unknown scopes and missing keys are 404s.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/brain/rollups/decade")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = router
+        .oneshot(
+            Request::get("/api/brain/rollups/month/1999-01")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }

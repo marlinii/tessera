@@ -2462,9 +2462,11 @@ dependencies = [
  "candle-transformers",
  "hf-hub",
  "image",
+ "serde_json",
  "tempfile",
  "tessera-core",
  "tessera-store",
+ "time",
  "tokenizers 0.23.1",
 ]
 
@@ -2515,6 +2517,7 @@ name = "tessera-store"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "serde_json",
  "tessera-core",
 ]
 

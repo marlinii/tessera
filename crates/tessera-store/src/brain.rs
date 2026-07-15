@@ -1,0 +1,275 @@
+//! SQLite implementation of [`BrainStore`] — the derived knowledge graph.
+
+use rusqlite::{params, OptionalExtension, Row};
+use tessera_core::{
+    BrainStore, Entity, EntityId, EntityKind, Error, Event, EventId, EventKind, PhotoId, Result,
+    Rollup, RollupScope, Timestamp,
+};
+
+use crate::sqlite::SqliteStore;
+
+fn map_entity(row: &Row) -> rusqlite::Result<(i64, String, String, Option<String>)> {
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+}
+
+/// `(id, kind, title, time_start, time_end, place, member_entities_json)`.
+type RawEvent = (
+    i64,
+    String,
+    String,
+    i64,
+    i64,
+    Option<String>,
+    Option<String>,
+);
+
+fn map_event(row: &Row) -> rusqlite::Result<RawEvent> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+    ))
+}
+
+fn raw_to_event(raw: RawEvent) -> Result<Event> {
+    let (id, kind, title, start, end, place, members) = raw;
+    let member_entities: Vec<EntityId> = match members {
+        Some(json) => serde_json::from_str::<Vec<i64>>(&json)
+            .map_err(|e| Error::InvalidData(format!("event members: {e}")))?
+            .into_iter()
+            .map(EntityId)
+            .collect(),
+        None => Vec::new(),
+    };
+    Ok(Event {
+        id: EventId(id),
+        kind: EventKind::parse(&kind)?,
+        title,
+        time_start: Timestamp(start),
+        time_end: Timestamp(end),
+        place,
+        member_entities,
+    })
+}
+
+fn map_rollup(row: &Row) -> rusqlite::Result<(String, String, String, String, i64)> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+    ))
+}
+
+fn raw_to_rollup(raw: (String, String, String, String, i64)) -> Result<Rollup> {
+    let (scope, scope_id, summary_text, stats_json, updated_at) = raw;
+    Ok(Rollup {
+        scope: RollupScope::parse(&scope)?,
+        scope_id,
+        summary_text,
+        stats_json,
+        updated_at: Timestamp(updated_at),
+    })
+}
+
+impl BrainStore for SqliteStore {
+    fn clear_brain(&self) -> Result<()> {
+        let conn = self.lock();
+        // `entity_appearance` cascades from `entity`; `correction` is user
+        // signal and survives rebuilds.
+        conn.execute_batch(
+            "DELETE FROM entity_appearance;
+             DELETE FROM relationship;
+             DELETE FROM entity;
+             DELETE FROM event;
+             DELETE FROM rollup;",
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn put_entity(&self, kind: EntityKind, label: &str) -> Result<EntityId> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO entity (kind, label) VALUES (?1, ?2)",
+            params![kind.as_str(), label],
+        )
+        .map_err(Error::storage)?;
+        Ok(EntityId(conn.last_insert_rowid()))
+    }
+
+    fn add_appearance(&self, entity: EntityId, photo: PhotoId, confidence: f32) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO entity_appearance (entity_id, photo_id, confidence)
+             VALUES (?1, ?2, ?3)",
+            params![entity.0, photo.0, confidence as f64],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn put_event(
+        &self,
+        kind: EventKind,
+        title: &str,
+        time_start: Timestamp,
+        time_end: Timestamp,
+        place: Option<&str>,
+        member_entities: &[EntityId],
+    ) -> Result<EventId> {
+        let members =
+            serde_json::to_string(&member_entities.iter().map(|e| e.0).collect::<Vec<_>>())
+                .map_err(|e| Error::InvalidData(format!("event members: {e}")))?;
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO event (kind, title, time_start, time_end, place, member_entities_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                kind.as_str(),
+                title,
+                time_start.0,
+                time_end.0,
+                place,
+                members
+            ],
+        )
+        .map_err(Error::storage)?;
+        Ok(EventId(conn.last_insert_rowid()))
+    }
+
+    fn put_rollup(
+        &self,
+        scope: RollupScope,
+        scope_id: &str,
+        summary: &str,
+        stats: &str,
+    ) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO rollup (scope, scope_id, summary_text, stats_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![scope.as_str(), scope_id, summary, stats, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn list_entities(&self, kind: Option<EntityKind>) -> Result<Vec<Entity>> {
+        let conn = self.lock();
+        let (sql, filter) = match kind {
+            Some(k) => (
+                "SELECT id, kind, label, contact_id FROM entity WHERE kind = ?1 ORDER BY label",
+                Some(k.as_str()),
+            ),
+            None => (
+                "SELECT id, kind, label, contact_id FROM entity ORDER BY label",
+                None,
+            ),
+        };
+        let mut stmt = conn.prepare(sql).map_err(Error::storage)?;
+        let rows = match filter {
+            Some(k) => stmt.query_map([k], map_entity),
+            None => stmt.query_map([], map_entity),
+        }
+        .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (id, kind, label, contact_id) = r.map_err(Error::storage)?;
+            out.push(Entity {
+                id: EntityId(id),
+                kind: EntityKind::parse(&kind)?,
+                label,
+                contact_id,
+            });
+        }
+        Ok(out)
+    }
+
+    fn entity_photos(&self, entity: EntityId) -> Result<Vec<PhotoId>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT a.photo_id FROM entity_appearance a
+                 JOIN photo p ON p.id = a.photo_id
+                 WHERE a.entity_id = ?1
+                 ORDER BY p.taken_at DESC, p.id DESC",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([entity.0], |r| r.get::<_, i64>(0))
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(PhotoId(r.map_err(Error::storage)?));
+        }
+        Ok(out)
+    }
+
+    fn list_events(&self) -> Result<Vec<Event>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, kind, title, time_start, time_end, place, member_entities_json
+                 FROM event ORDER BY time_start DESC",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt.query_map([], map_event).map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(raw_to_event(r.map_err(Error::storage)?)?);
+        }
+        Ok(out)
+    }
+
+    fn get_event(&self, event: EventId) -> Result<Option<Event>> {
+        let conn = self.lock();
+        let raw = conn
+            .query_row(
+                "SELECT id, kind, title, time_start, time_end, place, member_entities_json
+                 FROM event WHERE id = ?1",
+                [event.0],
+                map_event,
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        raw.map(raw_to_event).transpose()
+    }
+
+    fn get_rollup(&self, scope: RollupScope, scope_id: &str) -> Result<Option<Rollup>> {
+        let conn = self.lock();
+        let raw = conn
+            .query_row(
+                "SELECT scope, scope_id, summary_text, stats_json, updated_at
+                 FROM rollup WHERE scope = ?1 AND scope_id = ?2",
+                params![scope.as_str(), scope_id],
+                map_rollup,
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        raw.map(raw_to_rollup).transpose()
+    }
+
+    fn list_rollups(&self, scope: RollupScope) -> Result<Vec<Rollup>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT scope, scope_id, summary_text, stats_json, updated_at
+                 FROM rollup WHERE scope = ?1 ORDER BY scope_id DESC",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([scope.as_str()], map_rollup)
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(raw_to_rollup(r.map_err(Error::storage)?)?);
+        }
+        Ok(out)
+    }
+}

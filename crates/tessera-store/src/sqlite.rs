@@ -397,6 +397,23 @@ impl PhotoStore for SqliteStore {
         Ok(out)
     }
 
+    fn list_active(&self) -> Result<Vec<Photo>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {PHOTO_COLS} FROM photo
+                 WHERE status = 'active'
+                 ORDER BY taken_at IS NULL, taken_at, id"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt.query_map([], map_raw).map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(raw_to_photo(r.map_err(Error::storage)?)?);
+        }
+        Ok(out)
+    }
+
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()> {
         let conn = self.lock();
         conn.execute(

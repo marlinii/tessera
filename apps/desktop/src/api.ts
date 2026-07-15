@@ -1,8 +1,11 @@
 import type {
   Album,
+  BrainEvent,
+  BrainEventDetails,
   Overview,
   PhotoDetails,
   PhotoSummary,
+  Rollup,
   ServerEvent,
 } from './types';
 
@@ -43,6 +46,12 @@ export const api = {
   addToAlbum: (albumId: number, photoId: number): Promise<{ status: string }> =>
     postJson(`/api/albums/${albumId}/photos`, { photo_id: photoId }),
   startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
+  brainEvents: (): Promise<BrainEvent[]> => getJson('/api/brain/events'),
+  brainEvent: (id: number): Promise<BrainEventDetails> => getJson(`/api/brain/events/${id}`),
+  rollups: (scope: string): Promise<Rollup[]> =>
+    getJson(`/api/brain/rollups/${encodeURIComponent(scope)}`),
+  rebuildBrain: (): Promise<{ entities: number; events: number; rollups: number }> =>
+    postJson('/api/brain/rebuild', {}),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

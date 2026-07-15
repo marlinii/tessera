@@ -21,6 +21,8 @@ export interface PhotoSummary extends TilePhoto {
 export interface Overview {
   photos: number;
   albums: number;
+  entities: number;
+  events: number;
 }
 
 export interface Album {
@@ -58,6 +60,33 @@ export interface PhotoDetails {
   captions: CaptionInfo[];
 }
 
+/** A detected happening from the brain layer (trip, gathering, …). */
+export interface BrainEvent {
+  id: number;
+  kind: 'trip' | 'gathering' | 'job' | 'milestone';
+  title: string;
+  time_start: number;
+  time_end: number;
+  place: string | null;
+  member_entities: number[];
+}
+
+/** A pre-written Tier-1 digest for a scope (event, month, year, place…). */
+export interface Rollup {
+  scope: string;
+  scope_id: string;
+  summary_text: string;
+  stats_json: string;
+  updated_at: number;
+}
+
+/** An event plus its rollup and member photos. */
+export interface BrainEventDetails {
+  event: BrainEvent;
+  rollup: Rollup | null;
+  photo_ids: number[];
+}
+
 export type ServerEvent =
   | { type: 'scan_started'; root: string }
   | { type: 'photo_imported'; id: number; path: string }
@@ -66,4 +95,5 @@ export type ServerEvent =
   | { type: 'scan_complete'; imported: number; skipped: number; failed: number }
   | { type: 'caption_started'; pending: number }
   | { type: 'photo_captioned'; id: number; caption: string }
-  | { type: 'caption_complete'; captioned: number };
+  | { type: 'caption_complete'; captioned: number }
+  | { type: 'brain_updated'; entities: number; events: number; rollups: number };

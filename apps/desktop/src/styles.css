@@ -206,6 +206,14 @@ button:disabled {
   font-size: 18px;
 }
 
+.event-summary {
+  margin: -6px 0 14px;
+  max-width: 720px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .empty {
   color: var(--muted);
   padding: 40px;

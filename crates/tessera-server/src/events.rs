@@ -56,4 +56,13 @@ pub enum ServerEvent {
         /// How many photos were captioned.
         captioned: u64,
     },
+    /// The brain rebuild pass (spec §6 Pass 4) finished.
+    BrainUpdated {
+        /// Entities resolved.
+        entities: u64,
+        /// Events detected.
+        events: u64,
+        /// Rollups written.
+        rollups: u64,
+    },
 }

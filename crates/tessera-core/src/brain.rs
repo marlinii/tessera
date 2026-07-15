@@ -1,0 +1,227 @@
+//! The BRAIN layer — entities, events, and rollups (spec §7.1, Pass 4).
+//!
+//! Like [`crate::vector`] and [`crate::caption`], this trait is deliberately
+//! AI-free: it stores the knowledge graph that `tessera-ai`'s cross-photo pass
+//! derives. Reads follow the tiered contract (spec §7.2): rollups are Tier 1
+//! (one row answers "tell me about my 2024"), the graph is Tier 2.
+
+use serde::Serialize;
+
+use crate::error::{Error, Result};
+use crate::model::{PhotoId, Timestamp};
+
+/// Identifies an [`Entity`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
+pub struct EntityId(pub i64);
+
+/// Identifies an [`Event`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
+pub struct EventId(pub i64);
+
+/// What kind of thing an entity is (spec §7.1 `entity.kind`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntityKind {
+    Person,
+    Pet,
+    Vehicle,
+    Place,
+    Object,
+    Org,
+}
+
+impl EntityKind {
+    /// The stable string stored in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EntityKind::Person => "person",
+            EntityKind::Pet => "pet",
+            EntityKind::Vehicle => "vehicle",
+            EntityKind::Place => "place",
+            EntityKind::Object => "object",
+            EntityKind::Org => "org",
+        }
+    }
+
+    /// Parse the stored string form.
+    pub fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "person" => EntityKind::Person,
+            "pet" => EntityKind::Pet,
+            "vehicle" => EntityKind::Vehicle,
+            "place" => EntityKind::Place,
+            "object" => EntityKind::Object,
+            "org" => EntityKind::Org,
+            other => return Err(Error::InvalidData(format!("unknown entity kind: {other}"))),
+        })
+    }
+}
+
+/// What kind of happening an event is (spec §7.1 `event.kind`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    Trip,
+    Gathering,
+    Job,
+    Milestone,
+}
+
+impl EventKind {
+    /// The stable string stored in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EventKind::Trip => "trip",
+            EventKind::Gathering => "gathering",
+            EventKind::Job => "job",
+            EventKind::Milestone => "milestone",
+        }
+    }
+
+    /// Parse the stored string form.
+    pub fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "trip" => EventKind::Trip,
+            "gathering" => EventKind::Gathering,
+            "job" => EventKind::Job,
+            "milestone" => EventKind::Milestone,
+            other => return Err(Error::InvalidData(format!("unknown event kind: {other}"))),
+        })
+    }
+}
+
+/// The scope a rollup summarizes (spec §7.1 `rollup.scope`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RollupScope {
+    Person,
+    Place,
+    Month,
+    Year,
+    Event,
+}
+
+impl RollupScope {
+    /// The stable string stored in the database.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RollupScope::Person => "person",
+            RollupScope::Place => "place",
+            RollupScope::Month => "month",
+            RollupScope::Year => "year",
+            RollupScope::Event => "event",
+        }
+    }
+
+    /// Parse the stored string form.
+    pub fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "person" => RollupScope::Person,
+            "place" => RollupScope::Place,
+            "month" => RollupScope::Month,
+            "year" => RollupScope::Year,
+            "event" => RollupScope::Event,
+            other => return Err(Error::InvalidData(format!("unknown rollup scope: {other}"))),
+        })
+    }
+}
+
+/// A resolved thing that recurs across photos (spec §6 Pass 4 entity resolution).
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Entity {
+    /// The entity's id.
+    pub id: EntityId,
+    /// What kind of thing it is.
+    pub kind: EntityKind,
+    /// Display label (e.g. a place name).
+    pub label: String,
+    /// Linked contact, once connectors exist (spec §15).
+    pub contact_id: Option<String>,
+}
+
+/// A detected happening: a contiguous cluster of photos in time and place.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Event {
+    /// The event's id.
+    pub id: EventId,
+    /// What kind of happening it is.
+    pub kind: EventKind,
+    /// Human title (e.g. `"Trip to Nashville"`).
+    pub title: String,
+    /// First photo's capture time.
+    pub time_start: Timestamp,
+    /// Last photo's capture time.
+    pub time_end: Timestamp,
+    /// Where it happened, when known.
+    pub place: Option<String>,
+    /// Entities present (ids), stored as JSON in the database.
+    pub member_entities: Vec<EntityId>,
+}
+
+/// A pre-written Tier 1 digest (spec §7.2): one row answers a whole scope.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Rollup {
+    /// What the digest covers.
+    pub scope: RollupScope,
+    /// Scope key: `"2024"`, `"2024-03"`, an event id, an entity id.
+    pub scope_id: String,
+    /// The human-readable digest.
+    pub summary_text: String,
+    /// Machine-readable stats backing the digest (JSON).
+    pub stats_json: String,
+    /// When the rollup was (re)generated.
+    pub updated_at: Timestamp,
+}
+
+/// Storage for the derived knowledge graph. Pass 4 regenerates this layer, so
+/// writes are wipe-and-rebuild ([`BrainStore::clear_brain`] then inserts);
+/// user-authored data never lives here.
+pub trait BrainStore {
+    /// Wipe all derived rows (entities, appearances, events, rollups) ahead of
+    /// a Pass 4 rebuild. Corrections are user signal and are never cleared.
+    fn clear_brain(&self) -> Result<()>;
+
+    /// Insert an entity, returning its id.
+    fn put_entity(&self, kind: EntityKind, label: &str) -> Result<EntityId>;
+
+    /// Record that an entity appears in a photo.
+    fn add_appearance(&self, entity: EntityId, photo: PhotoId, confidence: f32) -> Result<()>;
+
+    /// Insert an event, returning its id.
+    fn put_event(
+        &self,
+        kind: EventKind,
+        title: &str,
+        time_start: Timestamp,
+        time_end: Timestamp,
+        place: Option<&str>,
+        member_entities: &[EntityId],
+    ) -> Result<EventId>;
+
+    /// Upsert a rollup for `(scope, scope_id)`.
+    fn put_rollup(
+        &self,
+        scope: RollupScope,
+        scope_id: &str,
+        summary: &str,
+        stats: &str,
+    ) -> Result<()>;
+
+    /// All entities, optionally filtered by kind, ordered by label.
+    fn list_entities(&self, kind: Option<EntityKind>) -> Result<Vec<Entity>>;
+
+    /// Photos an entity appears in, newest capture first.
+    fn entity_photos(&self, entity: EntityId) -> Result<Vec<PhotoId>>;
+
+    /// All events, most recent first.
+    fn list_events(&self) -> Result<Vec<Event>>;
+
+    /// One event by id.
+    fn get_event(&self, event: EventId) -> Result<Option<Event>>;
+
+    /// The rollup for `(scope, scope_id)`, if generated.
+    fn get_rollup(&self, scope: RollupScope, scope_id: &str) -> Result<Option<Rollup>>;
+
+    /// All rollups in a scope, ordered by scope key descending (newest first).
+    fn list_rollups(&self, scope: RollupScope) -> Result<Vec<Rollup>>;
+}
