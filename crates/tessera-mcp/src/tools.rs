@@ -1,0 +1,311 @@
+//! The MCP tool surface (spec §8.1): the granted-by-default read tools.
+//!
+//! Every tool enforces Design Law 6 — vaulted photos never appear in any
+//! result, whatever the arguments. Tool descriptions teach the tiered
+//! contract (§7.2): orient with `get_overview`, answer scopes with
+//! `get_summary`, and only then fan out to per-photo tools.
+
+use serde_json::{json, Value};
+
+use tessera_core::{
+    AlbumStore, BrainStore, CaptionStore, Photo, PhotoId, PhotoStore, RollupScope, VectorStore,
+};
+
+/// How a tool call failed.
+pub enum ToolError {
+    /// No tool by that name — a protocol-level error.
+    UnknownTool,
+    /// The tool ran and failed; the message is meant for the agent to read.
+    Failed(String),
+}
+
+impl From<tessera_core::Error> for ToolError {
+    fn from(e: tessera_core::Error) -> Self {
+        ToolError::Failed(e.to_string())
+    }
+}
+
+type ToolResult = Result<Value, ToolError>;
+
+/// Tool definitions for `tools/list`.
+pub fn definitions() -> Value {
+    json!([
+        {
+            "name": "get_overview",
+            "description": "Orientation call: library stats, top entities, and recent events. Cheap — call this first.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "get_summary",
+            "description": "A pre-written Tier-1 digest for a scope. One row answers a whole month/year/event/place — prefer this over fetching photos. Scope keys: month \"2025-03\", year \"2025\", event/place ids from get_events/get_overview.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "scope": { "type": "string", "enum": ["person", "place", "month", "year", "event"] },
+                    "id": { "type": "string", "description": "The scope key." },
+                },
+                "required": ["scope", "id"],
+            },
+        },
+        {
+            "name": "search_photos",
+            "description": "Keyword search over filenames, places, and AI-written descriptions (full-text). Returns compact photo records.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Max results (default 25)." },
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "name": "get_photo_details",
+            "description": "All facts for one photo: EXIF, location, and stored captions.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "id": { "type": "integer" } },
+                "required": ["id"],
+            },
+        },
+        {
+            "name": "get_events",
+            "description": "Detected events (trips, gatherings), newest first. Pair with get_summary(scope=\"event\") for the digest.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["trip", "gathering", "job", "milestone"] },
+                },
+            },
+        },
+        {
+            "name": "get_timeline",
+            "description": "The most recent photos by capture time, newest first.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "description": "Max results (default 50)." },
+                },
+            },
+        },
+        {
+            "name": "find_similar",
+            "description": "Photos most visually similar to a given photo (nearest neighbors over stored embeddings).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": { "type": "integer" },
+                    "limit": { "type": "integer", "description": "Max results (default 10)." },
+                },
+                "required": ["id"],
+            },
+        },
+    ])
+}
+
+/// Dispatch a `tools/call` by name.
+pub fn call<S>(store: &S, name: &str, args: &Value) -> ToolResult
+where
+    S: PhotoStore + AlbumStore + CaptionStore + BrainStore + VectorStore,
+{
+    match name {
+        "get_overview" => get_overview(store),
+        "get_summary" => get_summary(store, args),
+        "search_photos" => search_photos(store, args),
+        "get_photo_details" => get_photo_details(store, args),
+        "get_events" => get_events(store, args),
+        "get_timeline" => get_timeline(store, args),
+        "find_similar" => find_similar(store, args),
+        _ => Err(ToolError::UnknownTool),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------
+
+fn get_overview<S: PhotoStore + AlbumStore + BrainStore>(store: &S) -> ToolResult {
+    let mut entities = Vec::new();
+    for e in store.list_entities(None)? {
+        entities.push(json!({
+            "id": e.id.0,
+            "kind": e.kind,
+            "label": e.label,
+            "photos": store.entity_photos(e.id)?.len(),
+        }));
+    }
+    entities.sort_by_key(|e| std::cmp::Reverse(e["photos"].as_u64().unwrap_or(0)));
+    entities.truncate(10);
+
+    let recent_events: Vec<Value> = store
+        .list_events()?
+        .into_iter()
+        .take(5)
+        .map(|e| {
+            json!({
+                "id": e.id.0,
+                "kind": e.kind,
+                "title": e.title,
+                "place": e.place,
+                "time_start": e.time_start.0,
+                "time_end": e.time_end.0,
+            })
+        })
+        .collect();
+
+    Ok(json!({
+        "photos": store.count()?,
+        "albums": store.list_albums()?.len(),
+        "top_entities": entities,
+        "recent_events": recent_events,
+    }))
+}
+
+fn get_summary<S: BrainStore>(store: &S, args: &Value) -> ToolResult {
+    let scope_str = str_arg(args, "scope")?;
+    let key = str_arg(args, "id")?;
+    let scope = RollupScope::parse(scope_str)
+        .map_err(|_| ToolError::Failed(format!("unknown scope: {scope_str}")))?;
+    let Some(rollup) = store.get_rollup(scope, key)? else {
+        return Err(ToolError::Failed(format!(
+            "no rollup for {scope_str}/{key} — the brain pass may not have run yet"
+        )));
+    };
+    Ok(json!({
+        "scope": rollup.scope,
+        "scope_id": rollup.scope_id,
+        "summary": rollup.summary_text,
+        "stats": serde_json::from_str::<Value>(&rollup.stats_json)
+            .unwrap_or(Value::Null),
+        "updated_at": rollup.updated_at.0,
+    }))
+}
+
+fn search_photos<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+    let query = str_arg(args, "query")?;
+    let limit = usize_arg(args, "limit", 25);
+    let mut out = Vec::new();
+    for id in store.search(query, limit)? {
+        if let Some(photo) = visible(store, id)? {
+            out.push(photo_summary(store, photo)?);
+        }
+    }
+    Ok(json!({ "photos": out }))
+}
+
+fn get_photo_details<S: PhotoStore + CaptionStore>(store: &S, args: &Value) -> ToolResult {
+    let id = PhotoId(i64_arg(args, "id")?);
+    let Some(photo) = visible(store, id)? else {
+        return Err(ToolError::Failed(format!("photo {} not found", id.0)));
+    };
+    let captions: Vec<Value> = store
+        .captions_for(id)?
+        .into_iter()
+        .map(|c| json!({ "model": c.model, "text": c.text }))
+        .collect();
+    Ok(json!({
+        "photo": photo_summary(store, photo)?,
+        "location": store.get_location(id)?,
+        "exif": store.list_exif(id)?,
+        "captions": captions,
+    }))
+}
+
+fn get_events<S: BrainStore>(store: &S, args: &Value) -> ToolResult {
+    let kind = args.get("kind").and_then(Value::as_str);
+    let events: Vec<Value> = store
+        .list_events()?
+        .into_iter()
+        .filter(|e| kind.map_or(true, |k| e.kind.as_str() == k))
+        .map(|e| serde_json::to_value(&e).unwrap_or(Value::Null))
+        .collect();
+    Ok(json!({ "events": events }))
+}
+
+fn get_timeline<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+    let limit = usize_arg(args, "limit", 50);
+    let mut photos = store.list_active_by_time()?;
+    photos.retain(|p| !p.vaulted);
+    photos.reverse(); // capture order → newest first
+    photos.truncate(limit);
+    let mut out = Vec::new();
+    for p in photos {
+        out.push(photo_summary(store, p)?);
+    }
+    Ok(json!({ "photos": out }))
+}
+
+fn find_similar<S: PhotoStore + VectorStore>(store: &S, args: &Value) -> ToolResult {
+    let id = PhotoId(i64_arg(args, "id")?);
+    let limit = usize_arg(args, "limit", 10);
+    if visible(store, id)?.is_none() {
+        return Err(ToolError::Failed(format!("photo {} not found", id.0)));
+    }
+    for model in store.embedding_models()? {
+        let Some(query) = store.get_embedding(id, &model)? else {
+            continue;
+        };
+        // Over-fetch: the seed photo and any vaulted hits get dropped.
+        let mut hits = Vec::new();
+        for hit in store.nearest(&model, &query, limit + 16)? {
+            if hit.photo_id == id {
+                continue;
+            }
+            if let Some(photo) = visible(store, hit.photo_id)? {
+                let mut summary = photo_summary(store, photo)?;
+                summary["score"] = json!(hit.score);
+                hits.push(summary);
+            }
+            if hits.len() == limit {
+                break;
+            }
+        }
+        return Ok(json!({ "model": model, "photos": hits }));
+    }
+    Err(ToolError::Failed(format!(
+        "photo {} has no embedding — the embed pass has not covered it yet",
+        id.0
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// The photo, if it exists and is not vaulted (Design Law 6: vaulted photos
+/// are invisible to agents, regardless of the query).
+fn visible<S: PhotoStore>(store: &S, id: PhotoId) -> Result<Option<Photo>, ToolError> {
+    Ok(store.get_photo(id)?.filter(|p| !p.vaulted))
+}
+
+/// The compact record every list tool returns.
+fn photo_summary<S: PhotoStore>(store: &S, photo: Photo) -> Result<Value, ToolError> {
+    let place = store.get_location(photo.id)?.and_then(|l| l.place_name);
+    Ok(json!({
+        "id": photo.id.0,
+        "file_path": photo.file_path,
+        "taken_at": photo.taken_at.map(|t| t.0),
+        "mime": photo.mime,
+        "place": place,
+    }))
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, ToolError> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| ToolError::Failed(format!("missing string argument: {key}")))
+}
+
+fn i64_arg(args: &Value, key: &str) -> Result<i64, ToolError> {
+    args.get(key)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| ToolError::Failed(format!("missing integer argument: {key}")))
+}
+
+fn usize_arg(args: &Value, key: &str, default: usize) -> usize {
+    args.get(key)
+        .and_then(Value::as_u64)
+        .map(|n| n as usize)
+        .unwrap_or(default)
+        .clamp(1, 500)
+}

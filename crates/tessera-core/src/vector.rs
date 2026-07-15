@@ -32,6 +32,12 @@ pub trait VectorStore {
     /// The `k` photos whose `model` embedding is most cosine-similar to `query`, best first.
     fn nearest(&self, model: &str, query: &[f32], k: usize) -> Result<Vec<VectorHit>>;
 
+    /// A photo's stored embedding for `model`, if present (find-similar's seed).
+    fn get_embedding(&self, photo: PhotoId, model: &str) -> Result<Option<Vec<f32>>>;
+
+    /// The distinct embedding models present, most-populated first.
+    fn embedding_models(&self) -> Result<Vec<String>>;
+
     /// Number of stored embeddings for `model`.
     fn embedding_count(&self, model: &str) -> Result<u64>;
 }

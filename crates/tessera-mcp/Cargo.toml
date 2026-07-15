@@ -1,0 +1,16 @@
+[package]
+name = "tessera-mcp"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Tessera's MCP server: the library's read tools over stdio JSON-RPC. Part of the AGPL core — zero AI dependencies."
+
+[dependencies]
+tessera-core = { path = "../tessera-core" }
+tessera-store = { path = "../tessera-store" }
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

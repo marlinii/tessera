@@ -1,0 +1,262 @@
+//! End-to-end MCP protocol tests: JSON-RPC lines in, JSON-RPC lines out,
+//! against a seeded store — the same path an agent harness exercises.
+
+use serde_json::{json, Value};
+use tessera_core::{
+    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoId,
+    PhotoStore, RollupScope, Timestamp, VectorStore,
+};
+use tessera_mcp::McpServer;
+use tessera_store::SqliteStore;
+
+/// 2025-03-01 00:00 UTC in ms.
+const MARCH: i64 = 1_740_787_200_000;
+
+fn request(server: &McpServer<SqliteStore>, msg: Value) -> Value {
+    let line = server
+        .handle_line(&msg.to_string())
+        .expect("request with id gets a response");
+    serde_json::from_str(&line).unwrap()
+}
+
+fn call_tool(server: &McpServer<SqliteStore>, name: &str, args: Value) -> (bool, Value) {
+    let resp = request(
+        server,
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": name, "arguments": args },
+        }),
+    );
+    let result = &resp["result"];
+    let is_error = result["isError"].as_bool().unwrap();
+    let text = result["content"][0]["text"].as_str().unwrap();
+    let payload = serde_json::from_str(text).unwrap_or(Value::String(text.to_string()));
+    (is_error, payload)
+}
+
+fn add_photo(
+    store: &SqliteStore,
+    seed: u8,
+    taken: i64,
+    place: &str,
+    caption: &str,
+    vaulted: bool,
+) -> PhotoId {
+    let mut p = NewPhoto::new(
+        ContentHash::from_bytes([seed; 32]),
+        format!("/lib/{seed}.jpg"),
+        "image/jpeg",
+    );
+    p.taken_at = Some(Timestamp(taken));
+    p.vaulted = vaulted;
+    let id = store.insert_photo(&p).unwrap();
+    store
+        .set_location(
+            id,
+            &Location {
+                place_name: Some(place.to_string()),
+                ..Location::default()
+            },
+        )
+        .unwrap();
+    store.put_caption(id, "mock", 1, caption).unwrap();
+    id
+}
+
+/// A small seeded library: three photos in Fenton (one vaulted), embeddings
+/// for similarity, and a brain layer with one event and rollups.
+fn seeded() -> (McpServer<SqliteStore>, PhotoId, PhotoId, PhotoId, i64) {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let day = 86_400_000;
+    let a = add_photo(&store, 1, MARCH, "Fenton", "a dog in the yard", false);
+    let b = add_photo(&store, 2, MARCH + day, "Fenton", "a dog by a truck", false);
+    let v = add_photo(&store, 3, MARCH + 2 * day, "Fenton", "secret", true);
+
+    // Embeddings: a ≈ v ≈ (1,0), b = (0,1); the vaulted twin must never rank.
+    store.put_embedding(a, "mock", &[1.0, 0.0]).unwrap();
+    store.put_embedding(b, "mock", &[0.0, 1.0]).unwrap();
+    store.put_embedding(v, "mock", &[0.99, 0.01]).unwrap();
+
+    // A hand-written brain layer (the engine has its own tests).
+    let place = store.put_entity(EntityKind::Place, "Fenton").unwrap();
+    store.add_appearance(place, a, 1.0).unwrap();
+    store.add_appearance(place, b, 1.0).unwrap();
+    let event = store
+        .put_event(
+            EventKind::Gathering,
+            "Mar 1, 2025 — Fenton",
+            Timestamp(MARCH),
+            Timestamp(MARCH + day),
+            Some("Fenton"),
+            &[place],
+        )
+        .unwrap();
+    store
+        .put_rollup(
+            RollupScope::Month,
+            "2025-03",
+            "Mar 2025 — 2 photos across 2 days.",
+            r#"{"photos":2,"days":2}"#,
+        )
+        .unwrap();
+
+    (McpServer::new(store), a, b, v, event.0)
+}
+
+#[test]
+fn handshake_and_tool_listing() {
+    let (server, ..) = seeded();
+
+    let resp = request(
+        &server,
+        json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {} }),
+    );
+    assert_eq!(resp["id"], 0);
+    assert_eq!(resp["result"]["serverInfo"]["name"], "tessera-mcp");
+    assert!(resp["result"]["protocolVersion"].is_string());
+
+    // Notifications get no response.
+    assert!(server
+        .handle_line(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        .is_none());
+
+    let resp = request(
+        &server,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    );
+    let tools: Vec<&str> = resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        tools,
+        vec![
+            "get_overview",
+            "get_summary",
+            "search_photos",
+            "get_photo_details",
+            "get_events",
+            "get_timeline",
+            "find_similar",
+        ]
+    );
+
+    // Unknown methods are JSON-RPC errors.
+    let resp = request(
+        &server,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "nope" }),
+    );
+    assert_eq!(resp["error"]["code"], -32601);
+}
+
+#[test]
+fn overview_summary_and_events() {
+    let (server, _, _, _, event_id) = seeded();
+
+    let (err, overview) = call_tool(&server, "get_overview", json!({}));
+    assert!(!err);
+    assert_eq!(overview["photos"], 3);
+    assert_eq!(overview["top_entities"][0]["label"], "Fenton");
+    assert_eq!(overview["top_entities"][0]["photos"], 2);
+    assert_eq!(overview["recent_events"][0]["kind"], "gathering");
+
+    let (err, summary) = call_tool(
+        &server,
+        "get_summary",
+        json!({ "scope": "month", "id": "2025-03" }),
+    );
+    assert!(!err);
+    assert_eq!(summary["summary"], "Mar 2025 — 2 photos across 2 days.");
+    assert_eq!(summary["stats"]["photos"], 2);
+
+    let (err, msg) = call_tool(
+        &server,
+        "get_summary",
+        json!({ "scope": "month", "id": "1999-01" }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("no rollup"));
+
+    let (err, events) = call_tool(&server, "get_events", json!({}));
+    assert!(!err);
+    assert_eq!(events["events"][0]["id"], event_id);
+    let (_, trips) = call_tool(&server, "get_events", json!({ "kind": "trip" }));
+    assert!(trips["events"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn photo_tools_hide_vaulted_everywhere() {
+    let (server, a, b, vaulted, _) = seeded();
+
+    // Search: caption FTS finds the dog photos; the vaulted one never shows.
+    let (err, found) = call_tool(&server, "search_photos", json!({ "query": "dog" }));
+    assert!(!err);
+    let ids: Vec<i64> = found["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert!(ids.contains(&a.0) && ids.contains(&b.0));
+    assert!(!ids.contains(&vaulted.0));
+
+    // Timeline: newest first, vaulted dropped.
+    let (err, timeline) = call_tool(&server, "get_timeline", json!({ "limit": 10 }));
+    assert!(!err);
+    let ids: Vec<i64> = timeline["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![b.0, a.0]);
+
+    // Details: real photo has place + caption; vaulted photo does not exist.
+    let (err, details) = call_tool(&server, "get_photo_details", json!({ "id": a.0 }));
+    assert!(!err);
+    assert_eq!(details["photo"]["place"], "Fenton");
+    assert_eq!(details["captions"][0]["text"], "a dog in the yard");
+    let (err, msg) = call_tool(&server, "get_photo_details", json!({ "id": vaulted.0 }));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("not found"));
+
+    // Similarity: the vaulted near-twin of `a` must never rank; `b` does.
+    let (err, similar) = call_tool(&server, "find_similar", json!({ "id": a.0 }));
+    assert!(!err);
+    assert_eq!(similar["model"], "mock");
+    let ids: Vec<i64> = similar["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![b.0]);
+}
+
+#[test]
+fn tool_errors_are_agent_readable() {
+    let (server, ..) = seeded();
+
+    // Unknown tool → protocol error.
+    let resp = request(
+        &server,
+        json!({
+            "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+            "params": { "name": "launch_missiles", "arguments": {} },
+        }),
+    );
+    assert_eq!(resp["error"]["code"], -32602);
+
+    // Missing argument → isError result, not a protocol failure.
+    let (err, msg) = call_tool(&server, "search_photos", json!({}));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("query"));
+
+    // Malformed JSON → parse error with null id.
+    let resp: Value =
+        serde_json::from_str(&server.handle_line("this is not json").unwrap()).unwrap();
+    assert_eq!(resp["error"]["code"], -32700);
+    assert!(resp["id"].is_null());
+}

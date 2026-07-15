@@ -2494,6 +2494,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tessera-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "tessera-core",
+ "tessera-store",
+]
+
+[[package]]
 name = "tessera-server"
 version = "0.1.0"
 dependencies = [

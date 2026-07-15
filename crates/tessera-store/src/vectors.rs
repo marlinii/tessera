@@ -109,6 +109,34 @@ impl VectorStore for SqliteStore {
         Ok(hits)
     }
 
+    fn get_embedding(&self, photo: PhotoId, model: &str) -> Result<Option<Vec<f32>>> {
+        let conn = self.lock();
+        let bytes: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT vec FROM embedding WHERE photo_id = ?1 AND model = ?2",
+                params![photo.0, model],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        Ok(bytes.map(|b| bytes_to_vec(&b)))
+    }
+
+    fn embedding_models(&self) -> Result<Vec<String>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT model FROM embedding GROUP BY model ORDER BY COUNT(*) DESC, model")
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(Error::storage)?);
+        }
+        Ok(out)
+    }
+
     fn embedding_count(&self, model: &str) -> Result<u64> {
         let conn = self.lock();
         let n: i64 = conn
