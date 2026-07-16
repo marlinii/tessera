@@ -39,6 +39,27 @@ pub enum ServerEvent {
         /// Files that errored.
         failed: u64,
     },
+    /// The OCR pass has begun over photos lacking an up-to-date scan.
+    OcrStarted {
+        /// How many photos will be scanned.
+        pending: u64,
+    },
+    /// Text was recognized in a photo.
+    PhotoTextFound {
+        /// The photo's id.
+        id: i64,
+        /// The recognized lines, joined for display.
+        text: String,
+    },
+    /// The OCR pass finished.
+    OcrComplete {
+        /// Photos scanned (including those with no text).
+        scanned: u64,
+        /// Photos where text was found.
+        with_text: u64,
+        /// Photos auto-promoted to the sensitive tier (spec §9.1).
+        tiered_sensitive: u64,
+    },
     /// The caption pass has begun over photos lacking descriptions.
     CaptionStarted {
         /// How many photos will be captioned.

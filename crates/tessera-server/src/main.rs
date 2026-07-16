@@ -39,11 +39,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> =
         Arc::new(tessera_ai::MockCaptioner::new());
 
+    #[cfg(feature = "ocr")]
+    let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> = {
+        eprintln!("loading ocrs text reader (first run downloads ~20MB)…");
+        Arc::new(tessera_ai::OcrsReader::load()?)
+    };
+    #[cfg(not(feature = "ocr"))]
+    let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> =
+        Arc::new(tessera_ai::MockOcrReader::new());
+
     let state = AppState::new(
         store,
         ThumbnailCache::new(thumb_dir, 384),
         embedder,
         captioner,
+        ocr,
     );
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;

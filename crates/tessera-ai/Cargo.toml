@@ -24,6 +24,11 @@ candle-nn = { version = "0.11.0", optional = true }
 candle-transformers = { version = "0.11.0", optional = true }
 tokenizers = { version = "0.23.1", optional = true }
 hf-hub = { version = "0.5.0", optional = true }
+ocrs = { version = "0.12.2", optional = true }
+rten = { version = "0.24.0", optional = true, default-features = false, features = [
+    "rten_format",
+] }
+ureq = { version = "2", optional = true }
 
 [dev-dependencies]
 tessera-store = { path = "../tessera-store" }
@@ -48,6 +53,9 @@ moondream = [
     "dep:tokenizers",
     "dep:hf-hub",
 ]
+# Real OCR reader (ocrs, pure-Rust rten runtime, CPU) for the deep-scan pass
+# (spec §6 Pass 2). Small models (~20MB), downloaded on first use and cached.
+ocr = ["dep:ocrs", "dep:rten", "dep:ureq"]
 
 [[example]]
 name = "clip_demo"
@@ -56,3 +64,7 @@ required-features = ["clip"]
 [[example]]
 name = "moondream_demo"
 required-features = ["moondream"]
+
+[[example]]
+name = "ocr_demo"
+required-features = ["ocr"]

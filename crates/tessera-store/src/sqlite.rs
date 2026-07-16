@@ -116,6 +116,18 @@ impl SqliteStore {
             }
         }
 
+        {
+            let mut stmt = conn
+                .prepare("SELECT text FROM ocr_text WHERE photo_id = ?1 ORDER BY seq")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([id.0], |r| r.get::<_, String>(0))
+                .map_err(Error::storage)?;
+            for v in rows {
+                parts.push(v.map_err(Error::storage)?);
+            }
+        }
+
         let body = parts.join(" ");
         conn.execute("DELETE FROM photo_fts WHERE rowid = ?1", [id.0])
             .map_err(Error::storage)?;
@@ -412,6 +424,20 @@ impl PhotoStore for SqliteStore {
             out.push(raw_to_photo(r.map_err(Error::storage)?)?);
         }
         Ok(out)
+    }
+
+    fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()> {
+        let conn = self.lock();
+        let changed = conn
+            .execute(
+                "UPDATE photo SET sensitivity_tier = ?2 WHERE id = ?1",
+                params![photo.0, tier.as_str()],
+            )
+            .map_err(Error::storage)?;
+        if changed == 0 {
+            return Err(Error::not_found("photo", photo.0));
+        }
+        Ok(())
     }
 
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()> {

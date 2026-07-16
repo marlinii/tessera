@@ -21,6 +21,9 @@ const MIGRATIONS: &[&str] = &[
     // v6 — BRAIN layer (spec §7.1, Pass 4): entities, events, rollups, and the
     //      schema for relationships/corrections.
     include_str!("sql/0006_brain.sql"),
+    // v7 — OCR (spec §6 Pass 2): recognized text regions + per-photo scan
+    //      markers, re-runnable by pass_version and folded into FTS.
+    include_str!("sql/0007_ocr.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

@@ -59,6 +59,16 @@ export function PhotoDetail({
                   {details.captions[0].text}
                 </p>
               ) : null}
+              {details.ocr.length > 0 ? (
+                <div className="ocr">
+                  <div className="ocr-h">Text in photo</div>
+                  {details.ocr.map((r, i) => (
+                    <span className="ocr-chip" key={`${r.text}-${i}`}>
+                      {r.text}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               <dl className="facts">
                 <dt>Taken</dt>
                 <dd>{formatTime(details.photo.taken_at)}</dd>

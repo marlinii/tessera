@@ -14,10 +14,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::{CaptionIndex, RollupEngine, SemanticIndex};
+use tessera_ai::{CaptionIndex, OcrIndex, RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, NewAlbum,
-    Photo, PhotoId, PhotoStore, RollupScope,
+    OcrStore, Photo, PhotoId, PhotoStore, RollupScope,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -245,19 +245,24 @@ async fn photo_details(
             store.get_location(pid)?,
             store.list_exif(pid)?,
             store.captions_for(pid)?,
+            store.ocr_for(pid)?,
         )))
     })
     .await?;
 
     match detail {
         None => Err(ApiError::NotFound(format!("photo {id}"))),
-        Some((photo, location, exif, captions)) => Ok(Json(json!({
+        Some((photo, location, exif, captions, ocr)) => Ok(Json(json!({
             "photo": PhotoSummary::from(photo),
             "location": location,
             "exif": exif,
             "captions": captions
                 .into_iter()
                 .map(|c| json!({ "model": c.model, "pass_version": c.pass_version, "text": c.text }))
+                .collect::<Vec<_>>(),
+            "ocr": ocr
+                .into_iter()
+                .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
                 .collect::<Vec<_>>(),
         }))),
     }
@@ -469,12 +474,14 @@ struct ScanRequest {
 /// Kick off a background scan. Returns immediately; progress arrives over `/api/events`.
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
+    let ocr_store = st.store.clone();
     let caption_store = st.store.clone();
     let brain_store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
     let embedder = st.embedder.clone();
     let captioner = st.captioner.clone();
+    let ocr = st.ocr.clone();
     let root = req.path;
 
     tokio::spawn(async move {
@@ -509,6 +516,36 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
             },
         };
         let _ = events.send(final_event);
+
+        // The OCR pass (spec §6 Pass 2) runs right after the scan: it's fast
+        // (~250ms/photo on CPU), makes tags/signs/documents searchable, and
+        // applies sensitivity auto-tiering before anything else reads the
+        // library (best-effort).
+        let ev = events.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let pass = OcrIndex::new(ocr.as_ref(), ocr_store.as_ref());
+            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
+            if pending == 0 {
+                return;
+            }
+            let _ = ev.send(ServerEvent::OcrStarted { pending });
+            let report = pass
+                .index_pending_with(usize::MAX, |id, regions| {
+                    let text = regions
+                        .iter()
+                        .map(|r| r.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let _ = ev.send(ServerEvent::PhotoTextFound { id: id.0, text });
+                })
+                .unwrap_or_default();
+            let _ = ev.send(ServerEvent::OcrComplete {
+                scanned: report.scanned,
+                with_text: report.with_text,
+                tiered_sensitive: report.tiered_sensitive,
+            });
+        })
+        .await;
 
         // The caption pass (spec §6 Pass 3) runs *after* the scan completes:
         // VLM captioning is slow, so the library becomes browsable first and

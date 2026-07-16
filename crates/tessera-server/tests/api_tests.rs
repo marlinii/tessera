@@ -9,7 +9,8 @@ use tower::ServiceExt;
 
 use tessera_core::{CaptionStore, ContentHash, Location, NewPhoto, PhotoStore, Timestamp};
 use tessera_server::{
-    app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, ServerEvent, ThumbnailCache,
+    app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockOcrReader, OcrReader,
+    ServerEvent, ThumbnailCache,
 };
 use tessera_store::SqliteStore;
 
@@ -36,13 +37,23 @@ fn captioner() -> Arc<dyn Captioner + Send + Sync> {
     Arc::new(MockCaptioner::new())
 }
 
+fn ocr() -> Arc<dyn OcrReader + Send + Sync> {
+    Arc::new(MockOcrReader::new())
+}
+
 #[tokio::test]
 async fn overview_search_and_photo_404() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     store
         .insert_photo(&photo(1, "/x/beach_sunset.jpg"))
         .unwrap();
-    let router = app(AppState::new(store, thumbs(), embedder(), captioner()));
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+    ));
 
     let resp = router
         .clone()
@@ -76,7 +87,13 @@ async fn overview_search_and_photo_404() {
 async fn album_create_list_and_membership() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let pid = store.insert_photo(&photo(2, "/x/a.jpg")).unwrap();
-    let router = app(AppState::new(store, thumbs(), embedder(), captioner()));
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+    ));
 
     let resp = router
         .clone()
@@ -133,7 +150,7 @@ async fn scan_streams_events_and_imports() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -187,7 +204,13 @@ async fn serves_photo_bytes_and_hides_vaulted() {
     np.vaulted = true;
     let vaulted_id = store.insert_photo(&np).unwrap();
 
-    let router = app(AppState::new(store, thumbs(), embedder(), captioner()));
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+    ));
 
     let resp = router
         .clone()
@@ -235,7 +258,7 @@ async fn serves_generated_thumbnail() {
         .unwrap();
 
     let cache = ThumbnailCache::new(dir.path().join("thumbs"), 64);
-    let router = app(AppState::new(store, cache, embedder(), captioner()));
+    let router = app(AppState::new(store, cache, embedder(), captioner(), ocr()));
 
     let resp = router
         .oneshot(
@@ -265,7 +288,7 @@ async fn semantic_search_over_scanned_photos() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -323,7 +346,7 @@ async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -392,6 +415,101 @@ async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
 }
 
 #[tokio::test]
+async fn ocr_pass_after_scan_finds_tags_and_tiers_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    // The mock OCR reader "recognizes" [BRACKETED] filename segments, so these
+    // stand in for a field photo with a visible tag and a scanned document.
+    // Distinct pixels keep exact-dedup from collapsing them into one photo.
+    for (shade, name) in [
+        (100u8, "pole [TX-4471].png"),
+        (180u8, "scan [PASSPORT] [No 12345].png"),
+    ] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb([shade, shade, shade]))
+            .save(dir.path().join(name))
+            .unwrap();
+    }
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // The OCR pass runs right after ScanComplete and reports totals.
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if let ServerEvent::OcrComplete {
+            scanned,
+            with_text,
+            tiered_sensitive,
+        } = ev
+        {
+            assert_eq!(scanned, 2);
+            assert_eq!(with_text, 2);
+            assert_eq!(tiered_sensitive, 1);
+            break;
+        }
+    }
+
+    // The equipment tag is now keyword-searchable.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/search?q=TX-4471")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 1);
+    let tagged_id = j[0]["id"].as_i64().unwrap();
+    assert_eq!(j[0]["sensitivity_tier"], "personal");
+
+    // Photo details expose the recognized text.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/photos/{tagged_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["ocr"][0]["text"], "TX-4471");
+
+    // The document photo was auto-promoted to sensitive (spec §9.1).
+    let resp = router
+        .oneshot(
+            Request::get("/api/search?q=PASSPORT")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j[0]["sensitivity_tier"], "sensitive");
+}
+
+#[tokio::test]
 async fn brain_rebuild_exposes_events_and_rollups() {
     // 2025-03-01 00:00 UTC in ms.
     const MARCH: i64 = 1_740_787_200_000;
@@ -429,7 +547,7 @@ async fn brain_rebuild_exposes_events_and_rollups() {
     add(ms(16, 10), "Nashville", false);
     let vaulted_photo = add(ms(15, 13), "Nashville", true);
 
-    let state = AppState::new(store, thumbs(), embedder(), captioner());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
     let mut rx = state.events.subscribe();
     let router = app(state);
 

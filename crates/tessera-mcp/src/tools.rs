@@ -8,7 +8,8 @@
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, BrainStore, CaptionStore, Photo, PhotoId, PhotoStore, RollupScope, VectorStore,
+    AlbumStore, BrainStore, CaptionStore, OcrStore, Photo, PhotoId, PhotoStore, RollupScope,
+    VectorStore,
 };
 
 /// How a tool call failed.
@@ -61,7 +62,7 @@ pub fn definitions() -> Value {
         },
         {
             "name": "get_photo_details",
-            "description": "All facts for one photo: EXIF, location, and stored captions.",
+            "description": "All facts for one photo: EXIF, location, stored captions, and text read out of the image (OCR).",
             "inputSchema": {
                 "type": "object",
                 "properties": { "id": { "type": "integer" } },
@@ -106,7 +107,7 @@ pub fn definitions() -> Value {
 /// Dispatch a `tools/call` by name.
 pub fn call<S>(store: &S, name: &str, args: &Value) -> ToolResult
 where
-    S: PhotoStore + AlbumStore + CaptionStore + BrainStore + VectorStore,
+    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore,
 {
     match name {
         "get_overview" => get_overview(store),
@@ -193,7 +194,10 @@ fn search_photos<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     Ok(json!({ "photos": out }))
 }
 
-fn get_photo_details<S: PhotoStore + CaptionStore>(store: &S, args: &Value) -> ToolResult {
+fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore>(
+    store: &S,
+    args: &Value,
+) -> ToolResult {
     let id = PhotoId(i64_arg(args, "id")?);
     let Some(photo) = visible(store, id)? else {
         return Err(ToolError::Failed(format!("photo {} not found", id.0)));
@@ -203,11 +207,17 @@ fn get_photo_details<S: PhotoStore + CaptionStore>(store: &S, args: &Value) -> T
         .into_iter()
         .map(|c| json!({ "model": c.model, "text": c.text }))
         .collect();
+    let ocr: Vec<Value> = store
+        .ocr_for(id)?
+        .into_iter()
+        .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
+        .collect();
     Ok(json!({
         "photo": photo_summary(store, photo)?,
         "location": store.get_location(id)?,
         "exif": store.list_exif(id)?,
         "captions": captions,
+        "ocr": ocr,
     }))
 }
 

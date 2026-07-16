@@ -15,6 +15,7 @@ pub mod error;
 pub mod hash;
 pub mod job;
 pub mod model;
+pub mod ocr;
 pub mod store;
 pub mod vector;
 
@@ -30,5 +31,6 @@ pub use model::{
     Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,
     PhotoId, PhotoStatus, SensitivityTier, Timestamp,
 };
+pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
 pub use vector::{VectorHit, VectorStore};

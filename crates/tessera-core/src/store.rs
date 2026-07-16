@@ -3,7 +3,9 @@
 
 use crate::error::Result;
 use crate::hash::{ContentHash, Phash};
-use crate::model::{Album, AlbumId, ExifEntry, Location, NewAlbum, NewPhoto, Photo, PhotoId};
+use crate::model::{
+    Album, AlbumId, ExifEntry, Location, NewAlbum, NewPhoto, Photo, PhotoId, SensitivityTier,
+};
 
 /// A near-duplicate match: a photo and its Hamming distance from the query hash.
 #[derive(Clone, PartialEq, Debug)]
@@ -53,6 +55,10 @@ pub trait PhotoStore {
 
     /// Set a photo's burst / Live-Photo group id (`live_photo_pair_id`).
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()>;
+
+    /// Set a photo's sensitivity tier (spec §9.1) — user override or Pass 2
+    /// auto-tiering. Vaulting stays a separate, manual act.
+    fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()>;
 
     /// The photo ids in a burst / Live-Photo group, in capture order.
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>>;

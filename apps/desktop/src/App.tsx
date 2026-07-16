@@ -130,6 +130,18 @@ export default function App() {
         loadAlbums();
         showTimeline();
         window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'ocr_started') {
+        setScan({ active: true, text: `Reading text in ${e.pending} photos…` });
+      } else if (e.type === 'photo_text_found') {
+        setScan({ active: true, text: `Found text — “${e.text}”` });
+      } else if (e.type === 'ocr_complete') {
+        setScan({
+          active: false,
+          text:
+            `Text pass done — ${e.with_text} of ${e.scanned} photos have text` +
+            (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
+        });
+        window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'caption_started') {
         setScan({ active: true, text: `Describing ${e.pending} photos…` });
       } else if (e.type === 'photo_captioned') {

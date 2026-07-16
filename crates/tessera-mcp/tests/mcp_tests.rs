@@ -3,8 +3,8 @@
 
 use serde_json::{json, Value};
 use tessera_core::{
-    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoId,
-    PhotoStore, RollupScope, Timestamp, VectorStore,
+    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewOcrRegion, NewPhoto,
+    OcrStore, PhotoId, PhotoStore, RollupScope, Timestamp, VectorStore,
 };
 use tessera_mcp::McpServer;
 use tessera_store::SqliteStore;
@@ -76,6 +76,11 @@ fn seeded() -> (McpServer<SqliteStore>, PhotoId, PhotoId, PhotoId, i64) {
     store.put_embedding(a, "mock", &[1.0, 0.0]).unwrap();
     store.put_embedding(b, "mock", &[0.0, 1.0]).unwrap();
     store.put_embedding(v, "mock", &[0.99, 0.01]).unwrap();
+
+    // OCR: photo `b` has a visible equipment tag.
+    store
+        .put_ocr(b, 1, &[NewOcrRegion::text("TX-4471")])
+        .unwrap();
 
     // A hand-written brain layer (the engine has its own tests).
     let place = store.put_entity(EntityKind::Place, "Fenton").unwrap();
@@ -213,11 +218,20 @@ fn photo_tools_hide_vaulted_everywhere() {
         .collect();
     assert_eq!(ids, vec![b.0, a.0]);
 
+    // OCR text is searchable and exposed in details.
+    let (err, by_tag) = call_tool(&server, "search_photos", json!({ "query": "TX-4471" }));
+    assert!(!err);
+    assert_eq!(by_tag["photos"][0]["id"], b.0);
+    let (err, details) = call_tool(&server, "get_photo_details", json!({ "id": b.0 }));
+    assert!(!err);
+    assert_eq!(details["ocr"][0]["text"], "TX-4471");
+
     // Details: real photo has place + caption; vaulted photo does not exist.
     let (err, details) = call_tool(&server, "get_photo_details", json!({ "id": a.0 }));
     assert!(!err);
     assert_eq!(details["photo"]["place"], "Fenton");
     assert_eq!(details["captions"][0]["text"], "a dog in the yard");
+    assert!(details["ocr"].as_array().unwrap().is_empty());
     let (err, msg) = call_tool(&server, "get_photo_details", json!({ "id": vaulted.0 }));
     assert!(err);
     assert!(msg.as_str().unwrap().contains("not found"));

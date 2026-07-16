@@ -10,7 +10,7 @@ use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
-use tessera_core::{AlbumStore, BrainStore, CaptionStore, PhotoStore, VectorStore};
+use tessera_core::{AlbumStore, BrainStore, CaptionStore, OcrStore, PhotoStore, VectorStore};
 
 use crate::tools;
 
@@ -24,7 +24,7 @@ pub struct McpServer<S> {
 
 impl<S> McpServer<S>
 where
-    S: PhotoStore + AlbumStore + CaptionStore + BrainStore + VectorStore,
+    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore,
 {
     /// Create the server over `store`.
     pub fn new(store: S) -> Self {

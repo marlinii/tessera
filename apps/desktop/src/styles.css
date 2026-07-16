@@ -321,6 +321,29 @@ button:disabled {
   color: var(--text);
 }
 
+.ocr {
+  margin: 0 0 12px;
+}
+
+.ocr-h {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+
+.ocr-chip {
+  display: inline-block;
+  margin: 0 6px 6px 0;
+  padding: 2px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

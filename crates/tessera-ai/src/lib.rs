@@ -14,6 +14,7 @@
 
 pub mod caption;
 pub mod embedder;
+pub mod ocr;
 pub mod rollup;
 pub mod semantic;
 
@@ -23,8 +24,12 @@ pub mod clip;
 #[cfg(feature = "moondream")]
 pub mod moondream;
 
+#[cfg(feature = "ocr")]
+pub mod ocrs_reader;
+
 pub use caption::{CaptionIndex, Captioner, MockCaptioner};
 pub use embedder::{Embedder, MockEmbedder};
+pub use ocr::{MockOcrReader, OcrIndex, OcrReader, OcrReport};
 pub use rollup::{BrainReport, RollupEngine};
 pub use semantic::SemanticIndex;
 
@@ -33,3 +38,6 @@ pub use clip::ClipEmbedder;
 
 #[cfg(feature = "moondream")]
 pub use moondream::MoondreamCaptioner;
+
+#[cfg(feature = "ocr")]
+pub use ocrs_reader::OcrsReader;

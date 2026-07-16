@@ -53,11 +53,18 @@ export interface CaptionInfo {
   text: string;
 }
 
+/** A region of text read out of the image (OCR). */
+export interface OcrRegionInfo {
+  text: string;
+  confidence: number;
+}
+
 export interface PhotoDetails {
   photo: PhotoSummary;
   location: GeoLocation | null;
   exif: ExifEntry[];
   captions: CaptionInfo[];
+  ocr: OcrRegionInfo[];
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */
@@ -93,6 +100,9 @@ export type ServerEvent =
   | { type: 'photo_skipped'; path: string }
   | { type: 'photo_failed'; path: string; error: string }
   | { type: 'scan_complete'; imported: number; skipped: number; failed: number }
+  | { type: 'ocr_started'; pending: number }
+  | { type: 'photo_text_found'; id: number; text: string }
+  | { type: 'ocr_complete'; scanned: number; with_text: number; tiered_sensitive: number }
   | { type: 'caption_started'; pending: number }
   | { type: 'photo_captioned'; id: number; caption: string }
   | { type: 'caption_complete'; captioned: number }
