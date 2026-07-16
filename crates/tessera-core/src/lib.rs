@@ -16,6 +16,7 @@ pub mod hash;
 pub mod job;
 pub mod model;
 pub mod ocr;
+pub mod policy;
 pub mod store;
 pub mod vector;
 
@@ -32,5 +33,6 @@ pub use model::{
     PhotoId, PhotoStatus, SensitivityTier, Timestamp,
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
+pub use policy::{AuditEntry, Grant, PolicyStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
 pub use vector::{VectorHit, VectorStore};

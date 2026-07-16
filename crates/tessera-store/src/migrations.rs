@@ -24,6 +24,8 @@ const MIGRATIONS: &[&str] = &[
     // v7 — OCR (spec §6 Pass 2): recognized text regions + per-photo scan
     //      markers, re-runnable by pass_version and folded into FTS.
     include_str!("sql/0007_ocr.sql"),
+    // v8 — agent policy (spec §8): per-agent MCP tool grants + audit log.
+    include_str!("sql/0008_mcp_policy.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -17,7 +17,7 @@ use tower_http::cors::CorsLayer;
 use tessera_ai::{CaptionIndex, OcrIndex, RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, NewAlbum,
-    OcrStore, Photo, PhotoId, PhotoStore, RollupScope,
+    OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -43,6 +43,10 @@ pub fn app(state: AppState) -> Router {
         .route("/api/brain/rollups/:scope", get(rollups_by_scope))
         .route("/api/brain/rollups/:scope/:key", get(rollup_by_key))
         .route("/api/brain/rebuild", post(rebuild_brain))
+        .route("/api/mcp/audit", get(mcp_audit))
+        .route("/api/mcp/grants", post(set_mcp_grant))
+        .route("/api/mcp/grants/:agent", get(list_mcp_grants))
+        .route("/api/mcp/grants/:agent/:tool", delete(clear_mcp_grant))
         .route("/api/events", get(event_stream))
         .layer(CorsLayer::permissive())
         .with_state(state)
@@ -431,6 +435,60 @@ async fn rebuild_brain(State(st): State<AppState>) -> Result<Json<Value>, ApiErr
         "events": report.events,
         "rollups": report.rollups,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// Agent policy (spec §8): the owner's view of grants and the audit trail
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct AuditQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn mcp_audit(
+    State(st): State<AppState>,
+    Query(query): Query<AuditQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(100).min(1000);
+    let entries = blocking(move || store.recent_audit(limit)).await?;
+    Ok(Json(json!({ "entries": entries })))
+}
+
+async fn list_mcp_grants(
+    State(st): State<AppState>,
+    Path(agent): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let grants = blocking(move || store.list_grants(&agent)).await?;
+    Ok(Json(json!({ "grants": grants })))
+}
+
+#[derive(Deserialize)]
+struct SetGrant {
+    agent: String,
+    tool: String,
+    allowed: bool,
+}
+
+async fn set_mcp_grant(
+    State(st): State<AppState>,
+    Json(req): Json<SetGrant>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    blocking(move || store.set_grant(&req.agent, &req.tool, req.allowed)).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+async fn clear_mcp_grant(
+    State(st): State<AppState>,
+    Path((agent, tool)): Path<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    blocking(move || store.clear_grant(&agent, &tool)).await?;
+    Ok(Json(json!({ "status": "ok" })))
 }
 
 // ---------------------------------------------------------------------------

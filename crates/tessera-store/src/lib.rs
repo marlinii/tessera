@@ -10,6 +10,7 @@ mod captions;
 mod jobs;
 mod migrations;
 mod ocr;
+mod policy;
 mod sqlite;
 mod vectors;
 

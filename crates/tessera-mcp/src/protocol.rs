@@ -5,30 +5,52 @@
 //! `tools/list`, `tools/call`, `ping`) is small enough that a dependency-free
 //! implementation is simpler to audit than an SDK — which matters for the
 //! AGPL seam this crate sits on.
+//!
+//! Every `tools/call` passes through the **permission engine** (spec §8):
+//! the connected agent's explicit grants override each tool's default, denied
+//! calls come back as agent-readable errors, and every call — allowed or
+//! denied — lands in the audit log.
 
 use std::io::{BufRead, Write};
 
 use serde_json::{json, Value};
 
-use tessera_core::{AlbumStore, BrainStore, CaptionStore, OcrStore, PhotoStore, VectorStore};
+use tessera_core::{
+    AlbumStore, BrainStore, CaptionStore, OcrStore, PhotoStore, PolicyStore, VectorStore,
+};
 
 use crate::tools;
 
 /// The MCP protocol revision this server speaks.
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
-/// An MCP server over any store that offers the full read surface.
+/// An MCP server over any store that offers the full read surface, connected
+/// as a named agent whose grants and audit trail are tracked per spec §8.
 pub struct McpServer<S> {
     store: S,
+    agent: String,
 }
 
 impl<S> McpServer<S>
 where
-    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore,
+    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore + PolicyStore,
 {
-    /// Create the server over `store`.
+    /// Create the server over `store` for the default agent identity.
     pub fn new(store: S) -> Self {
-        Self { store }
+        Self::with_agent(store, "default")
+    }
+
+    /// Create the server over `store`, connected as `agent`.
+    pub fn with_agent(store: S, agent: impl Into<String>) -> Self {
+        Self {
+            store,
+            agent: agent.into(),
+        }
+    }
+
+    /// The underlying store (e.g. to adjust grants or read the audit log).
+    pub fn store(&self) -> &S {
+        &self.store
     }
 
     /// Serve newline-delimited JSON-RPC until `reader` closes (the stdio
@@ -68,7 +90,7 @@ where
         let response = match method {
             "initialize" => ok_response(id, self.initialize()),
             "ping" => ok_response(id, json!({})),
-            "tools/list" => ok_response(id, json!({ "tools": tools::definitions() })),
+            "tools/list" => self.tools_list(id),
             "tools/call" => self.tools_call(id, &params),
             other => error_response(id, -32601, &format!("method not found: {other}")),
         };
@@ -86,10 +108,68 @@ where
         })
     }
 
+    /// Effective permission for this agent × tool: an explicit rule wins,
+    /// otherwise the tool's default applies.
+    fn granted(&self, tool: &str) -> tessera_core::Result<bool> {
+        Ok(self
+            .store
+            .grant_for(&self.agent, tool)?
+            .unwrap_or_else(|| tools::default_granted(tool)))
+    }
+
+    /// The agent sees only the tools it may call.
+    fn tools_list(&self, id: Value) -> Value {
+        let all = tools::definitions();
+        let visible: Vec<Value> = all
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|t| {
+                let name = t["name"].as_str().unwrap_or("");
+                self.granted(name).unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        ok_response(id, json!({ "tools": visible }))
+    }
+
     fn tools_call(&self, id: Value, params: &Value) -> Value {
         let name = params.get("name").and_then(Value::as_str).unwrap_or("");
         let args = params.get("arguments").cloned().unwrap_or(json!({}));
-        match tools::call(&self.store, name, &args) {
+        // Only real tools reach policy + audit; unknown names are a protocol error.
+        if !is_known_tool(name) {
+            return error_response(id, -32602, &format!("unknown tool: {name}"));
+        }
+
+        let allowed = match self.granted(name) {
+            Ok(a) => a,
+            Err(e) => return error_response(id, -32603, &format!("policy check failed: {e}")),
+        };
+        let args_json = args.to_string();
+        if !allowed {
+            let _ = self
+                .store
+                .record_audit(&self.agent, name, &args_json, false, false);
+            return ok_response(
+                id,
+                json!({
+                    "content": [{
+                        "type": "text",
+                        "text": format!(
+                            "permission denied: tool {name} is not granted to agent {}",
+                            self.agent
+                        ),
+                    }],
+                    "isError": true,
+                }),
+            );
+        }
+
+        let outcome = tools::call(&self.store, name, &args);
+        let _ = self
+            .store
+            .record_audit(&self.agent, name, &args_json, true, outcome.is_ok());
+        match outcome {
             Ok(result) => ok_response(
                 id,
                 json!({
@@ -115,6 +195,15 @@ where
             ),
         }
     }
+}
+
+/// Whether `name` is a tool this server ships (independent of grants).
+fn is_known_tool(name: &str) -> bool {
+    tools::definitions()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|t| t["name"].as_str() == Some(name))
 }
 
 fn ok_response(id: Value, result: Value) -> Value {

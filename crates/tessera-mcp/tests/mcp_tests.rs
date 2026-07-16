@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use tessera_core::{
     BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewOcrRegion, NewPhoto,
-    OcrStore, PhotoId, PhotoStore, RollupScope, Timestamp, VectorStore,
+    OcrStore, PhotoId, PhotoStore, PolicyStore, RollupScope, Timestamp, VectorStore,
 };
 use tessera_mcp::McpServer;
 use tessera_store::SqliteStore;
@@ -273,4 +273,71 @@ fn tool_errors_are_agent_readable() {
         serde_json::from_str(&server.handle_line("this is not json").unwrap()).unwrap();
     assert_eq!(resp["error"]["code"], -32700);
     assert!(resp["id"].is_null());
+}
+
+#[test]
+fn grants_gate_tools_and_every_call_is_audited() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    add_photo(&store, 9, MARCH, "Fenton", "a dog", false);
+    // The owner denies one otherwise-default-granted tool to this agent.
+    store.set_grant("watcher", "find_similar", false).unwrap();
+    let server = McpServer::with_agent(store, "watcher");
+
+    // tools/list shows only what this agent may call.
+    let resp = request(
+        &server,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    );
+    let names: Vec<&str> = resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"get_overview"));
+    assert!(!names.contains(&"find_similar"));
+
+    // Granted tool runs; denied tool returns an agent-readable refusal.
+    let (err, _) = call_tool(&server, "get_overview", json!({}));
+    assert!(!err);
+    let (err, msg) = call_tool(&server, "find_similar", json!({ "id": 1 }));
+    assert!(err);
+    assert!(
+        msg.as_str().unwrap().contains("permission denied"),
+        "got: {msg}"
+    );
+
+    // Unknown tools are protocol errors and never reach the audit log.
+    let resp = request(
+        &server,
+        json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "launch_missiles", "arguments": {} },
+        }),
+    );
+    assert_eq!(resp["error"]["code"], -32602);
+
+    // Audit: newest first — the denied call, then the allowed one.
+    let audit = server.store().recent_audit(10).unwrap();
+    assert_eq!(audit.len(), 2);
+    assert_eq!(audit[0].agent, "watcher");
+    assert_eq!(audit[0].tool, "find_similar");
+    assert!(!audit[0].allowed);
+    assert!(!audit[0].ok);
+    assert_eq!(audit[0].args_json, r#"{"id":1}"#);
+    assert_eq!(audit[1].tool, "get_overview");
+    assert!(audit[1].allowed);
+    assert!(audit[1].ok);
+
+    // Re-granting restores the tool; a domain failure audits allowed+not-ok.
+    server
+        .store()
+        .set_grant("watcher", "find_similar", true)
+        .unwrap();
+    let (err, msg) = call_tool(&server, "find_similar", json!({ "id": 999 }));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("not found"));
+    let audit = server.store().recent_audit(1).unwrap();
+    assert!(audit[0].allowed);
+    assert!(!audit[0].ok);
 }

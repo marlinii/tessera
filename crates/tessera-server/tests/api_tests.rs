@@ -682,3 +682,80 @@ async fn brain_rebuild_exposes_events_and_rollups() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn mcp_policy_endpoints_manage_grants_and_audit() {
+    use tessera_core::PolicyStore;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    // An agent's calls have already been audited (the MCP server writes these).
+    store
+        .record_audit("claude", "get_overview", "{}", true, true)
+        .unwrap();
+    let router = app(AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+    ));
+
+    // Deny a tool for one agent.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/mcp/grants")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"agent":"claude","tool":"find_similar","allowed":false}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        store.grant_for("claude", "find_similar").unwrap(),
+        Some(false)
+    );
+
+    // The owner can list the agent's explicit rules…
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/mcp/grants/claude")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["grants"][0]["tool"], "find_similar");
+    assert_eq!(j["grants"][0]["allowed"], false);
+
+    // …read the audit trail…
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/mcp/audit?limit=5")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["entries"][0]["agent"], "claude");
+    assert_eq!(j["entries"][0]["tool"], "get_overview");
+
+    // …and clear a rule back to the default.
+    let resp = router
+        .oneshot(
+            Request::delete("/api/mcp/grants/claude/find_similar")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(store.grant_for("claude", "find_similar").unwrap(), None);
+}

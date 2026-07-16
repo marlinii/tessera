@@ -28,6 +28,22 @@ impl From<tessera_core::Error> for ToolError {
 
 type ToolResult = Result<Value, ToolError>;
 
+/// Whether a tool is granted when the owner has set no explicit rule.
+/// Every current tool is a read (spec §8.1: granted by default); write and
+/// presentation tools will default off / ask-each-time when they land.
+pub fn default_granted(tool: &str) -> bool {
+    matches!(
+        tool,
+        "get_overview"
+            | "get_summary"
+            | "search_photos"
+            | "get_photo_details"
+            | "get_events"
+            | "get_timeline"
+            | "find_similar"
+    )
+}
+
 /// Tool definitions for `tools/list`.
 pub fn definitions() -> Value {
     json!([
