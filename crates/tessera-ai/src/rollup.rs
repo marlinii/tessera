@@ -158,7 +158,13 @@ where
     /// Load every active, non-vaulted photo's time, place, and caption words.
     /// Vaulted photos never enter the brain (Design Law 6: rollups and graph
     /// reads must not leak what is hidden).
+    ///
+    /// Place names pass through `place:{name}` corrections here, at the
+    /// source — so entities, home detection, clustering, event titles, and
+    /// rollups all see the corrected name (Design Law 10: the correction
+    /// re-applies on every rebuild).
     fn collect_facts(&self) -> Result<Vec<Facts>> {
+        let renames = self.place_renames()?;
         let mut out = Vec::new();
         for photo in self.store.list_active()? {
             if photo.vaulted {
@@ -167,7 +173,8 @@ where
             let place = self
                 .store
                 .get_location(photo.id)?
-                .and_then(|l| l.place_name);
+                .and_then(|l| l.place_name)
+                .map(|name| renames.get(&name).cloned().unwrap_or(name));
             let words = self
                 .store
                 .captions_for(photo.id)?
@@ -183,6 +190,48 @@ where
         }
         out.sort_by_key(|f| (f.taken.is_none(), f.taken));
         Ok(out)
+    }
+
+    /// `place:{name}` corrections, folded oldest-first so the latest wins.
+    fn place_renames(&self) -> Result<HashMap<String, String>> {
+        let mut map = HashMap::new();
+        for c in self.store.corrections_for("place:")? {
+            let Some(original) = c.target.strip_prefix("place:") else {
+                continue;
+            };
+            let label = c
+                .after_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .and_then(|v| v["label"].as_str().map(str::to_string));
+            if let Some(label) = label {
+                map.insert(original.to_string(), label);
+            }
+        }
+        Ok(map)
+    }
+
+    /// `event:{time_start_ms}` corrections, folded oldest-first.
+    fn event_titles(&self) -> Result<HashMap<i64, String>> {
+        let mut map = HashMap::new();
+        for c in self.store.corrections_for("event:")? {
+            let Some(start) = c
+                .target
+                .strip_prefix("event:")
+                .and_then(|s| s.parse::<i64>().ok())
+            else {
+                continue;
+            };
+            let title = c
+                .after_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .and_then(|v| v["title"].as_str().map(str::to_string));
+            if let Some(title) = title {
+                map.insert(start, title);
+            }
+        }
+        Ok(map)
     }
 
     /// Recurring places become `place` entities with per-photo appearances.
@@ -222,16 +271,22 @@ where
         home: Option<&str>,
         entities: &HashMap<String, EntityId>,
     ) -> Result<Vec<WrittenEvent>> {
+        let titles = self.event_titles()?;
         let mut out = Vec::new();
         for cluster in clusters {
             let Some(kind) = classify(cluster, home) else {
                 continue;
             };
             let (start, end) = (cluster.start(), cluster.end());
-            let title = match (kind, cluster.place.as_deref()) {
-                (EventKind::Trip, Some(place)) => format!("Trip to {place}"),
-                (_, Some(place)) => format!("{} — {place}", fmt_date(start)),
-                (_, None) => fmt_date(start),
+            // The owner's title (a correction keyed by the cluster's stable
+            // start time) beats the generated one.
+            let title = match titles.get(&start) {
+                Some(t) => t.clone(),
+                None => match (kind, cluster.place.as_deref()) {
+                    (EventKind::Trip, Some(place)) => format!("Trip to {place}"),
+                    (_, Some(place)) => format!("{} — {place}", fmt_date(start)),
+                    (_, None) => fmt_date(start),
+                },
             };
             let members: Vec<EntityId> = cluster
                 .place

@@ -173,6 +173,29 @@ pub struct Rollup {
     pub updated_at: Timestamp,
 }
 
+/// A stored correction — user signal the passes fold back in (Design Law 10).
+///
+/// Targets are **content-addressed** so they survive wipe-and-rebuild (row
+/// ids are regenerated every Pass 4 run): `place:{original_name}` renames a
+/// place wherever it appears, `event:{time_start_ms}` retitles the event
+/// whose cluster starts then, `person:{cluster_id}` records a face label
+/// (cluster ids are stable — clustering never reassigns).
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Correction {
+    /// Row id.
+    pub id: i64,
+    /// What the correction applies to (content-addressed, see above).
+    pub target: String,
+    /// The value being corrected, as JSON, when known.
+    pub before_json: Option<String>,
+    /// The corrected value, as JSON.
+    pub after_json: Option<String>,
+    /// Who corrected: `"owner"` for the GUI, an agent name over MCP.
+    pub user: Option<String>,
+    /// When the correction was recorded.
+    pub created_at: Timestamp,
+}
+
 /// Storage for the derived knowledge graph. Pass 4 regenerates this layer, so
 /// writes are wipe-and-rebuild ([`BrainStore::clear_brain`] then inserts);
 /// user-authored data never lives here.
@@ -224,4 +247,20 @@ pub trait BrainStore {
 
     /// All rollups in a scope, ordered by scope key descending (newest first).
     fn list_rollups(&self, scope: RollupScope) -> Result<Vec<Rollup>>;
+
+    /// Record a correction (Design Law 10). Never cleared by rebuilds.
+    fn record_correction(
+        &self,
+        target: &str,
+        before_json: Option<&str>,
+        after_json: Option<&str>,
+        user: Option<&str>,
+    ) -> Result<i64>;
+
+    /// Corrections whose target starts with `prefix`, oldest first — so a
+    /// later correction to the same target wins when folded in order.
+    fn corrections_for(&self, prefix: &str) -> Result<Vec<Correction>>;
+
+    /// The most recent corrections, newest first (the owner's review view).
+    fn list_corrections(&self, limit: usize) -> Result<Vec<Correction>>;
 }

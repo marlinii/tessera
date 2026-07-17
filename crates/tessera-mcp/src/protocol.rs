@@ -172,7 +172,7 @@ where
             );
         }
 
-        let outcome = tools::call(&self.store, name, &args);
+        let outcome = tools::call(&self.store, &self.agent, name, &args);
         let _ = self
             .store
             .record_audit(&self.agent, name, &args_json, true, outcome.is_ok());

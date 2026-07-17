@@ -2,8 +2,8 @@
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    BrainStore, Entity, EntityId, EntityKind, Error, Event, EventId, EventKind, PhotoId, Result,
-    Rollup, RollupScope, Timestamp,
+    BrainStore, Correction, Entity, EntityId, EntityKind, Error, Event, EventId, EventKind,
+    PhotoId, Result, Rollup, RollupScope, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -74,6 +74,17 @@ fn raw_to_rollup(raw: (String, String, String, String, i64)) -> Result<Rollup> {
         summary_text,
         stats_json,
         updated_at: Timestamp(updated_at),
+    })
+}
+
+fn map_correction(row: &Row) -> rusqlite::Result<Correction> {
+    Ok(Correction {
+        id: row.get(0)?,
+        target: row.get(1)?,
+        before_json: row.get(2)?,
+        after_json: row.get(3)?,
+        user: row.get(4)?,
+        created_at: Timestamp(row.get(5)?),
     })
 }
 
@@ -269,6 +280,60 @@ impl BrainStore for SqliteStore {
         let mut out = Vec::new();
         for r in rows {
             out.push(raw_to_rollup(r.map_err(Error::storage)?)?);
+        }
+        Ok(out)
+    }
+    fn record_correction(
+        &self,
+        target: &str,
+        before_json: Option<&str>,
+        after_json: Option<&str>,
+        user: Option<&str>,
+    ) -> Result<i64> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO correction (target, before_json, after_json, user, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![target, before_json, after_json, user, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    fn corrections_for(&self, prefix: &str) -> Result<Vec<Correction>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, target, before_json, after_json, user, created_at
+                 FROM correction
+                 WHERE target >= ?1 AND target < ?1 || X'FF'
+                 ORDER BY created_at, id",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([prefix], map_correction)
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(Error::storage)?);
+        }
+        Ok(out)
+    }
+
+    fn list_corrections(&self, limit: usize) -> Result<Vec<Correction>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, target, before_json, after_json, user, created_at
+                 FROM correction ORDER BY created_at DESC, id DESC LIMIT ?1",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([limit as i64], map_correction)
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r.map_err(Error::storage)?);
         }
         Ok(out)
     }

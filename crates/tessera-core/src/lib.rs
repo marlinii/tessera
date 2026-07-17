@@ -22,7 +22,8 @@ pub mod store;
 pub mod vector;
 
 pub use brain::{
-    BrainStore, Entity, EntityId, EntityKind, Event, EventId, EventKind, Rollup, RollupScope,
+    BrainStore, Correction, Entity, EntityId, EntityKind, Event, EventId, EventKind, Rollup,
+    RollupScope,
 };
 pub use caption::{Caption, CaptionStore};
 pub use config::Config;

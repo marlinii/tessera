@@ -396,3 +396,46 @@ fn face_tools_are_off_until_granted() {
     assert!(!err);
     assert_eq!(person["photos"][0]["id"], p.0);
 }
+
+#[test]
+fn write_tools_are_denied_until_granted_and_attribute_the_agent() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let server = McpServer::with_agent(store, "claude");
+
+    // Writes ask/deny by default (spec §8.2).
+    let (err, msg) = call_tool(
+        &server,
+        "record_correction",
+        json!({ "target": "place:Fenton", "after": { "label": "Home" } }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("permission denied"));
+
+    server
+        .store()
+        .set_grant("claude", "record_correction", true)
+        .unwrap();
+    let (err, out) = call_tool(
+        &server,
+        "record_correction",
+        json!({ "target": "place:Fenton", "after": { "label": "Home" } }),
+    );
+    assert!(!err);
+    assert!(out["recorded"].as_i64().unwrap() > 0);
+
+    // The correction is stored and attributed to the calling agent.
+    let stored = server.store().list_corrections(10).unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].target, "place:Fenton");
+    assert_eq!(stored[0].user.as_deref(), Some("claude"));
+    assert_eq!(stored[0].after_json.as_deref(), Some(r#"{"label":"Home"}"#));
+
+    // Malformed writes are agent-readable failures.
+    let (err, msg) = call_tool(
+        &server,
+        "record_correction",
+        json!({ "target": "place:X", "after": "not-an-object" }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("after"));
+}

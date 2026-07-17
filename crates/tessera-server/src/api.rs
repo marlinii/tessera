@@ -43,6 +43,10 @@ pub fn app(state: AppState) -> Router {
         .route("/api/brain/rollups/:scope", get(rollups_by_scope))
         .route("/api/brain/rollups/:scope/:key", get(rollup_by_key))
         .route("/api/brain/rebuild", post(rebuild_brain))
+        .route(
+            "/api/corrections",
+            get(list_corrections).post(record_correction),
+        )
         .route("/api/people", get(list_people))
         .route("/api/people/:id", get(get_person))
         .route("/api/people/:id/name", post(name_person))
@@ -480,15 +484,89 @@ struct NamePerson {
     name: String,
 }
 
-/// One-tap labeling: the anonymous cluster gets a name (local-only).
+/// One-tap labeling: the anonymous cluster gets a name (local-only). The
+/// label is also recorded as a correction — user signal for Design Law 10.
 async fn name_person(
     State(st): State<AppState>,
     Path(id): Path<i64>,
     Json(req): Json<NamePerson>,
 ) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
-    blocking(move || store.name_person(id, &req.name)).await?;
+    blocking(move || {
+        let before = store
+            .list_people()?
+            .into_iter()
+            .find(|p| p.cluster_id == id)
+            .and_then(|p| p.display_name);
+        store.name_person(id, &req.name)?;
+        store.record_correction(
+            &format!("person:{id}"),
+            before.map(|n| json!({ "name": n }).to_string()).as_deref(),
+            Some(&json!({ "name": req.name }).to_string()),
+            Some("owner"),
+        )?;
+        Ok(())
+    })
+    .await?;
     Ok(Json(json!({ "status": "ok" })))
+}
+
+// ---------------------------------------------------------------------------
+// Corrections (Design Law 10): user signal the passes fold back in
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct CorrectionsQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn list_corrections(
+    State(st): State<AppState>,
+    Query(query): Query<CorrectionsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(100).min(1000);
+    let corrections = blocking(move || store.list_corrections(limit)).await?;
+    Ok(Json(json!({ "corrections": corrections })))
+}
+
+#[derive(Deserialize)]
+struct NewCorrection {
+    target: String,
+    #[serde(default)]
+    before: Option<Value>,
+    after: Value,
+}
+
+/// Record a correction, then rebuild the brain so it applies immediately
+/// (Design Law 10's first leg). The rebuild's result streams as BrainUpdated.
+async fn record_correction(
+    State(st): State<AppState>,
+    Json(req): Json<NewCorrection>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let report = blocking(move || {
+        store.record_correction(
+            &req.target,
+            req.before.map(|v| v.to_string()).as_deref(),
+            Some(&req.after.to_string()),
+            Some("owner"),
+        )?;
+        RollupEngine::new(store.as_ref()).run()
+    })
+    .await?;
+    let _ = st.events.send(ServerEvent::BrainUpdated {
+        entities: report.entities,
+        events: report.events,
+        rollups: report.rollups,
+    });
+    Ok(Json(json!({
+        "status": "ok",
+        "entities": report.entities,
+        "events": report.events,
+        "rollups": report.rollups,
+    })))
 }
 
 // ---------------------------------------------------------------------------

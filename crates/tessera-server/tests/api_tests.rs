@@ -860,3 +860,107 @@ async fn opt_in_face_pass_builds_people_after_scan() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn corrections_apply_immediately_via_rebuild() {
+    use tessera_core::BrainStore;
+
+    const MARCH: i64 = 1_740_787_200_000;
+    let ms = |day: i64, hour: i64| MARCH + (day - 1) * 86_400_000 + hour * 3_600_000;
+
+    // Reuse the trip-shaped library from the brain test, seeded directly.
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let mut seed = 100u8;
+    let mut add = |taken: i64, place: &str| {
+        seed += 1;
+        let mut np = photo(seed, &format!("/lib/c{seed}.jpg"));
+        np.taken_at = Some(Timestamp(taken));
+        let id = store.insert_photo(&np).unwrap();
+        store
+            .set_location(
+                id,
+                &Location {
+                    place_name: Some(place.to_string()),
+                    ..Location::default()
+                },
+            )
+            .unwrap();
+    };
+    for day in 1..=3 {
+        add(ms(day, 9), "Fenton");
+        add(ms(day, 10), "Fenton");
+    }
+    for (day, hours) in [(14, vec![15, 16]), (15, vec![11, 12]), (16, vec![9, 10])] {
+        for h in hours {
+            add(ms(day, h), "Nashville");
+        }
+    }
+
+    let state = AppState::new(store.clone(), thumbs(), embedder(), captioner(), ocr());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    // Build the brain, then correct the trip's title through the API.
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/brain/rebuild")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let trip_start = ms(14, 15);
+    let body =
+        format!(r#"{{"target":"event:{trip_start}","after":{{"title":"Nashville send-off"}}}}"#);
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/corrections")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // The correction applied immediately: BrainUpdated fired (twice — one
+    // per rebuild) and the event now carries the corrected title.
+    let mut updates = 0;
+    while updates < 2 {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if matches!(ev, ServerEvent::BrainUpdated { .. }) {
+            updates += 1;
+        }
+    }
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/brain/events")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j[0]["title"], "Nashville send-off");
+
+    // The corrections list shows the owner's change.
+    let resp = router
+        .oneshot(
+            Request::get("/api/corrections")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["corrections"][0]["user"], "owner");
+    assert_eq!(j["corrections"][0]["target"], format!("event:{trip_start}"));
+    // And name_person-style corrections share the same trail (sanity).
+    assert!(!store.list_corrections(10).unwrap().is_empty());
+}

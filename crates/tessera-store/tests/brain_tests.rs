@@ -105,3 +105,30 @@ fn clear_brain_wipes_derived_rows() {
     // The photo itself is untouched.
     assert!(store.get_photo(p).unwrap().is_some());
 }
+
+#[test]
+fn corrections_survive_clear_brain() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    store
+        .record_correction(
+            "place:Fenton",
+            Some(r#"{"label":"Fenton"}"#),
+            Some(r#"{"label":"Home"}"#),
+            Some("owner"),
+        )
+        .unwrap();
+    store
+        .record_correction("event:123", None, Some(r#"{"title":"T"}"#), None)
+        .unwrap();
+
+    store.clear_brain().unwrap();
+
+    // Prefix reads are oldest-first; the trail is intact after the wipe.
+    let placed = store.corrections_for("place:").unwrap();
+    assert_eq!(placed.len(), 1);
+    assert_eq!(placed[0].target, "place:Fenton");
+    assert_eq!(placed[0].user.as_deref(), Some("owner"));
+    assert_eq!(store.list_corrections(10).unwrap().len(), 2);
+    // list is newest-first.
+    assert_eq!(store.list_corrections(10).unwrap()[0].target, "event:123");
+}

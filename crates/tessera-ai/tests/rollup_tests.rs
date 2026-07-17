@@ -235,3 +235,72 @@ fn quiet_library_asserts_nothing() {
     // Month + year only.
     assert_eq!(report.rollups, 2);
 }
+
+#[test]
+fn corrections_rename_places_and_retitle_events_across_rebuilds() {
+    let lib = march_library();
+    let store = &lib.store;
+    RollupEngine::new(store).run().unwrap();
+
+    // The owner corrects the geocoder's name and retitles the trip.
+    store
+        .record_correction(
+            "place:Fenton",
+            Some(r#"{"label":"Fenton"}"#),
+            Some(r#"{"label":"Home"}"#),
+            Some("owner"),
+        )
+        .unwrap();
+    let trip_start = ms(14, 15, 0);
+    store
+        .record_correction(
+            &format!("event:{trip_start}"),
+            Some(r#"{"title":"Trip to Nashville"}"#),
+            Some(r#"{"title":"Bachelor party weekend"}"#),
+            Some("owner"),
+        )
+        .unwrap();
+
+    // Immediate leg of Design Law 10: the rebuild folds the corrections in.
+    let report = RollupEngine::new(store).run().unwrap();
+    assert_eq!(report.entities, 2);
+    assert_eq!(report.events, 2);
+
+    let places = store.list_entities(Some(EntityKind::Place)).unwrap();
+    let labels: Vec<&str> = places.iter().map(|e| e.label.as_str()).collect();
+    assert!(labels.contains(&"Home"), "got: {labels:?}");
+    assert!(!labels.contains(&"Fenton"));
+
+    let events = store.list_events().unwrap();
+    let trip = events.iter().find(|e| e.kind == EventKind::Trip).unwrap();
+    assert_eq!(trip.title, "Bachelor party weekend");
+    // The gathering title now carries the corrected place name too.
+    let gathering = events
+        .iter()
+        .find(|e| e.kind == EventKind::Gathering)
+        .unwrap();
+    assert_eq!(gathering.place.as_deref(), Some("Home"));
+
+    // Rollups narrate with the corrected names.
+    let month = store
+        .get_rollup(RollupScope::Month, "2025-03")
+        .unwrap()
+        .unwrap();
+    assert!(month.summary_text.contains("Bachelor party weekend"));
+    assert!(
+        month.summary_text.contains("Home"),
+        "got: {}",
+        month.summary_text
+    );
+
+    // A later correction to the same target wins.
+    store
+        .record_correction("place:Fenton", None, Some(r#"{"label":"The Farm"}"#), None)
+        .unwrap();
+    RollupEngine::new(store).run().unwrap();
+    let places = store.list_entities(Some(EntityKind::Place)).unwrap();
+    assert!(places.iter().any(|e| e.label == "The Farm"));
+
+    // Corrections survive every wipe-and-rebuild.
+    assert_eq!(store.list_corrections(10).unwrap().len(), 3);
+}

@@ -45,3 +45,19 @@ Climb only as far as the question requires:
 - **Denied ≠ broken.** A "permission denied" result means the owner hasn't
   granted that tool to *you*. Tell the owner which tool you needed and why;
   don't retry or route around it.
+
+## Writes (when granted)
+
+Write tools are **denied by default** — the owner grants them per agent.
+When you hold a grant:
+
+- **`record_correction(target, after, before?)`** — fix what the brain got
+  wrong: `place:{name}` + `{"label": ...}` renames a place everywhere;
+  `event:{time_start_ms}` + `{"title": ...}` retitles an event. State the
+  correction to the owner before recording it; corrections are permanent
+  signal, applied on every rebuild.
+- **`label_cluster(cluster_id, name)`** — name an anonymous person cluster
+  (local-only). Only label when the owner told you who it is — never guess
+  an identity.
+
+Every write is attributed to you in the correction trail and the audit log.

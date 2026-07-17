@@ -121,6 +121,31 @@ pub fn definitions() -> Value {
             },
         },
         {
+            "name": "record_correction",
+            "description": "WRITE — record a correction the brain folds in on rebuild: target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event. Denied unless the owner granted it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": { "type": "string" },
+                    "before": { "type": "object" },
+                    "after": { "type": "object" },
+                },
+                "required": ["target", "after"],
+            },
+        },
+        {
+            "name": "label_cluster",
+            "description": "WRITE — name an anonymous person cluster (local-only; recorded as a correction). Denied unless the owner granted it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "cluster_id": { "type": "integer" },
+                    "name": { "type": "string" },
+                },
+                "required": ["cluster_id", "name"],
+            },
+        },
+        {
             "name": "find_similar",
             "description": "Photos most visually similar to a given photo (nearest neighbors over stored embeddings).",
             "inputSchema": {
@@ -135,8 +160,8 @@ pub fn definitions() -> Value {
     ])
 }
 
-/// Dispatch a `tools/call` by name.
-pub fn call<S>(store: &S, name: &str, args: &Value) -> ToolResult
+/// Dispatch a `tools/call` by name. `agent` attributes writes (corrections).
+pub fn call<S>(store: &S, agent: &str, name: &str, args: &Value) -> ToolResult
 where
     S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore + FaceStore,
 {
@@ -150,6 +175,8 @@ where
         "find_similar" => find_similar(store, args),
         "get_person_clusters" => get_person_clusters(store),
         "get_person" => get_person(store, args),
+        "record_correction" => record_correction(store, agent, args),
+        "label_cluster" => label_cluster(store, agent, args),
         _ => Err(ToolError::UnknownTool),
     }
 }
@@ -374,4 +401,39 @@ fn get_person<S: PhotoStore + FaceStore>(store: &S, args: &Value) -> ToolResult 
         }
     }
     Ok(json!({ "person": person, "photos": photos }))
+}
+
+fn record_correction<S: BrainStore>(store: &S, agent: &str, args: &Value) -> ToolResult {
+    let target = str_arg(args, "target")?;
+    let after = args
+        .get("after")
+        .filter(|v| v.is_object())
+        .ok_or_else(|| ToolError::Failed("missing object argument: after".into()))?;
+    let before = args.get("before").filter(|v| v.is_object());
+    let id = store.record_correction(
+        target,
+        before.map(Value::to_string).as_deref(),
+        Some(&after.to_string()),
+        Some(agent),
+    )?;
+    Ok(json!({
+        "recorded": id,
+        "note": "applies on the next brain rebuild (or immediately via the daemon)",
+    }))
+}
+
+fn label_cluster<S: FaceStore + BrainStore>(store: &S, agent: &str, args: &Value) -> ToolResult {
+    let cluster = i64_arg(args, "cluster_id")?;
+    let name = str_arg(args, "name")?;
+    if !store.list_people()?.iter().any(|p| p.cluster_id == cluster) {
+        return Err(ToolError::Failed(format!("person {cluster} not found")));
+    }
+    store.name_person(cluster, name)?;
+    store.record_correction(
+        &format!("person:{cluster}"),
+        None,
+        Some(&json!({ "name": name }).to_string()),
+        Some(agent),
+    )?;
+    Ok(json!({ "status": "ok", "cluster_id": cluster, "name": name }))
 }
