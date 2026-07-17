@@ -60,6 +60,10 @@ pub trait PhotoStore {
     /// auto-tiering. Vaulting stays a separate, manual act.
     fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()>;
 
+    /// Vault or unvault a photo (spec §9.1, Design Law 6). A manual act only;
+    /// vaulted photos vanish from every derived layer on the next rebuild.
+    fn set_vaulted(&self, photo: PhotoId, vaulted: bool) -> Result<()>;
+
     /// The photo ids in a burst / Live-Photo group, in capture order.
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>>;
 

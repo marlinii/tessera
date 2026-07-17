@@ -439,3 +439,148 @@ fn write_tools_are_denied_until_granted_and_attribute_the_agent() {
     assert!(err);
     assert!(msg.as_str().unwrap().contains("after"));
 }
+
+fn read_resource(server: &McpServer<SqliteStore>, uri: &str) -> Value {
+    let resp = request(
+        server,
+        json!({
+            "jsonrpc": "2.0", "id": 5, "method": "resources/read",
+            "params": { "uri": uri },
+        }),
+    );
+    if let Some(err) = resp.get("error").filter(|e| !e.is_null()) {
+        return json!({ "error": err["message"] });
+    }
+    let text = resp["result"]["contents"][0]["text"].as_str().unwrap();
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn resources_serve_context_dumps_under_policy() {
+    let (server, a, ..) = seeded();
+    // Build real rollups so timeline/overview resources have year digests.
+    server
+        .store()
+        .put_rollup(
+            tessera_core::RollupScope::Year,
+            "2025",
+            "2025 — 2 photos across 2 days.",
+            "{}",
+        )
+        .unwrap();
+
+    // Catalog: overview/places/events + the 2025 timeline; people hidden
+    // (default-denied), even though clusters could exist.
+    let resp = request(
+        &server,
+        json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/list" }),
+    );
+    let uris: Vec<&str> = resp["result"]["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["uri"].as_str().unwrap())
+        .collect();
+    assert!(uris.contains(&"memory://overview"));
+    assert!(uris.contains(&"memory://places"));
+    assert!(uris.contains(&"memory://events/recent"));
+    assert!(uris.contains(&"memory://timeline/2025"));
+    assert!(!uris.contains(&"memory://people"));
+
+    // Reads: a dumb agent gets a well-formed picture in one call each.
+    let overview = read_resource(&server, "memory://overview");
+    assert_eq!(overview["photos"], 3);
+    assert_eq!(overview["years"][0]["year"], "2025");
+    let places = read_resource(&server, "memory://places");
+    assert_eq!(places["places"][0]["label"], "Fenton");
+    let events = read_resource(&server, "memory://events/recent");
+    assert_eq!(events["events"][0]["kind"], "gathering");
+    let timeline = read_resource(&server, "memory://timeline/2025");
+    // The vaulted photo stays out of the dump.
+    assert_eq!(timeline["photos"].as_array().unwrap().len(), 2);
+    assert_eq!(timeline["photos"][0]["id"], a.0);
+
+    // Denied resources refuse with a protocol error and land in the audit.
+    let denied = read_resource(&server, "memory://people");
+    assert!(denied["error"]
+        .as_str()
+        .unwrap()
+        .contains("permission denied"));
+    let audit = server.store().recent_audit(1).unwrap();
+    assert_eq!(audit[0].tool, "memory://people");
+    assert!(!audit[0].allowed);
+
+    // Owner grants the URI; the read works and joins the audit trail.
+    server
+        .store()
+        .set_grant("default", "memory://people", true)
+        .unwrap();
+    let people = read_resource(&server, "memory://people");
+    assert!(people["people"].as_array().is_some());
+    assert!(server.store().recent_audit(1).unwrap()[0].allowed);
+
+    // Unknown years and unknown URIs are errors, not empty dumps.
+    let missing = read_resource(&server, "memory://timeline/1999");
+    assert!(missing["error"].as_str().unwrap().contains("1999"));
+    let unknown = read_resource(&server, "memory://nope");
+    assert!(
+        unknown["error"].as_str().unwrap().contains("denied")
+            || unknown["error"].as_str().unwrap().contains("unknown")
+    );
+}
+
+#[test]
+fn librarian_write_tools_curate_under_grants() {
+    let (server, a, b, ..) = seeded();
+    for tool in ["create_album", "set_sensitivity", "vault_photo"] {
+        let (err, msg) = call_tool(&server, tool, json!({}));
+        assert!(err, "{tool} should be denied by default");
+        assert!(msg.as_str().unwrap().contains("permission denied"));
+        server.store().set_grant("default", tool, true).unwrap();
+    }
+
+    // Album with members.
+    let (err, album) = call_tool(
+        &server,
+        "create_album",
+        json!({ "title": "Dog days", "photo_ids": [a.0, b.0] }),
+    );
+    assert!(!err);
+    assert_eq!(album["photos"], 2);
+    let album_id = album["album_id"].as_i64().unwrap();
+    assert!(album_id > 0);
+
+    // Tier change works; vaulting via set_sensitivity is refused.
+    let (err, out) = call_tool(
+        &server,
+        "set_sensitivity",
+        json!({ "photo_id": a.0, "tier": "sensitive" }),
+    );
+    assert!(!err);
+    assert_eq!(out["tier"], "sensitive");
+    let (err, msg) = call_tool(
+        &server,
+        "set_sensitivity",
+        json!({ "photo_id": a.0, "tier": "vaulted" }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("vault_photo"));
+
+    // Vaulting makes the photo vanish from every read tool.
+    let (err, _) = call_tool(&server, "vault_photo", json!({ "photo_id": b.0 }));
+    assert!(!err);
+    let (err, msg) = call_tool(&server, "get_photo_details", json!({ "id": b.0 }));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("not found"));
+    let (_, found) = call_tool(&server, "search_photos", json!({ "query": "dog" }));
+    let ids: Vec<i64> = found["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert!(!ids.contains(&b.0));
+    // …and re-vaulting a vaulted photo reads as gone, not toggled back.
+    let (err, _) = call_tool(&server, "vault_photo", json!({ "photo_id": b.0 }));
+    assert!(err);
+}

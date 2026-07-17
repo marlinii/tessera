@@ -8,8 +8,8 @@
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, BrainStore, CaptionStore, FaceStore, OcrStore, Photo, PhotoId, PhotoStore,
-    RollupScope, VectorStore,
+    AlbumStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore, Photo, PhotoId,
+    PhotoStore, RollupScope, SensitivityTier, VectorStore,
 };
 
 /// How a tool call failed.
@@ -146,6 +146,39 @@ pub fn definitions() -> Value {
             },
         },
         {
+            "name": "create_album",
+            "description": "WRITE — create an album, optionally with initial photos. Denied unless the owner granted it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string" },
+                    "photo_ids": { "type": "array", "items": { "type": "integer" } },
+                },
+                "required": ["title"],
+            },
+        },
+        {
+            "name": "set_sensitivity",
+            "description": "WRITE — set a photo's sensitivity tier (public-ish | personal | sensitive). Denied unless the owner granted it; vaulting is a separate tool.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "photo_id": { "type": "integer" },
+                    "tier": { "type": "string", "enum": ["public-ish", "personal", "sensitive"] },
+                },
+                "required": ["photo_id", "tier"],
+            },
+        },
+        {
+            "name": "vault_photo",
+            "description": "WRITE — vault a photo: it disappears from every tool, share, and derived layer (Design Law 6). Only the owner can unvault, in the GUI. Denied unless the owner granted it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "photo_id": { "type": "integer" } },
+                "required": ["photo_id"],
+            },
+        },
+        {
             "name": "find_similar",
             "description": "Photos most visually similar to a given photo (nearest neighbors over stored embeddings).",
             "inputSchema": {
@@ -177,6 +210,9 @@ where
         "get_person" => get_person(store, args),
         "record_correction" => record_correction(store, agent, args),
         "label_cluster" => label_cluster(store, agent, args),
+        "create_album" => create_album(store, args),
+        "set_sensitivity" => set_sensitivity(store, args),
+        "vault_photo" => vault_photo(store, args),
         _ => Err(ToolError::UnknownTool),
     }
 }
@@ -436,4 +472,53 @@ fn label_cluster<S: FaceStore + BrainStore>(store: &S, agent: &str, args: &Value
         Some(agent),
     )?;
     Ok(json!({ "status": "ok", "cluster_id": cluster, "name": name }))
+}
+
+fn create_album<S: AlbumStore + PhotoStore>(store: &S, args: &Value) -> ToolResult {
+    let title = str_arg(args, "title")?;
+    let ids: Vec<i64> = args
+        .get("photo_ids")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_i64).collect())
+        .unwrap_or_default();
+    // Verify membership up front so a bad id doesn't leave a half-filled album.
+    for &id in &ids {
+        if visible(store, PhotoId(id))?.is_none() {
+            return Err(ToolError::Failed(format!("photo {id} not found")));
+        }
+    }
+    let album = store.create_album(&NewAlbum::manual(title))?;
+    for &id in &ids {
+        store.add_photo_to_album(album, PhotoId(id), None)?;
+    }
+    Ok(json!({ "album_id": album.0, "title": title, "photos": ids.len() }))
+}
+
+fn set_sensitivity<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+    let id = PhotoId(i64_arg(args, "photo_id")?);
+    let tier_str = str_arg(args, "tier")?;
+    let tier = SensitivityTier::parse(tier_str)
+        .map_err(|_| ToolError::Failed(format!("unknown tier: {tier_str}")))?;
+    // Agents may tighten or loosen tiers, but never vault/unvault this way.
+    if tier == SensitivityTier::Vaulted {
+        return Err(ToolError::Failed(
+            "use vault_photo to vault; unvaulting is owner-only".into(),
+        ));
+    }
+    if visible(store, id)?.is_none() {
+        return Err(ToolError::Failed(format!("photo {} not found", id.0)));
+    }
+    store.set_sensitivity(id, tier)?;
+    Ok(json!({ "photo_id": id.0, "tier": tier_str }))
+}
+
+fn vault_photo<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+    let id = PhotoId(i64_arg(args, "photo_id")?);
+    if visible(store, id)?.is_none() {
+        return Err(ToolError::Failed(format!("photo {} not found", id.0)));
+    }
+    // One-way from an agent's side: vault only. Unvaulting is an owner act in
+    // the GUI (Design Law 6 — agents can hide, never reveal).
+    store.set_vaulted(id, true)?;
+    Ok(json!({ "photo_id": id.0, "vaulted": true }))
 }

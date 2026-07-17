@@ -46,6 +46,15 @@ Climb only as far as the question requires:
   granted that tool to *you*. Tell the owner which tool you needed and why;
   don't retry or route around it.
 
+## Resources: the one-call orientation
+
+If you'd rather read than call, the `memory://` resources are pre-assembled
+JSON dumps of the same tiers — `memory://overview`, `memory://places`,
+`memory://events/recent`, `memory://timeline/{year}`, and (when the owner
+enabled faces and granted it) `memory://people`. One `resources/read` of
+`memory://overview` makes you well-informed; the tools are for follow-up
+precision. Resources obey the same per-agent grants as tools.
+
 ## Writes (when granted)
 
 Write tools are **denied by default** — the owner grants them per agent.
@@ -59,5 +68,13 @@ When you hold a grant:
 - **`label_cluster(cluster_id, name)`** — name an anonymous person cluster
   (local-only). Only label when the owner told you who it is — never guess
   an identity.
+
+- **`create_album(title, photo_ids?)`** — curate: gather photos the owner
+  asked you to collect. Say what you're creating before you create it.
+- **`set_sensitivity(photo_id, tier)`** — tighten (or, if the owner says so,
+  loosen) a photo's tier. You cannot vault through this tool.
+- **`vault_photo(photo_id)`** — hide a photo everywhere, permanently from
+  your point of view: agents can hide, never reveal. Unvaulting is an
+  owner-only act in the GUI. Confirm with the owner before vaulting.
 
 Every write is attributed to you in the correction trail and the audit log.

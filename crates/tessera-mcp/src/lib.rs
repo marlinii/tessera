@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod protocol;
+pub mod resources;
 pub mod tools;
 
 pub use protocol::McpServer;

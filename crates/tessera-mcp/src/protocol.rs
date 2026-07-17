@@ -19,6 +19,7 @@ use tessera_core::{
     AlbumStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore, PolicyStore, VectorStore,
 };
 
+use crate::resources;
 use crate::tools;
 
 /// The MCP protocol revision this server speaks.
@@ -99,6 +100,8 @@ where
             "ping" => ok_response(id, json!({})),
             "tools/list" => self.tools_list(id),
             "tools/call" => self.tools_call(id, &params),
+            "resources/list" => self.resources_list(id),
+            "resources/read" => self.resources_read(id, &params),
             other => error_response(id, -32601, &format!("method not found: {other}")),
         };
         Some(response.to_string())
@@ -107,7 +110,10 @@ where
     fn initialize(&self) -> Value {
         json!({
             "protocolVersion": PROTOCOL_VERSION,
-            "capabilities": { "tools": { "listChanged": false } },
+            "capabilities": {
+                "tools": { "listChanged": false },
+                "resources": { "listChanged": false },
+            },
             "serverInfo": {
                 "name": "tessera-mcp",
                 "version": env!("CARGO_PKG_VERSION"),
@@ -122,6 +128,73 @@ where
             .store
             .grant_for(&self.agent, tool)?
             .unwrap_or_else(|| tools::default_granted(tool)))
+    }
+
+    /// Effective permission for a resource URI (grants are keyed by the URI,
+    /// so the owner can grant `memory://people` to one agent and not another).
+    fn resource_granted(&self, uri: &str) -> tessera_core::Result<bool> {
+        Ok(self
+            .store
+            .grant_for(&self.agent, uri)?
+            .unwrap_or_else(|| resources::default_granted(uri)))
+    }
+
+    /// The agent sees only the resources it may read.
+    fn resources_list(&self, id: Value) -> Value {
+        let visible: Vec<Value> = resources::catalog(&self.store)
+            .into_iter()
+            .filter(|r| {
+                let uri = r["uri"].as_str().unwrap_or("");
+                self.resource_granted(uri).unwrap_or(false)
+            })
+            .collect();
+        ok_response(id, json!({ "resources": visible }))
+    }
+
+    /// Read a resource through the same policy + audit path as a tool call.
+    fn resources_read(&self, id: Value, params: &Value) -> Value {
+        let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
+        let allowed = match self.resource_granted(uri) {
+            Ok(a) => a,
+            Err(e) => return error_response(id, -32603, &format!("policy check failed: {e}")),
+        };
+        let args_json = json!({ "uri": uri }).to_string();
+        if !allowed {
+            let _ = self
+                .store
+                .record_audit(&self.agent, uri, &args_json, false, false);
+            return error_response(
+                id,
+                -32002,
+                &format!(
+                    "permission denied: resource {uri} is not granted to agent {}",
+                    self.agent
+                ),
+            );
+        }
+        let outcome = resources::read(&self.store, uri);
+        let _ = self
+            .store
+            .record_audit(&self.agent, uri, &args_json, true, outcome.is_ok());
+        match outcome {
+            Ok(content) => ok_response(
+                id,
+                json!({
+                    "contents": [{
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": serde_json::to_string_pretty(&content)
+                            .unwrap_or_else(|_| content.to_string()),
+                    }],
+                }),
+            ),
+            Err(tools::ToolError::UnknownTool) => {
+                error_response(id, -32002, &format!("unknown resource: {uri}"))
+            }
+            Err(tools::ToolError::Failed(message)) => {
+                error_response(id, -32002, &format!("resource {uri}: {message}"))
+            }
+        }
     }
 
     /// The agent sees only the tools it may call.

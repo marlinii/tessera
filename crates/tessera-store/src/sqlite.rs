@@ -440,6 +440,20 @@ impl PhotoStore for SqliteStore {
         Ok(())
     }
 
+    fn set_vaulted(&self, photo: PhotoId, vaulted: bool) -> Result<()> {
+        let conn = self.lock();
+        let changed = conn
+            .execute(
+                "UPDATE photo SET vaulted = ?2 WHERE id = ?1",
+                params![photo.0, vaulted as i64],
+            )
+            .map_err(Error::storage)?;
+        if changed == 0 {
+            return Err(Error::not_found("photo", photo.0));
+        }
+        Ok(())
+    }
+
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()> {
         let conn = self.lock();
         conn.execute(
