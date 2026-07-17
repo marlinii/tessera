@@ -87,6 +87,14 @@ export interface Rollup {
   updated_at: number;
 }
 
+/** An anonymous (or labeled) person cluster from the opt-in face pass. */
+export interface Person {
+  cluster_id: number;
+  display_name: string | null;
+  faces: number;
+  photos: number;
+}
+
 /** An event plus its rollup and member photos. */
 export interface BrainEventDetails {
   event: BrainEvent;
@@ -103,6 +111,8 @@ export type ServerEvent =
   | { type: 'ocr_started'; pending: number }
   | { type: 'photo_text_found'; id: number; text: string }
   | { type: 'ocr_complete'; scanned: number; with_text: number; tiered_sensitive: number }
+  | { type: 'faces_started'; pending: number }
+  | { type: 'faces_complete'; scanned: number; faces: number; clusters: number }
   | { type: 'caption_started'; pending: number }
   | { type: 'photo_captioned'; id: number; caption: string }
   | { type: 'caption_complete'; captioned: number }

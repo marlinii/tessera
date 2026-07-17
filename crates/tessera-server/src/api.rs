@@ -14,10 +14,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::{CaptionIndex, OcrIndex, RollupEngine, SemanticIndex};
+use tessera_ai::{CaptionIndex, FaceIndex, OcrIndex, RollupEngine, SemanticIndex};
 use tessera_core::{
-    Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, NewAlbum,
-    OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope,
+    Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, FaceStore,
+    NewAlbum, OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -43,6 +43,9 @@ pub fn app(state: AppState) -> Router {
         .route("/api/brain/rollups/:scope", get(rollups_by_scope))
         .route("/api/brain/rollups/:scope/:key", get(rollup_by_key))
         .route("/api/brain/rebuild", post(rebuild_brain))
+        .route("/api/people", get(list_people))
+        .route("/api/people/:id", get(get_person))
+        .route("/api/people/:id/name", post(name_person))
         .route("/api/mcp/audit", get(mcp_audit))
         .route("/api/mcp/grants", post(set_mcp_grant))
         .route("/api/mcp/grants/:agent", get(list_mcp_grants))
@@ -438,6 +441,57 @@ async fn rebuild_brain(State(st): State<AppState>) -> Result<Json<Value>, ApiErr
 }
 
 // ---------------------------------------------------------------------------
+// People (spec §6 Pass 2 faces — opt-in, local-only, Design Law 7)
+// ---------------------------------------------------------------------------
+
+async fn list_people(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let people = blocking(move || store.list_people()).await?;
+    Ok(Json(json!({ "people": people })))
+}
+
+async fn get_person(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let out = blocking(move || {
+        let Some(person) = store
+            .list_people()?
+            .into_iter()
+            .find(|p| p.cluster_id == id)
+        else {
+            return Ok(None);
+        };
+        Ok(Some((person, store.person_photos(id)?)))
+    })
+    .await?;
+    match out {
+        None => Err(ApiError::NotFound(format!("person {id}"))),
+        Some((person, photos)) => Ok(Json(json!({
+            "person": person,
+            "photo_ids": photos.into_iter().map(|p| p.0).collect::<Vec<_>>(),
+        }))),
+    }
+}
+
+#[derive(Deserialize)]
+struct NamePerson {
+    name: String,
+}
+
+/// One-tap labeling: the anonymous cluster gets a name (local-only).
+async fn name_person(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<NamePerson>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    blocking(move || store.name_person(id, &req.name)).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+// ---------------------------------------------------------------------------
 // Agent policy (spec §8): the owner's view of grants and the audit trail
 // ---------------------------------------------------------------------------
 
@@ -533,6 +587,7 @@ struct ScanRequest {
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
     let ocr_store = st.store.clone();
+    let face_store = st.store.clone();
     let caption_store = st.store.clone();
     let brain_store = st.store.clone();
     let events = st.events.clone();
@@ -540,6 +595,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
     let embedder = st.embedder.clone();
     let captioner = st.captioner.clone();
     let ocr = st.ocr.clone();
+    let faces = st.faces.clone();
     let root = req.path;
 
     tokio::spawn(async move {
@@ -604,6 +660,28 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
             });
         })
         .await;
+
+        // The face pass (spec §6 Pass 2) is OPT-IN and off by default
+        // (Design Law 7): it only runs when the owner supplied a detector.
+        // Detections cluster into anonymous people, locally, never synced.
+        if let Some(detector) = faces {
+            let ev = events.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let pass = FaceIndex::new(detector.as_ref(), face_store.as_ref());
+                let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
+                if pending == 0 {
+                    return;
+                }
+                let _ = ev.send(ServerEvent::FacesStarted { pending });
+                let report = pass.index_pending(usize::MAX).unwrap_or_default();
+                let _ = ev.send(ServerEvent::FacesComplete {
+                    scanned: report.scanned,
+                    faces: report.faces,
+                    clusters: report.clusters,
+                });
+            })
+            .await;
+        }
 
         // The caption pass (spec §6 Pass 3) runs *after* the scan completes:
         // VLM captioning is slow, so the library becomes browsable first and

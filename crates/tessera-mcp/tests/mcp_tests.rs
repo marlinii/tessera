@@ -341,3 +341,58 @@ fn grants_gate_tools_and_every_call_is_audited() {
     assert!(audit[0].allowed);
     assert!(!audit[0].ok);
 }
+
+#[test]
+fn face_tools_are_off_until_granted() {
+    use tessera_core::FaceStore;
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    let p = add_photo(&store, 21, MARCH, "Fenton", "family", false);
+    store
+        .put_faces(
+            p,
+            1,
+            &[tessera_core::NewFace {
+                bbox: "[0,0,10,10]".into(),
+                embedding: vec![1.0, 0.0],
+            }],
+        )
+        .unwrap();
+    let faces = store.all_face_embeddings().unwrap();
+    store.assign_cluster(faces[0].id, 1).unwrap();
+    store.name_person(1, "Al").unwrap();
+    let server = McpServer::with_agent(store, "claude");
+
+    // Off by default: not listed, and calls are denied (spec §8.1).
+    let resp = request(
+        &server,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+    );
+    let names: Vec<&str> = resp["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(!names.contains(&"get_person_clusters"));
+    assert!(!names.contains(&"get_person"));
+    let (err, msg) = call_tool(&server, "get_person_clusters", json!({}));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("permission denied"));
+
+    // The owner grants the face tools to this agent; now they answer.
+    server
+        .store()
+        .set_grant("claude", "get_person_clusters", true)
+        .unwrap();
+    server
+        .store()
+        .set_grant("claude", "get_person", true)
+        .unwrap();
+    let (err, people) = call_tool(&server, "get_person_clusters", json!({}));
+    assert!(!err);
+    assert_eq!(people["people"][0]["display_name"], "Al");
+    let (err, person) = call_tool(&server, "get_person", json!({ "cluster_id": 1 }));
+    assert!(!err);
+    assert_eq!(person["photos"][0]["id"], p.0);
+}

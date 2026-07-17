@@ -7,6 +7,7 @@
 
 mod brain;
 mod captions;
+mod faces;
 mod jobs;
 mod migrations;
 mod ocr;

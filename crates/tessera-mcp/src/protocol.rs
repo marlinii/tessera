@@ -16,7 +16,7 @@ use std::io::{BufRead, Write};
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, BrainStore, CaptionStore, OcrStore, PhotoStore, PolicyStore, VectorStore,
+    AlbumStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore, PolicyStore, VectorStore,
 };
 
 use crate::tools;
@@ -33,7 +33,14 @@ pub struct McpServer<S> {
 
 impl<S> McpServer<S>
 where
-    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore + PolicyStore,
+    S: PhotoStore
+        + AlbumStore
+        + CaptionStore
+        + OcrStore
+        + BrainStore
+        + VectorStore
+        + PolicyStore
+        + FaceStore,
 {
     /// Create the server over `store` for the default agent identity.
     pub fn new(store: S) -> Self {

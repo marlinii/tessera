@@ -1,0 +1,104 @@
+//! Face storage — detections, embeddings, anonymous clusters, and labels
+//! (spec §6 Pass 2, §7.1 `face` / `person`, Design Law 7).
+//!
+//! Faces are **opt-in and off by default**. Everything here is local-only by
+//! design: face and person rows are never synced, exported, or federated.
+//! Clusters are anonymous (`cluster_id`) until the user labels them; a label
+//! is one row (`person`) and propagates to every face in the cluster.
+//!
+//! Like the other AI-fact traits, this one is AI-free: detection and
+//! embedding happen in `tessera-ai`; this layer stores plain vectors and does
+//! the bookkeeping.
+
+use serde::Serialize;
+
+use crate::error::Result;
+use crate::model::PhotoId;
+
+/// Face row identity.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
+pub struct FaceId(pub i64);
+
+/// A detected face in a photo (embedding stored, not carried in reads).
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Face {
+    /// The face's id.
+    pub id: FaceId,
+    /// The photo it was found in.
+    pub photo_id: PhotoId,
+    /// Face bounds as JSON `[x, y, w, h]` in pixels.
+    pub bbox: String,
+    /// The anonymous cluster this face belongs to, once clustered.
+    pub cluster_id: Option<i64>,
+}
+
+/// A face to store, produced by the detector.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NewFace {
+    /// Face bounds as JSON `[x, y, w, h]` in pixels.
+    pub bbox: String,
+    /// The face embedding (identity vector).
+    pub embedding: Vec<f32>,
+}
+
+/// A face + embedding + assignment, as the clustering pass reads them.
+#[derive(Clone, PartialEq, Debug)]
+pub struct FaceEmbedding {
+    /// The face's id.
+    pub id: FaceId,
+    /// The identity vector.
+    pub embedding: Vec<f32>,
+    /// Current cluster assignment, if any.
+    pub cluster_id: Option<i64>,
+}
+
+/// One anonymous (or labeled) person cluster, as listed to the owner.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct FaceCluster {
+    /// The cluster's id.
+    pub cluster_id: i64,
+    /// The user-given label, once named.
+    pub display_name: Option<String>,
+    /// Faces in the cluster.
+    pub faces: u64,
+    /// Distinct (non-vaulted) photos the cluster appears in.
+    pub photos: u64,
+}
+
+/// Storage for faces, clusters, and person labels. Scans are versioned per
+/// photo (like OCR): an empty scan still completes, and bumping the pass
+/// version re-runs detection with no re-ingest.
+///
+/// **Vaulted photos are excluded from this layer entirely** — clusters are a
+/// cross-photo structure, and a vaulted photo surfacing through a person's
+/// photo list would leak what the vault hides (Design Law 6).
+pub trait FaceStore {
+    /// Record a completed scan of `photo` at `pass_version`, replacing any
+    /// previously stored faces (they return unclustered).
+    fn put_faces(&self, photo: PhotoId, pass_version: i64, faces: &[NewFace]) -> Result<()>;
+
+    /// The stored faces for a photo.
+    fn faces_for(&self, photo: PhotoId) -> Result<Vec<Face>>;
+
+    /// Active, non-vaulted photos never scanned (or scanned before
+    /// `pass_version`), up to `limit`.
+    fn photos_needing_faces(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
+
+    /// Every stored face with its embedding and assignment (clustering input).
+    fn all_face_embeddings(&self) -> Result<Vec<FaceEmbedding>>;
+
+    /// Assign a face to a cluster.
+    fn assign_cluster(&self, face: FaceId, cluster: i64) -> Result<()>;
+
+    /// All clusters with counts, largest first; labeled ones carry their name.
+    fn list_people(&self) -> Result<Vec<FaceCluster>>;
+
+    /// A cluster's distinct non-vaulted photos, newest capture first.
+    fn person_photos(&self, cluster: i64) -> Result<Vec<PhotoId>>;
+
+    /// Label a cluster (one-tap naming; upserts the `person` row).
+    fn name_person(&self, cluster: i64, name: &str) -> Result<()>;
+
+    /// Total stored faces.
+    fn face_count(&self) -> Result<u64>;
+}

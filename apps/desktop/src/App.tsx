@@ -5,6 +5,7 @@ import type {
   Album,
   BrainEvent,
   Overview,
+  Person,
   Rollup,
   ServerEvent,
   TilePhoto,
@@ -17,7 +18,8 @@ type View =
   | { kind: 'timeline' }
   | { kind: 'search'; query: string }
   | { kind: 'album'; album: Album }
-  | { kind: 'event'; event: BrainEvent; rollup: Rollup | null };
+  | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
+  | { kind: 'person'; person: Person };
 
 interface ScanState {
   active: boolean;
@@ -38,6 +40,7 @@ export default function App() {
   });
   const [albums, setAlbums] = useState<Album[]>([]);
   const [events, setEvents] = useState<BrainEvent[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -56,6 +59,13 @@ export default function App() {
 
   const loadEvents = useCallback((): void => {
     api.brainEvents().then(setEvents).catch(() => undefined);
+  }, []);
+
+  const loadPeople = useCallback((): void => {
+    api
+      .people()
+      .then((r) => setPeople(r.people))
+      .catch(() => undefined);
   }, []);
 
   const showTimeline = useCallback((): void => {
@@ -88,6 +98,29 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  const openPerson = useCallback((person: Person): void => {
+    api
+      .person(person.cluster_id)
+      .then((res) => {
+        setPhotos(res.photo_ids.map((id) => ({ id })));
+        setView({ kind: 'person', person: res.person });
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const renamePerson = useCallback(
+    (person: Person, name: string): void => {
+      api
+        .namePerson(person.cluster_id, name)
+        .then(() => {
+          loadPeople();
+          setView({ kind: 'person', person: { ...person, display_name: name } });
+        })
+        .catch(() => undefined);
+    },
+    [loadPeople],
+  );
+
   const openEvent = useCallback((event: BrainEvent): void => {
     api
       .brainEvent(event.id)
@@ -112,8 +145,9 @@ export default function App() {
     refreshOverview();
     loadAlbums();
     loadEvents();
+    loadPeople();
     showTimeline();
-  }, [refreshOverview, loadAlbums, loadEvents, showTimeline]);
+  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, showTimeline]);
 
   useEffect(() => {
     const es = api.subscribe((e: ServerEvent) => {
@@ -142,6 +176,15 @@ export default function App() {
             (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
         });
         window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'faces_started') {
+        setScan({ active: true, text: `Looking for faces in ${e.pending} photos…` });
+      } else if (e.type === 'faces_complete') {
+        setScan({
+          active: false,
+          text: `Faces done — ${e.faces} faces across ${e.clusters} people`,
+        });
+        loadPeople();
+        window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'caption_started') {
         setScan({ active: true, text: `Describing ${e.pending} photos…` });
       } else if (e.type === 'photo_captioned') {
@@ -163,7 +206,7 @@ export default function App() {
       }
     });
     return () => es.close();
-  }, [refreshOverview, loadAlbums, loadEvents, showTimeline]);
+  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, showTimeline]);
 
   const onSubmitSearch = (e: FormEvent): void => {
     e.preventDefault();
@@ -185,7 +228,9 @@ export default function App() {
         ? `Search: “${view.query}”`
         : view.kind === 'event'
           ? view.event.title
-          : view.album.name;
+          : view.kind === 'person'
+            ? (view.person.display_name ?? `Person ${view.person.cluster_id}`)
+            : view.album.name;
 
   return (
     <div className="app">
@@ -233,18 +278,39 @@ export default function App() {
         <AlbumsPanel
           albums={albums}
           events={events}
+          people={people}
           activeId={view.kind === 'album' ? view.album.id : null}
           activeEventId={view.kind === 'event' ? view.event.id : null}
+          activePersonId={view.kind === 'person' ? view.person.cluster_id : null}
           isTimeline={view.kind === 'timeline' || view.kind === 'search'}
           onTimeline={showTimeline}
           onOpen={openAlbum}
           onOpenEvent={openEvent}
+          onOpenPerson={openPerson}
           onCreate={createAlbum}
         />
         <main className="content">
           <h2 className="viewtitle">{heading}</h2>
           {view.kind === 'event' && view.rollup ? (
             <p className="event-summary">{view.rollup.summary_text}</p>
+          ) : null}
+          {view.kind === 'person' ? (
+            <form
+              className="personname"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const name = new FormData(e.currentTarget).get('name');
+                if (typeof name === 'string' && name.trim())
+                  renamePerson(view.person, name.trim());
+              }}
+            >
+              <input
+                name="name"
+                defaultValue={view.person.display_name ?? ''}
+                placeholder="Name this person…"
+              />
+              <button type="submit">Save</button>
+            </form>
           ) : null}
           <PhotoGrid photos={photos} onSelect={setSelected} />
         </main>

@@ -759,3 +759,104 @@ async fn mcp_policy_endpoints_manage_grants_and_audit() {
     assert_eq!(resp.status(), StatusCode::OK);
     assert_eq!(store.grant_for("claude", "find_similar").unwrap(), None);
 }
+
+#[tokio::test]
+async fn opt_in_face_pass_builds_people_after_scan() {
+    let dir = tempfile::tempdir().unwrap();
+    // Al in two photos, Bo in one (distinct pixels to dodge exact-dedup).
+    for (shade, name) in [
+        (60u8, "one (face-al).png"),
+        (120u8, "two (face-al) (face-bo).png"),
+        (180u8, "three-empty.png"),
+    ] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb([shade, shade, shade]))
+            .save(dir.path().join(name))
+            .unwrap();
+    }
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    // Opt-in: without with_faces(...) the pass would never run.
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr())
+        .with_faces(Arc::new(tessera_server::MockFaceDetector::new()));
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if let ServerEvent::FacesComplete {
+            scanned,
+            faces,
+            clusters,
+        } = ev
+        {
+            assert_eq!(scanned, 3);
+            assert_eq!(faces, 3);
+            assert_eq!(clusters, 2);
+            break;
+        }
+    }
+
+    // Two anonymous people, largest first.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/people").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let people = j["people"].as_array().unwrap();
+    assert_eq!(people.len(), 2);
+    assert_eq!(people[0]["faces"], 2);
+    assert_eq!(people[0]["display_name"], serde_json::Value::Null);
+    let al = people[0]["cluster_id"].as_i64().unwrap();
+
+    // One-tap label, then the person view carries name + photos.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/people/{al}/name"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"name":"Al"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/people/{al}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["person"]["display_name"], "Al");
+    assert_eq!(j["photo_ids"].as_array().unwrap().len(), 2);
+
+    // Unknown clusters are 404s.
+    let resp = router
+        .oneshot(Request::get("/api/people/999").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

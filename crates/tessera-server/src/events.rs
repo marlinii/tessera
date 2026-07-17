@@ -60,6 +60,20 @@ pub enum ServerEvent {
         /// Photos auto-promoted to the sensitive tier (spec §9.1).
         tiered_sensitive: u64,
     },
+    /// The (opt-in) face pass has begun over photos lacking a scan.
+    FacesStarted {
+        /// How many photos will be scanned.
+        pending: u64,
+    },
+    /// The face pass finished.
+    FacesComplete {
+        /// Photos scanned (including those with no faces).
+        scanned: u64,
+        /// Faces detected.
+        faces: u64,
+        /// Total anonymous person clusters after clustering.
+        clusters: u64,
+    },
     /// The caption pass has begun over photos lacking descriptions.
     CaptionStarted {
         /// How many photos will be captioned.

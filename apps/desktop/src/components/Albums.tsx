@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 
-import type { Album, BrainEvent } from '../types';
+import type { Album, BrainEvent, Person } from '../types';
 
 const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
   trip: '🧳',
@@ -12,22 +12,28 @@ const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
 export function AlbumsPanel({
   albums,
   events,
+  people,
   activeId,
   activeEventId,
+  activePersonId,
   isTimeline,
   onTimeline,
   onOpen,
   onOpenEvent,
+  onOpenPerson,
   onCreate,
 }: {
   albums: Album[];
   events: BrainEvent[];
+  people: Person[];
   activeId: number | null;
   activeEventId: number | null;
+  activePersonId: number | null;
   isTimeline: boolean;
   onTimeline: () => void;
   onOpen: (a: Album) => void;
   onOpenEvent: (e: BrainEvent) => void;
+  onOpenPerson: (p: Person) => void;
   onCreate: (name: string) => void;
 }) {
   const [name, setName] = useState('');
@@ -56,6 +62,20 @@ export function AlbumsPanel({
               onClick={() => onOpenEvent(e)}
             >
               {EVENT_ICONS[e.kind] ?? '📅'} {e.title}
+            </button>
+          ))}
+        </>
+      ) : null}
+      {people.length > 0 ? (
+        <>
+          <div className="side-h">People</div>
+          {people.map((p) => (
+            <button
+              key={p.cluster_id}
+              className={`navitem ${activePersonId === p.cluster_id ? 'active' : ''}`}
+              onClick={() => onOpenPerson(p)}
+            >
+              👤 {p.display_name ?? `Person ${p.cluster_id}`}
             </button>
           ))}
         </>

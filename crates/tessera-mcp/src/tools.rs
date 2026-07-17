@@ -8,8 +8,8 @@
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, BrainStore, CaptionStore, OcrStore, Photo, PhotoId, PhotoStore, RollupScope,
-    VectorStore,
+    AlbumStore, BrainStore, CaptionStore, FaceStore, OcrStore, Photo, PhotoId, PhotoStore,
+    RollupScope, VectorStore,
 };
 
 /// How a tool call failed.
@@ -29,8 +29,9 @@ impl From<tessera_core::Error> for ToolError {
 type ToolResult = Result<Value, ToolError>;
 
 /// Whether a tool is granted when the owner has set no explicit rule.
-/// Every current tool is a read (spec §8.1: granted by default); write and
-/// presentation tools will default off / ask-each-time when they land.
+/// Reads are granted by default (spec §8.1) — except the face tools, which
+/// are **off unless faces are enabled and the owner grants them** (§8.1,
+/// Design Law 7). Write and presentation tools will also default off.
 pub fn default_granted(tool: &str) -> bool {
     matches!(
         tool,
@@ -106,6 +107,20 @@ pub fn definitions() -> Value {
             },
         },
         {
+            "name": "get_person_clusters",
+            "description": "Anonymous (or owner-labeled) person clusters from the opt-in face pass. Off unless the owner enabled faces and granted this tool.",
+            "inputSchema": { "type": "object", "properties": {} },
+        },
+        {
+            "name": "get_person",
+            "description": "One person cluster and its photos. Off unless the owner enabled faces and granted this tool.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "cluster_id": { "type": "integer" } },
+                "required": ["cluster_id"],
+            },
+        },
+        {
             "name": "find_similar",
             "description": "Photos most visually similar to a given photo (nearest neighbors over stored embeddings).",
             "inputSchema": {
@@ -123,7 +138,7 @@ pub fn definitions() -> Value {
 /// Dispatch a `tools/call` by name.
 pub fn call<S>(store: &S, name: &str, args: &Value) -> ToolResult
 where
-    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore,
+    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore + FaceStore,
 {
     match name {
         "get_overview" => get_overview(store),
@@ -133,6 +148,8 @@ where
         "get_events" => get_events(store, args),
         "get_timeline" => get_timeline(store, args),
         "find_similar" => find_similar(store, args),
+        "get_person_clusters" => get_person_clusters(store),
+        "get_person" => get_person(store, args),
         _ => Err(ToolError::UnknownTool),
     }
 }
@@ -334,4 +351,27 @@ fn usize_arg(args: &Value, key: &str, default: usize) -> usize {
         .map(|n| n as usize)
         .unwrap_or(default)
         .clamp(1, 500)
+}
+
+fn get_person_clusters<S: FaceStore>(store: &S) -> ToolResult {
+    let people = store.list_people()?;
+    Ok(json!({ "people": people }))
+}
+
+fn get_person<S: PhotoStore + FaceStore>(store: &S, args: &Value) -> ToolResult {
+    let cluster = i64_arg(args, "cluster_id")?;
+    let Some(person) = store
+        .list_people()?
+        .into_iter()
+        .find(|p| p.cluster_id == cluster)
+    else {
+        return Err(ToolError::Failed(format!("person {cluster} not found")));
+    };
+    let mut photos = Vec::new();
+    for id in store.person_photos(cluster)? {
+        if let Some(photo) = visible(store, id)? {
+            photos.push(photo_summary(store, photo)?);
+        }
+    }
+    Ok(json!({ "person": person, "photos": photos }))
 }

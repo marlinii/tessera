@@ -344,6 +344,16 @@ button:disabled {
   font-size: 12px;
 }
 
+.personname {
+  display: flex;
+  gap: 8px;
+  margin: -6px 0 14px;
+}
+
+.personname input {
+  flex: 0 1 240px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

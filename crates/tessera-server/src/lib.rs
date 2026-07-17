@@ -12,7 +12,10 @@ mod state;
 pub use api::app;
 pub use events::ServerEvent;
 pub use state::AppState;
-pub use tessera_ai::{Captioner, Embedder, MockCaptioner, MockEmbedder, MockOcrReader, OcrReader};
+pub use tessera_ai::{
+    Captioner, Embedder, FaceDetector, MockCaptioner, MockEmbedder, MockFaceDetector,
+    MockOcrReader, OcrReader,
+};
 pub use tessera_index::ThumbnailCache;
 
 #[cfg(feature = "clip")]

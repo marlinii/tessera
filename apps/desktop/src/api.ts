@@ -3,6 +3,7 @@ import type {
   BrainEvent,
   BrainEventDetails,
   Overview,
+  Person,
   PhotoDetails,
   PhotoSummary,
   Rollup,
@@ -52,6 +53,11 @@ export const api = {
     getJson(`/api/brain/rollups/${encodeURIComponent(scope)}`),
   rebuildBrain: (): Promise<{ entities: number; events: number; rollups: number }> =>
     postJson('/api/brain/rebuild', {}),
+  people: (): Promise<{ people: Person[] }> => getJson('/api/people'),
+  person: (id: number): Promise<{ person: Person; photo_ids: number[] }> =>
+    getJson(`/api/people/${id}`),
+  namePerson: (id: number, name: string): Promise<{ status: string }> =>
+    postJson(`/api/people/${id}/name`, { name }),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

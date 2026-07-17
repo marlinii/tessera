@@ -7,7 +7,7 @@ use tessera_core::{Error, PhotoId, Result, VectorHit, VectorStore};
 
 use crate::sqlite::SqliteStore;
 
-fn vec_to_bytes(v: &[f32]) -> Vec<u8> {
+pub(crate) fn vec_to_bytes(v: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(v.len() * 4);
     for f in v {
         bytes.extend_from_slice(&f.to_le_bytes());
@@ -15,7 +15,7 @@ fn vec_to_bytes(v: &[f32]) -> Vec<u8> {
     bytes
 }
 
-fn bytes_to_vec(bytes: &[u8]) -> Vec<f32> {
+pub(crate) fn bytes_to_vec(bytes: &[u8]) -> Vec<f32> {
     bytes
         .chunks_exact(4)
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
