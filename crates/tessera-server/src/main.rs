@@ -48,12 +48,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> =
         Arc::new(tessera_ai::MockOcrReader::new());
 
+    // Objects run through the mock until a YOLO-class provider lands.
+    let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> =
+        Arc::new(tessera_ai::MockObjectDetector::new());
+
     let state = AppState::new(
         store,
         ThumbnailCache::new(thumb_dir, 384),
         embedder,
         captioner,
         ocr,
+        objects,
     );
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;

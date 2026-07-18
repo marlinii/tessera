@@ -15,6 +15,7 @@
 pub mod caption;
 pub mod embedder;
 pub mod face;
+pub mod objects;
 pub mod ocr;
 pub mod rollup;
 pub mod semantic;
@@ -31,6 +32,7 @@ pub mod ocrs_reader;
 pub use caption::{CaptionIndex, Captioner, MockCaptioner};
 pub use embedder::{Embedder, MockEmbedder};
 pub use face::{FaceDetector, FaceIndex, FaceReport, MockFaceDetector};
+pub use objects::{MockObjectDetector, ObjectDetector, ObjectIndex, ObjectReport};
 pub use ocr::{MockOcrReader, OcrIndex, OcrReader, OcrReport};
 pub use rollup::{BrainReport, RollupEngine};
 pub use semantic::SemanticIndex;

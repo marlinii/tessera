@@ -16,7 +16,8 @@ use std::io::{BufRead, Write};
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore, PolicyStore, VectorStore,
+    AlbumStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore, PolicyStore, TagStore,
+    VectorStore,
 };
 
 use crate::resources;
@@ -41,7 +42,8 @@ where
         + BrainStore
         + VectorStore
         + PolicyStore
-        + FaceStore,
+        + FaceStore
+        + TagStore,
 {
     /// Create the server over `store` for the default agent identity.
     pub fn new(store: S) -> Self {

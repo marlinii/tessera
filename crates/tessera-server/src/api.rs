@@ -14,10 +14,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::{CaptionIndex, FaceIndex, OcrIndex, RollupEngine, SemanticIndex};
+use tessera_ai::{CaptionIndex, FaceIndex, ObjectIndex, OcrIndex, RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, FaceStore,
-    NewAlbum, OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope,
+    NewAlbum, OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope, TagStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -43,6 +43,9 @@ pub fn app(state: AppState) -> Router {
         .route("/api/brain/rollups/:scope", get(rollups_by_scope))
         .route("/api/brain/rollups/:scope/:key", get(rollup_by_key))
         .route("/api/brain/rebuild", post(rebuild_brain))
+        .route("/api/tags", get(list_tags))
+        .route("/api/photos/:id/tags", post(add_photo_tag))
+        .route("/api/photos/:id/tags/:tag", delete(remove_photo_tag))
         .route(
             "/api/corrections",
             get(list_corrections).post(record_correction),
@@ -257,13 +260,14 @@ async fn photo_details(
             store.list_exif(pid)?,
             store.captions_for(pid)?,
             store.ocr_for(pid)?,
+            store.tags_for(pid)?,
         )))
     })
     .await?;
 
     match detail {
         None => Err(ApiError::NotFound(format!("photo {id}"))),
-        Some((photo, location, exif, captions, ocr)) => Ok(Json(json!({
+        Some((photo, location, exif, captions, ocr, tags)) => Ok(Json(json!({
             "photo": PhotoSummary::from(photo),
             "location": location,
             "exif": exif,
@@ -275,6 +279,7 @@ async fn photo_details(
                 .into_iter()
                 .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
                 .collect::<Vec<_>>(),
+            "tags": tags,
         }))),
     }
 }
@@ -512,6 +517,56 @@ async fn name_person(
 }
 
 // ---------------------------------------------------------------------------
+// Tags (spec §7.1): AI object labels + the owner's own keywords
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct TagsQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+async fn list_tags(
+    State(st): State<AppState>,
+    Query(query): Query<TagsQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(100).min(1000);
+    let tags = blocking(move || store.tag_counts(limit)).await?;
+    Ok(Json(json!({ "tags": tags })))
+}
+
+#[derive(Deserialize)]
+struct AddTag {
+    tag: String,
+}
+
+async fn add_photo_tag(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<AddTag>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    blocking(move || {
+        if store.get_photo(PhotoId(id))?.is_none() {
+            return Err(tessera_core::Error::not_found("photo", id));
+        }
+        store.add_user_tag(PhotoId(id), &req.tag)
+    })
+    .await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+async fn remove_photo_tag(
+    State(st): State<AppState>,
+    Path((id, tag)): Path<(i64, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    blocking(move || store.remove_user_tag(PhotoId(id), &tag)).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+// ---------------------------------------------------------------------------
 // Corrections (Design Law 10): user signal the passes fold back in
 // ---------------------------------------------------------------------------
 
@@ -665,6 +720,7 @@ struct ScanRequest {
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
     let ocr_store = st.store.clone();
+    let object_store = st.store.clone();
     let face_store = st.store.clone();
     let caption_store = st.store.clone();
     let brain_store = st.store.clone();
@@ -673,6 +729,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
     let embedder = st.embedder.clone();
     let captioner = st.captioner.clone();
     let ocr = st.ocr.clone();
+    let objects = st.objects.clone();
     let faces = st.faces.clone();
     let root = req.path;
 
@@ -735,6 +792,24 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
                 scanned: report.scanned,
                 with_text: report.with_text,
                 tiered_sensitive: report.tiered_sensitive,
+            });
+        })
+        .await;
+
+        // The object pass (spec §6 Pass 2): labels land as searchable tags.
+        let ev = events.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let pass = ObjectIndex::new(objects.as_ref(), object_store.as_ref());
+            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
+            if pending == 0 {
+                return;
+            }
+            let _ = ev.send(ServerEvent::ObjectsStarted { pending });
+            let report = pass.index_pending(usize::MAX).unwrap_or_default();
+            let _ = ev.send(ServerEvent::ObjectsComplete {
+                scanned: report.scanned,
+                tagged: report.tagged,
+                labels: report.labels,
             });
         })
         .await;

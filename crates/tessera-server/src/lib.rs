@@ -14,7 +14,7 @@ pub use events::ServerEvent;
 pub use state::AppState;
 pub use tessera_ai::{
     Captioner, Embedder, FaceDetector, MockCaptioner, MockEmbedder, MockFaceDetector,
-    MockOcrReader, OcrReader,
+    MockObjectDetector, MockOcrReader, ObjectDetector, OcrReader,
 };
 pub use tessera_index::ThumbnailCache;
 
