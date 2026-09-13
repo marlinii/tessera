@@ -11,6 +11,7 @@ use tessera_index::ThumbnailCache;
 use tessera_store::SqliteStore;
 
 use crate::events::ServerEvent;
+use crate::mcp::McpSessions;
 
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
@@ -20,6 +21,8 @@ pub struct AppState {
     pub store: Arc<SqliteStore>,
     /// Broadcast channel carrying live server events (scan progress, etc.).
     pub events: broadcast::Sender<ServerEvent>,
+    /// Live MCP-over-HTTP sessions (spec §8) — who is connected, as what.
+    pub mcp: McpSessions,
     /// On-disk thumbnail cache for grid previews.
     pub thumbs: ThumbnailCache,
     /// The embedder backing semantic search (a mock by default; CLIP with the
@@ -58,6 +61,7 @@ impl AppState {
         Self {
             store,
             events,
+            mcp: McpSessions::default(),
             thumbs,
             embedder,
             captioner,

@@ -217,18 +217,7 @@ pub fn definitions() -> Value {
 }
 
 /// Dispatch a `tools/call` by name. `agent` attributes writes (corrections).
-pub fn call<S>(store: &S, agent: &str, name: &str, args: &Value) -> ToolResult
-where
-    S: PhotoStore
-        + AlbumStore
-        + CaptionStore
-        + OcrStore
-        + BrainStore
-        + VectorStore
-        + FaceStore
-        + TagStore
-        + AppearanceStore,
-{
+pub fn call<S: crate::Library>(store: &S, agent: &str, name: &str, args: &Value) -> ToolResult {
     match name {
         "get_overview" => get_overview(store),
         "get_summary" => get_summary(store, args),

@@ -674,3 +674,36 @@ fn highlights_rank_photographs_and_details_carry_appearance() {
     assert_eq!(payload["appearance"]["kind"], "photo");
     assert_eq!(payload["appearance"]["colors"][0]["name"], "red");
 }
+
+#[test]
+fn batches_and_notifications_share_one_dispatch() {
+    let (server, ..) = seeded();
+
+    // A batch comes back as an array, with notifications answered by silence.
+    let line = json!([
+        { "jsonrpc": "2.0", "id": 1, "method": "ping" },
+        { "jsonrpc": "2.0", "method": "notifications/initialized" },
+        { "jsonrpc": "2.0", "id": 2, "method": "initialize" },
+    ])
+    .to_string();
+    let resp: Value = serde_json::from_str(&server.handle_line(&line).unwrap()).unwrap();
+    let responses = resp.as_array().expect("a batch answers as an array");
+    assert_eq!(responses.len(), 2);
+    assert_eq!(responses[0]["id"], 1);
+    assert_eq!(responses[1]["result"]["protocolVersion"], "2025-03-26");
+
+    // A batch of nothing but notifications says nothing at all.
+    assert!(server
+        .handle_line(
+            &json!([{ "jsonrpc": "2.0", "method": "notifications/initialized" }]).to_string()
+        )
+        .is_none());
+
+    // An empty batch is a malformed request, not silence.
+    let resp: Value = serde_json::from_str(&server.handle_line("[]").unwrap()).unwrap();
+    assert_eq!(resp["error"]["code"], -32600);
+
+    // Unparseable input is a parse error on the stdio transport too.
+    let resp: Value = serde_json::from_str(&server.handle_line("{nope").unwrap()).unwrap();
+    assert_eq!(resp["error"]["code"], -32700);
+}

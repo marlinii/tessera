@@ -12,6 +12,7 @@ tessera-core = { path = "../tessera-core" }
 tessera-store = { path = "../tessera-store" }
 tessera-index = { path = "../tessera-index" }
 tessera-ai = { path = "../tessera-ai" }
+tessera-mcp = { path = "../tessera-mcp" }
 axum = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs"] }
 tokio-stream = { version = "0.1", features = ["sync"] }

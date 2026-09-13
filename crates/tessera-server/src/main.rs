@@ -63,6 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     eprintln!("tessera-server listening on http://{addr}  (db: {db})");
+    eprintln!("  MCP (streamable HTTP): http://{addr}/mcp  — name your agent with the X-Tessera-Agent header");
     axum::serve(listener, app(state).into_make_service()).await?;
     Ok(())
 }

@@ -58,12 +58,20 @@ pub fn app(state: AppState) -> Router {
         .route("/api/people", get(list_people))
         .route("/api/people/:id", get(get_person))
         .route("/api/people/:id/name", post(name_person))
+        .route(
+            "/mcp",
+            post(crate::mcp::post)
+                .get(crate::mcp::stream)
+                .delete(crate::mcp::end_session),
+        )
+        .route("/api/mcp/sessions", get(crate::mcp::list_sessions))
         .route("/api/mcp/audit", get(mcp_audit))
         .route("/api/mcp/grants", post(set_mcp_grant))
         .route("/api/mcp/grants/:agent", get(list_mcp_grants))
         .route("/api/mcp/grants/:agent/:tool", delete(clear_mcp_grant))
         .route("/api/events", get(event_stream))
-        .layer(CorsLayer::permissive())
+        .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
+        .layer(CorsLayer::permissive().expose_headers(tower_http::cors::Any))
         .with_state(state)
 }
 
