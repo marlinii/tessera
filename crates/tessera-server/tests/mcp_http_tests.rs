@@ -379,3 +379,103 @@ async fn the_server_stream_opens_for_push() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn presentation_tools_drive_the_gui_over_the_event_stream() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let photo = store
+        .insert_photo(&NewPhoto::new(
+            ContentHash::from_bytes([1; 32]),
+            "/lib/beach.jpg",
+            "image/jpeg",
+        ))
+        .unwrap();
+    let st = state(store);
+    // A GUI is listening on /api/events…
+    let mut gui = st.events.subscribe();
+    let router = app(st);
+
+    let resp = rpc(
+        &router,
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "display_photo", "arguments": { "id": photo.0 } },
+        }),
+        None,
+        Some("claude"),
+        None,
+    )
+    .await;
+    let j = body_json(resp).await;
+    let payload: Value =
+        serde_json::from_str(j["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    // …so the agent is told its view actually landed in front of someone.
+    assert_eq!(payload["shown"], true);
+
+    let event = tokio::time::timeout(std::time::Duration::from_secs(5), gui.recv())
+        .await
+        .expect("event within 5s")
+        .expect("channel open");
+    match event {
+        tessera_server::ServerEvent::Present { agent, view } => {
+            assert_eq!(agent, "claude");
+            assert_eq!(view["view"], "photo");
+            assert_eq!(view["photo_id"], photo.0);
+        }
+        other => panic!("expected a present event, got {other:?}"),
+    }
+
+    // navigate_to speaks the same channel.
+    rpc(
+        &router,
+        json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "navigate_to", "arguments": { "target": "highlights" } },
+        }),
+        None,
+        Some("claude"),
+        None,
+    )
+    .await;
+    let event = tokio::time::timeout(std::time::Duration::from_secs(5), gui.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(&event, tessera_server::ServerEvent::Present { view, .. } if view["view"] == "highlights"),
+        "got {event:?}"
+    );
+}
+
+#[tokio::test]
+async fn with_no_gui_listening_presentation_answers_but_claims_nothing() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let photo = store
+        .insert_photo(&NewPhoto::new(
+            ContentHash::from_bytes([2; 32]),
+            "/lib/yard.jpg",
+            "image/jpeg",
+        ))
+        .unwrap();
+    // No subscriber: the daemon is running headless.
+    let router = app(state(store));
+
+    let resp = rpc(
+        &router,
+        json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "display_photo", "arguments": { "id": photo.0 } },
+        }),
+        None,
+        None,
+        None,
+    )
+    .await;
+    let j = body_json(resp).await;
+    let payload: Value =
+        serde_json::from_str(j["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(payload["shown"], false);
+    // The data still comes back, so the agent can describe what it found.
+    assert_eq!(payload["photo"]["id"], photo.0);
+    assert_eq!(payload["file_url"], format!("/api/photos/{}/file", photo.0));
+}

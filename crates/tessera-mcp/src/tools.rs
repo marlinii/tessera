@@ -26,7 +26,7 @@ impl From<tessera_core::Error> for ToolError {
     }
 }
 
-type ToolResult = Result<Value, ToolError>;
+pub(crate) type ToolResult = Result<Value, ToolError>;
 
 /// Whether a tool is granted when the owner has set no explicit rule.
 /// Reads are granted by default (spec §8.1) — except the face tools, which
@@ -43,11 +43,20 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_timeline"
             | "get_highlights"
             | "find_similar"
-    )
+    ) || crate::present::is_presentation_tool(tool)
 }
 
-/// Tool definitions for `tools/list`.
+/// Tool definitions for `tools/list` — the data and write tools here, plus
+/// the presentation tools (spec §8.3) that drive the owner's screen.
 pub fn definitions() -> Value {
+    let mut all = data_and_write_definitions();
+    if let Some(list) = all.as_array_mut() {
+        list.extend(crate::present::definitions());
+    }
+    all
+}
+
+fn data_and_write_definitions() -> Value {
     json!([
         {
             "name": "get_overview",
@@ -217,7 +226,16 @@ pub fn definitions() -> Value {
 }
 
 /// Dispatch a `tools/call` by name. `agent` attributes writes (corrections).
-pub fn call<S: crate::Library>(store: &S, agent: &str, name: &str, args: &Value) -> ToolResult {
+pub fn call<S: crate::Library>(
+    conn: &crate::Connection<'_, S>,
+    name: &str,
+    args: &Value,
+) -> ToolResult {
+    // Presentation tools (spec §8.3) need the screen, not just the store.
+    if let Some(result) = crate::present::call(conn, name, args) {
+        return result;
+    }
+    let (store, agent) = (conn.store(), conn.agent());
     match name {
         "get_overview" => get_overview(store),
         "get_summary" => get_summary(store, args),
@@ -417,12 +435,12 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, args: &Value) -> ToolRes
 
 /// The photo, if it exists and is not vaulted (Design Law 6: vaulted photos
 /// are invisible to agents, regardless of the query).
-fn visible<S: PhotoStore>(store: &S, id: PhotoId) -> Result<Option<Photo>, ToolError> {
+pub(crate) fn visible<S: PhotoStore>(store: &S, id: PhotoId) -> Result<Option<Photo>, ToolError> {
     Ok(store.get_photo(id)?.filter(|p| !p.vaulted))
 }
 
 /// The compact record every list tool returns.
-fn photo_summary<S: PhotoStore>(store: &S, photo: Photo) -> Result<Value, ToolError> {
+pub(crate) fn photo_summary<S: PhotoStore>(store: &S, photo: Photo) -> Result<Value, ToolError> {
     let place = store.get_location(photo.id)?.and_then(|l| l.place_name);
     Ok(json!({
         "id": photo.id.0,
@@ -433,19 +451,19 @@ fn photo_summary<S: PhotoStore>(store: &S, photo: Photo) -> Result<Value, ToolEr
     }))
 }
 
-fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, ToolError> {
+pub(crate) fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, ToolError> {
     args.get(key)
         .and_then(Value::as_str)
         .ok_or_else(|| ToolError::Failed(format!("missing string argument: {key}")))
 }
 
-fn i64_arg(args: &Value, key: &str) -> Result<i64, ToolError> {
+pub(crate) fn i64_arg(args: &Value, key: &str) -> Result<i64, ToolError> {
     args.get(key)
         .and_then(Value::as_i64)
         .ok_or_else(|| ToolError::Failed(format!("missing integer argument: {key}")))
 }
 
-fn usize_arg(args: &Value, key: &str, default: usize) -> usize {
+pub(crate) fn usize_arg(args: &Value, key: &str, default: usize) -> usize {
     args.get(key)
         .and_then(Value::as_u64)
         .map(|n| n as usize)

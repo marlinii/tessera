@@ -17,6 +17,7 @@
 //! (spec §8) — one permission engine, one audit log, two pipes.
 #![forbid(unsafe_code)]
 
+pub mod present;
 pub mod protocol;
 pub mod resources;
 pub mod tools;
@@ -26,7 +27,63 @@ use tessera_core::{
     PolicyStore, TagStore, VectorStore,
 };
 
+pub use present::{NoScreen, Presenter, View};
 pub use protocol::{dispatch, McpServer, PROTOCOL_VERSION};
+
+/// One agent's connection to the library: what it can reach, who it is, and
+/// the screen it may drive.
+///
+/// Everything a tool is allowed to touch arrives through here, so adding a
+/// capability (a screen, and next an editor) is a field rather than another
+/// parameter threaded through every call site.
+pub struct Connection<'a, S> {
+    store: &'a S,
+    agent: &'a str,
+    screen: &'a dyn Presenter,
+}
+
+/// The presenter used when no screen is attached (the stdio transport).
+static NO_SCREEN: NoScreen = NoScreen;
+
+impl<'a, S: Library> Connection<'a, S> {
+    /// A headless connection: tools return data, nothing is displayed.
+    pub fn new(store: &'a S, agent: &'a str) -> Self {
+        Self {
+            store,
+            agent,
+            screen: &NO_SCREEN,
+        }
+    }
+
+    /// Attach a screen for the presentation tools (spec §8.3) to drive.
+    pub fn with_screen(mut self, screen: &'a dyn Presenter) -> Self {
+        self.screen = screen;
+        self
+    }
+
+    /// The library this agent is connected to.
+    pub fn store(&self) -> &S {
+        self.store
+    }
+
+    /// The agent's identity, which keys grants and the audit log.
+    pub fn agent(&self) -> &str {
+        self.agent
+    }
+
+    /// Show a view, returning whether a screen took it.
+    pub fn present(&self, view: &View) -> bool {
+        self.screen.present(view)
+    }
+}
+
+impl<S> std::fmt::Debug for Connection<'_, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connection")
+            .field("agent", &self.agent)
+            .finish_non_exhaustive()
+    }
+}
 
 /// A store offering the whole library surface the MCP server reads and
 /// writes. Blanket-implemented, so any backend satisfying the parts satisfies

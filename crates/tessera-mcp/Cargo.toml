@@ -10,6 +10,7 @@ description = "Tessera's MCP server: the library's read tools over stdio JSON-RP
 [dependencies]
 tessera-core = { path = "../tessera-core" }
 tessera-store = { path = "../tessera-store" }
+serde = { workspace = true }
 serde_json.workspace = true
 
 [dev-dependencies]
