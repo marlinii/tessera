@@ -5,10 +5,15 @@
 //! - `POST` carries a JSON-RPC message (or a batch) and returns the response
 //!   as JSON — or `202 Accepted` with no body when the message was only a
 //!   notification.
-//! - `GET` opens a Server-Sent Events stream for server→client messages. It
-//!   currently carries only keep-alives; presentation tools (spec §8.3) are
-//!   what will push down it.
+//! - `GET` opens a Server-Sent Events stream for server→client MCP messages.
+//!   It carries only keep-alives so far: nothing in the protocol currently
+//!   originates here.
 //! - `DELETE` ends a session.
+//!
+//! Presentation (spec §8.3) travels the other stream: a tool's view becomes a
+//! `Present` event on `/api/events`, where the GUIs already listen. That keeps
+//! the agent's channel and the owner's screen separate — the agent asks, and
+//! whether a human is watching is answered by whether a GUI is subscribed.
 //!
 //! `initialize` mints a session id returned in `Mcp-Session-Id`; later
 //! requests echo it, and an unknown id gets `404` so the client re-initializes.
@@ -34,9 +39,38 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Json, Response};
 use serde_json::{json, Value};
 
+use tokio::sync::broadcast;
+
 use tessera_core::Timestamp;
 
+use crate::events::ServerEvent;
 use crate::state::AppState;
+
+/// The daemon's screen: an agent's presentation calls (spec §8.3) become
+/// `Present` events on the live stream, and every connected GUI follows.
+///
+/// "Attached" means a GUI is actually listening. `broadcast::Sender::send`
+/// reports the number of live receivers, which is exactly that question — so
+/// a tool can tell the agent whether its view landed in front of a human or
+/// went nowhere.
+struct Screen {
+    events: broadcast::Sender<ServerEvent>,
+    agent: String,
+}
+
+impl tessera_mcp::Presenter for Screen {
+    fn present(&self, view: &tessera_mcp::View) -> bool {
+        let Ok(view) = serde_json::to_value(view) else {
+            return false;
+        };
+        self.events
+            .send(ServerEvent::Present {
+                agent: self.agent.clone(),
+                view,
+            })
+            .is_ok_and(|receivers| receivers > 0)
+    }
+}
 
 /// Header carrying the session id (MCP streamable HTTP).
 pub const SESSION_HEADER: &str = "mcp-session-id";
@@ -257,8 +291,14 @@ pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
     let new_session = is_initialize(&message).then(|| st.mcp.open(&agent));
 
     let store = st.store.clone();
+    let events = st.events.clone();
     let dispatched = tokio::task::spawn_blocking(move || {
-        tessera_mcp::dispatch(store.as_ref(), &agent, &message)
+        let screen = Screen {
+            events,
+            agent: agent.clone(),
+        };
+        let conn = tessera_mcp::Connection::new(store.as_ref(), &agent).with_screen(&screen);
+        tessera_mcp::dispatch(&conn, &message)
     })
     .await;
 

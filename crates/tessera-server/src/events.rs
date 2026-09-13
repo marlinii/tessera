@@ -122,6 +122,14 @@ pub enum ServerEvent {
         /// How many photos were captioned.
         captioned: u64,
     },
+    /// An agent asked the GUI to show something (spec §8.3). The payload is
+    /// the MCP `View`, tagged by `view` so the GUI can switch on it.
+    Present {
+        /// Which agent is driving, so the owner can see who took the wheel.
+        agent: String,
+        /// The view to show.
+        view: serde_json::Value,
+    },
     /// The brain rebuild pass (spec §6 Pass 4) finished.
     BrainUpdated {
         /// Entities resolved.

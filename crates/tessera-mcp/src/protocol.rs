@@ -18,9 +18,10 @@ use serde_json::{json, Value};
 
 use tessera_core::PolicyStore;
 
+use crate::present::Presenter;
 use crate::resources;
 use crate::tools;
-use crate::Library;
+use crate::{Connection, Library};
 
 /// The MCP protocol revision this server speaks. `2025-03-26` is the revision
 /// that introduced the streamable HTTP transport the daemon serves, and it
@@ -32,6 +33,7 @@ pub const PROTOCOL_VERSION: &str = "2025-03-26";
 pub struct McpServer<S> {
     store: S,
     agent: String,
+    screen: Box<dyn Presenter + Send + Sync>,
 }
 
 impl<S: Library> McpServer<S> {
@@ -45,7 +47,16 @@ impl<S: Library> McpServer<S> {
         Self {
             store,
             agent: agent.into(),
+            screen: Box::new(crate::NoScreen),
         }
+    }
+
+    /// Attach a screen the presentation tools (spec §8.3) can drive. Without
+    /// one they still answer — with `shown: false` — so a headless harness
+    /// describes what it found instead of pointing at it.
+    pub fn with_screen(mut self, screen: Box<dyn Presenter + Send + Sync>) -> Self {
+        self.screen = screen;
+        self
     }
 
     /// The underlying store (e.g. to adjust grants or read the audit log).
@@ -80,7 +91,8 @@ impl<S: Library> McpServer<S> {
                 )
             }
         };
-        dispatch(&self.store, &self.agent, &parsed).map(|v| v.to_string())
+        let conn = Connection::new(&self.store, &self.agent).with_screen(self.screen.as_ref());
+        dispatch(&conn, &parsed).map(|v| v.to_string())
     }
 }
 
@@ -89,7 +101,7 @@ impl<S: Library> McpServer<S> {
 /// Returns the response value, or `None` when there is nothing to say — a
 /// notification, or a batch of nothing but notifications. Transport-free by
 /// design: stdio frames the result in a line, HTTP puts it in a body.
-pub fn dispatch<S: Library>(store: &S, agent: &str, message: &Value) -> Option<Value> {
+pub fn dispatch<S: Library>(conn: &Connection<'_, S>, message: &Value) -> Option<Value> {
     // A batch is an array of messages (allowed by protocol revision
     // 2025-03-26); responses come back as an array, notifications silently.
     if let Some(batch) = message.as_array() {
@@ -100,16 +112,13 @@ pub fn dispatch<S: Library>(store: &S, agent: &str, message: &Value) -> Option<V
                 "invalid request: empty batch",
             ));
         }
-        let responses: Vec<Value> = batch
-            .iter()
-            .filter_map(|m| dispatch_one(store, agent, m))
-            .collect();
+        let responses: Vec<Value> = batch.iter().filter_map(|m| dispatch_one(conn, m)).collect();
         return (!responses.is_empty()).then_some(Value::Array(responses));
     }
-    dispatch_one(store, agent, message)
+    dispatch_one(conn, message)
 }
 
-fn dispatch_one<S: Library>(store: &S, agent: &str, message: &Value) -> Option<Value> {
+fn dispatch_one<S: Library>(conn: &Connection<'_, S>, message: &Value) -> Option<Value> {
     let id = message.get("id").cloned();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -120,10 +129,10 @@ fn dispatch_one<S: Library>(store: &S, agent: &str, message: &Value) -> Option<V
     Some(match method {
         "initialize" => ok_response(id, initialize()),
         "ping" => ok_response(id, json!({})),
-        "tools/list" => tools_list(store, agent, id),
-        "tools/call" => tools_call(store, agent, id, &params),
-        "resources/list" => resources_list(store, agent, id),
-        "resources/read" => resources_read(store, agent, id, &params),
+        "tools/list" => tools_list(conn, id),
+        "tools/call" => tools_call(conn, id, &params),
+        "resources/list" => resources_list(conn, id),
+        "resources/read" => resources_read(conn, id, &params),
         other => error_response(id, -32601, &format!("method not found: {other}")),
     })
 }
@@ -163,7 +172,8 @@ fn resource_granted<S: PolicyStore>(
 }
 
 /// The agent sees only the resources it may read.
-fn resources_list<S: Library>(store: &S, agent: &str, id: Value) -> Value {
+fn resources_list<S: Library>(conn: &Connection<'_, S>, id: Value) -> Value {
+    let (store, agent) = (conn.store(), conn.agent());
     let visible: Vec<Value> = resources::catalog(store)
         .into_iter()
         .filter(|r| {
@@ -175,7 +185,8 @@ fn resources_list<S: Library>(store: &S, agent: &str, id: Value) -> Value {
 }
 
 /// Read a resource through the same policy + audit path as a tool call.
-fn resources_read<S: Library>(store: &S, agent: &str, id: Value, params: &Value) -> Value {
+fn resources_read<S: Library>(conn: &Connection<'_, S>, id: Value, params: &Value) -> Value {
+    let (store, agent) = (conn.store(), conn.agent());
     let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
     let allowed = match resource_granted(store, agent, uri) {
         Ok(a) => a,
@@ -214,7 +225,8 @@ fn resources_read<S: Library>(store: &S, agent: &str, id: Value, params: &Value)
 }
 
 /// The agent sees only the tools it may call.
-fn tools_list<S: Library>(store: &S, agent: &str, id: Value) -> Value {
+fn tools_list<S: Library>(conn: &Connection<'_, S>, id: Value) -> Value {
+    let (store, agent) = (conn.store(), conn.agent());
     let all = tools::definitions();
     let visible: Vec<Value> = all
         .as_array()
@@ -229,7 +241,8 @@ fn tools_list<S: Library>(store: &S, agent: &str, id: Value) -> Value {
     ok_response(id, json!({ "tools": visible }))
 }
 
-fn tools_call<S: Library>(store: &S, agent: &str, id: Value, params: &Value) -> Value {
+fn tools_call<S: Library>(conn: &Connection<'_, S>, id: Value, params: &Value) -> Value {
+    let (store, agent) = (conn.store(), conn.agent());
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let args = params.get("arguments").cloned().unwrap_or(json!({}));
     // Only real tools reach policy + audit; unknown names are a protocol error.
@@ -258,7 +271,7 @@ fn tools_call<S: Library>(store: &S, agent: &str, id: Value, params: &Value) -> 
         );
     }
 
-    let outcome = tools::call(store, agent, name, &args);
+    let outcome = tools::call(conn, name, &args);
     let _ = store.record_audit(agent, name, &args_json, true, outcome.is_ok());
     match outcome {
         Ok(result) => ok_response(

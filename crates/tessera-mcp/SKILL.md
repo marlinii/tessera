@@ -47,6 +47,31 @@ Color and image kind are ordinary keyword search: `search_photos("red")`
 finds photos whose dominant color is red, and `search_photos("screenshot")`
 finds screen captures. No special tool needed.
 
+## Driving the screen
+
+When a GUI is attached, the screen is a **shared workspace**: the owner talks,
+you drive, and you are both looking at the same thing. Use it instead of
+describing what could simply be shown.
+
+- **`display_photo(id)`** — put one photo up full-size.
+- **`display_results(query | photo_ids, title?)`** — a titled grid; pass
+  `photo_ids` to show a set you chose, or `query` to search and show.
+- **`show_comparison(photo_ids)`** — 2 to 4 photos side by side.
+- **`open_album(album_id)`**, **`show_timeline(limit?)`**,
+  **`navigate_to(target)`** — go where the owner already knows:
+  `timeline`, `highlights`, `album:{id}`, `event:{id}`, `person:{id}`,
+  `search:{words}`.
+- **`show_graph(focus_entity?)`** — who and what keep showing up together.
+
+Every one of these returns **`shown`**. If it is `false` nobody is watching —
+you are headless, so describe what you found instead of saying "as you can
+see". Don't repeat the call hoping a screen appears.
+
+Etiquette: presentation changes what the owner is looking at, so drive on
+request or when it plainly helps ("show me" / "which of these"), narrate what
+you put up in one line, and don't yank the view mid-sentence for something
+they didn't ask about.
+
 ## Norms
 
 - **Answer from summaries when a summary answers.** Fetching hundreds of

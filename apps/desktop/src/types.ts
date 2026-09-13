@@ -145,6 +145,33 @@ export interface BrainEventDetails {
   photo_ids: number[];
 }
 
+/** A node in the agent-drawn entity graph (spec §8.3 `show_graph`). */
+export interface GraphNode {
+  id: number;
+  kind: string;
+  label: string;
+  photos: number;
+}
+
+/** A co-appearance link between two entities. */
+export interface GraphEdge {
+  a: number;
+  b: number;
+  photos: number;
+}
+
+/** What an agent asked the screen to show (spec §8.3). */
+export type PresentView =
+  | { view: 'photo'; photo_id: number }
+  | { view: 'results'; title: string; photo_ids: number[] }
+  | { view: 'album'; album_id: number }
+  | { view: 'event'; event_id: number }
+  | { view: 'person'; cluster_id: number }
+  | { view: 'timeline' }
+  | { view: 'highlights' }
+  | { view: 'comparison'; photo_ids: number[] }
+  | { view: 'graph'; focus_entity: number | null; nodes: GraphNode[]; edges: GraphEdge[] };
+
 export type ServerEvent =
   | { type: 'scan_started'; root: string }
   | { type: 'photo_imported'; id: number; path: string }
@@ -169,4 +196,5 @@ export type ServerEvent =
   | { type: 'caption_started'; pending: number }
   | { type: 'photo_captioned'; id: number; caption: string }
   | { type: 'caption_complete'; captioned: number }
-  | { type: 'brain_updated'; entities: number; events: number; rollups: number };
+  | { type: 'brain_updated'; entities: number; events: number; rollups: number }
+  | { type: 'present'; agent: string; view: PresentView };

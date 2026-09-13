@@ -146,6 +146,15 @@ fn handshake_and_tool_listing() {
             "get_timeline",
             "get_highlights",
             "find_similar",
+            // Presentation tools (spec §8.3) ship granted: they show the
+            // owner their own library, on the owner's own screen.
+            "display_photo",
+            "display_results",
+            "show_comparison",
+            "open_album",
+            "show_timeline",
+            "navigate_to",
+            "show_graph",
         ]
     );
 
@@ -706,4 +715,273 @@ fn batches_and_notifications_share_one_dispatch() {
     // Unparseable input is a parse error on the stdio transport too.
     let resp: Value = serde_json::from_str(&server.handle_line("{nope").unwrap()).unwrap();
     assert_eq!(resp["error"]["code"], -32700);
+}
+
+/// A screen that records what it was told to show — the test stand-in for a
+/// GUI on the other end of the daemon's event stream.
+#[derive(Default)]
+struct RecordingScreen {
+    views: std::sync::Mutex<Vec<tessera_mcp::View>>,
+}
+
+impl tessera_mcp::Presenter for RecordingScreen {
+    fn present(&self, view: &tessera_mcp::View) -> bool {
+        self.views.lock().unwrap().push(view.clone());
+        true
+    }
+}
+
+impl RecordingScreen {
+    fn last(&self) -> Option<tessera_mcp::View> {
+        self.views.lock().unwrap().last().cloned()
+    }
+
+    fn count(&self) -> usize {
+        self.views.lock().unwrap().len()
+    }
+}
+
+/// Drive a tool through a connection with a screen attached, the way the
+/// daemon does. Returns the tool's JSON payload.
+fn present_call(
+    store: &SqliteStore,
+    screen: &RecordingScreen,
+    name: &str,
+    args: Value,
+) -> Result<Value, String> {
+    let conn = tessera_mcp::Connection::new(store, "claude").with_screen(screen);
+    let message = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": args },
+    });
+    let resp = tessera_mcp::dispatch(&conn, &message).expect("a request gets a response");
+    let result = &resp["result"];
+    let text = result["content"][0]["text"].as_str().unwrap().to_string();
+    if result["isError"].as_bool().unwrap_or(false) {
+        return Err(text);
+    }
+    Ok(serde_json::from_str(&text).unwrap())
+}
+
+#[test]
+fn presentation_tools_drive_the_screen_and_report_whether_anyone_looked() {
+    use tessera_mcp::View;
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    let a = add_photo(&store, 1, MARCH, "Fenton", "a dog in the yard", false);
+    let b = add_photo(
+        &store,
+        2,
+        MARCH + 86_400_000,
+        "Fenton",
+        "a red truck",
+        false,
+    );
+    let vaulted = add_photo(&store, 3, MARCH, "Fenton", "secret", true);
+    let screen = RecordingScreen::default();
+
+    // display_photo puts one photo up and hands back its URLs.
+    let out = present_call(&store, &screen, "display_photo", json!({ "id": a.0 })).unwrap();
+    assert_eq!(out["shown"], true);
+    assert_eq!(out["file_url"], format!("/api/photos/{}/file", a.0));
+    assert_eq!(screen.last(), Some(View::Photo { photo_id: a.0 }));
+
+    // A query becomes a titled grid…
+    let out = present_call(
+        &store,
+        &screen,
+        "display_results",
+        json!({ "query": "truck" }),
+    )
+    .unwrap();
+    assert_eq!(out["photos"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        screen.last(),
+        Some(View::Results {
+            title: "truck".into(),
+            photo_ids: vec![b.0],
+        })
+    );
+
+    // …and an assembled set keeps the agent's order, minus anything vaulted.
+    let out = present_call(
+        &store,
+        &screen,
+        "display_results",
+        json!({ "photo_ids": [b.0, vaulted.0, a.0], "title": "picks" }),
+    )
+    .unwrap();
+    assert_eq!(out["photos"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        screen.last(),
+        Some(View::Results {
+            title: "picks".into(),
+            photo_ids: vec![b.0, a.0],
+        })
+    );
+
+    // Comparison is bounded, and a vaulted photo named outright is "not found".
+    // A refused call must also leave the screen exactly as it was.
+    let before = screen.count();
+    let err = present_call(
+        &store,
+        &screen,
+        "show_comparison",
+        json!({ "photo_ids": [a.0] }),
+    )
+    .unwrap_err();
+    assert!(err.contains("2 to 4"), "{err}");
+    assert_eq!(screen.count(), before, "a refused call shows nothing");
+
+    let err = present_call(
+        &store,
+        &screen,
+        "show_comparison",
+        json!({ "photo_ids": [a.0, vaulted.0] }),
+    )
+    .unwrap_err();
+    assert!(err.contains("not found"), "{err}");
+    let out = present_call(
+        &store,
+        &screen,
+        "show_comparison",
+        json!({ "photo_ids": [a.0, b.0] }),
+    )
+    .unwrap();
+    assert_eq!(out["shown"], true);
+    assert_eq!(
+        screen.last(),
+        Some(View::Comparison {
+            photo_ids: vec![a.0, b.0]
+        })
+    );
+
+    // navigate_to speaks the GUI's own vocabulary.
+    present_call(
+        &store,
+        &screen,
+        "navigate_to",
+        json!({ "target": "timeline" }),
+    )
+    .unwrap();
+    assert_eq!(screen.last(), Some(View::Timeline));
+    present_call(
+        &store,
+        &screen,
+        "navigate_to",
+        json!({ "target": "highlights" }),
+    )
+    .unwrap();
+    assert_eq!(screen.last(), Some(View::Highlights));
+    present_call(
+        &store,
+        &screen,
+        "navigate_to",
+        json!({ "target": "search:truck" }),
+    )
+    .unwrap();
+    assert!(matches!(screen.last(), Some(View::Results { .. })));
+    let err =
+        present_call(&store, &screen, "navigate_to", json!({ "target": "moon" })).unwrap_err();
+    assert!(err.contains("unknown target"), "{err}");
+    let err = present_call(
+        &store,
+        &screen,
+        "navigate_to",
+        json!({ "target": "event:999" }),
+    )
+    .unwrap_err();
+    assert!(err.contains("not found"), "{err}");
+
+    // Headless, the same call still answers — and says nobody is looking.
+    let views_before = screen.count();
+    let conn = tessera_mcp::Connection::new(&store, "claude");
+    let message = json!({
+        "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": { "name": "display_photo", "arguments": { "id": a.0 } },
+    });
+    let resp = tessera_mcp::dispatch(&conn, &message).unwrap();
+    let text = resp["result"]["content"][0]["text"].as_str().unwrap();
+    let payload: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(payload["shown"], false);
+    assert_eq!(payload["photo"]["id"], a.0);
+    assert_eq!(
+        screen.count(),
+        views_before,
+        "the headless call touched no screen"
+    );
+}
+
+#[test]
+fn show_graph_draws_co_appearance_and_leaves_the_vault_out() {
+    use tessera_core::EntityKind;
+    use tessera_mcp::View;
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    let a = add_photo(&store, 1, MARCH, "Fenton", "truck and dog", false);
+    let b = add_photo(&store, 2, MARCH, "Fenton", "truck alone", false);
+    let hidden = add_photo(&store, 3, MARCH, "Fenton", "secret", true);
+
+    let truck = store.put_entity(EntityKind::Vehicle, "the truck").unwrap();
+    let dog = store.put_entity(EntityKind::Pet, "the dog").unwrap();
+    let ghost = store
+        .put_entity(EntityKind::Person, "vaulted only")
+        .unwrap();
+    store.add_appearance(truck, a, 1.0).unwrap();
+    store.add_appearance(truck, b, 1.0).unwrap();
+    store.add_appearance(dog, a, 1.0).unwrap();
+    store.add_appearance(ghost, hidden, 1.0).unwrap();
+
+    let screen = RecordingScreen::default();
+    let out = present_call(&store, &screen, "show_graph", json!({})).unwrap();
+
+    // The truck carries two photos, the dog one, and the pair share one.
+    let node = |id: i64| {
+        out["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == id)
+            .cloned()
+    };
+    assert_eq!(node(truck.0).unwrap()["photos"], 2);
+    assert_eq!(node(dog.0).unwrap()["photos"], 1);
+    // An entity seen only in a vaulted photo is a node with nothing behind it
+    // and no edges — the vault leaks neither a photo nor a connection.
+    assert_eq!(node(ghost.0).unwrap()["photos"], 0);
+    let edges = out["edges"].as_array().unwrap();
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0]["photos"], 1);
+
+    // Focused, the graph keeps the center and whoever actually shares a frame.
+    let out = present_call(
+        &store,
+        &screen,
+        "show_graph",
+        json!({ "focus_entity": dog.0 }),
+    )
+    .unwrap();
+    let ids: Vec<i64> = out["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![dog.0, truck.0]);
+    assert!(matches!(
+        screen.last(),
+        Some(View::Graph {
+            focus_entity: Some(_),
+            ..
+        })
+    ));
+
+    let err = present_call(
+        &store,
+        &screen,
+        "show_graph",
+        json!({ "focus_entity": 9999 }),
+    )
+    .unwrap_err();
+    assert!(err.contains("not found"), "{err}");
 }

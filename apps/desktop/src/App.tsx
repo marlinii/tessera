@@ -5,8 +5,11 @@ import type {
   Album,
   BrainEvent,
   ColorCount,
+  GraphEdge,
+  GraphNode,
   Overview,
   Person,
+  PresentView,
   Rollup,
   ServerEvent,
   TilePhoto,
@@ -14,6 +17,8 @@ import type {
 import { PhotoGrid } from './components/PhotoGrid';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
+import { Comparison } from './components/Comparison';
+import { Graph } from './components/Graph';
 
 type View =
   | { kind: 'timeline' }
@@ -21,7 +26,11 @@ type View =
   | { kind: 'search'; query: string }
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
-  | { kind: 'person'; person: Person };
+  | { kind: 'person'; person: Person }
+  // Views an agent can put up (spec §8.3).
+  | { kind: 'results'; title: string }
+  | { kind: 'comparison'; photoIds: number[] }
+  | { kind: 'graph'; focus: number | null; nodes: GraphNode[]; edges: GraphEdge[] };
 
 interface ScanState {
   active: boolean;
@@ -116,6 +125,36 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  const openAlbumById = useCallback((id: number): void => {
+    api
+      .album(id)
+      .then((res) => {
+        setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
+        setView({ kind: 'album', album: res.album });
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const openEventById = useCallback((id: number): void => {
+    api
+      .brainEvent(id)
+      .then((res) => {
+        setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
+        setView({ kind: 'event', event: res.event, rollup: res.rollup });
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const openPersonById = useCallback((id: number): void => {
+    api
+      .person(id)
+      .then((res) => {
+        setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
+        setView({ kind: 'person', person: res.person });
+      })
+      .catch(() => undefined);
+  }, []);
+
   const openPerson = useCallback((person: Person): void => {
     api
       .person(person.cluster_id)
@@ -167,6 +206,56 @@ export default function App() {
     loadColors();
     showTimeline();
   }, [refreshOverview, loadAlbums, loadEvents, loadPeople, loadColors, showTimeline]);
+
+  /** An agent took the wheel (spec §8.3): follow it to whatever it opened. */
+  const followAgent = useCallback(
+    (agent: string, v: PresentView): void => {
+      const say = (what: string): void =>
+        setScan({ active: false, text: `${agent} ${what}` });
+      switch (v.view) {
+        case 'photo':
+          setSelected(v.photo_id);
+          say(`opened photo ${v.photo_id}`);
+          break;
+        case 'results':
+          setPhotos(v.photo_ids.map((id) => ({ id })));
+          setView({ kind: 'results', title: v.title });
+          say(`showed ${v.photo_ids.length} photos — “${v.title}”`);
+          break;
+        case 'comparison':
+          setPhotos(v.photo_ids.map((id) => ({ id })));
+          setView({ kind: 'comparison', photoIds: v.photo_ids });
+          say(`put ${v.photo_ids.length} photos side by side`);
+          break;
+        case 'album':
+          openAlbumById(v.album_id);
+          say('opened an album');
+          break;
+        case 'event':
+          openEventById(v.event_id);
+          say('opened an event');
+          break;
+        case 'person':
+          openPersonById(v.cluster_id);
+          say('opened a person');
+          break;
+        case 'timeline':
+          showTimeline();
+          say('went to the timeline');
+          break;
+        case 'highlights':
+          showHighlights();
+          say('went to highlights');
+          break;
+        case 'graph':
+          setView({ kind: 'graph', focus: v.focus_entity, nodes: v.nodes, edges: v.edges });
+          say(`drew ${v.nodes.length} entities and their connections`);
+          break;
+      }
+      window.setTimeout(() => setScan(null), 6000);
+    },
+    [openAlbumById, openEventById, openPersonById, showHighlights, showTimeline],
+  );
 
   useEffect(() => {
     const es = api.subscribe((e: ServerEvent) => {
@@ -236,6 +325,8 @@ export default function App() {
           text: `Descriptions ready — ${e.captioned} photos captioned`,
         });
         window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'present') {
+        followAgent(e.agent, e.view);
       } else if (e.type === 'brain_updated') {
         setScan({
           active: false,
@@ -247,7 +338,15 @@ export default function App() {
       }
     });
     return () => es.close();
-  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, loadColors, showTimeline]);
+  }, [
+    refreshOverview,
+    loadAlbums,
+    loadEvents,
+    loadPeople,
+    loadColors,
+    showTimeline,
+    followAgent,
+  ]);
 
   const kindCount = (kind: string): number =>
     overview.kinds.find((k) => k.kind === kind)?.photos ?? 0;
@@ -272,13 +371,19 @@ export default function App() {
       ? 'Timeline'
       : view.kind === 'highlights'
         ? 'Highlights'
-        : view.kind === 'search'
-          ? `Search: “${view.query}”`
-          : view.kind === 'event'
-            ? view.event.title
-            : view.kind === 'person'
-              ? (view.person.display_name ?? `Person ${view.person.cluster_id}`)
-              : view.album.name;
+        : view.kind === 'results'
+          ? view.title
+          : view.kind === 'comparison'
+            ? 'Comparison'
+            : view.kind === 'graph'
+              ? 'Connections'
+              : view.kind === 'search'
+                ? `Search: “${view.query}”`
+                : view.kind === 'event'
+                  ? view.event.title
+                  : view.kind === 'person'
+                    ? (view.person.display_name ?? `Person ${view.person.cluster_id}`)
+                    : view.album.name;
 
   return (
     <div className="app">
@@ -369,7 +474,13 @@ export default function App() {
               <button type="submit">Save</button>
             </form>
           ) : null}
-          <PhotoGrid photos={photos} onSelect={setSelected} />
+          {view.kind === 'comparison' ? (
+            <Comparison photoIds={view.photoIds} onSelect={setSelected} />
+          ) : view.kind === 'graph' ? (
+            <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
+          ) : (
+            <PhotoGrid photos={photos} onSelect={setSelected} />
+          )}
         </main>
       </div>
 
