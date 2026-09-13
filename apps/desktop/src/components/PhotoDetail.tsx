@@ -54,6 +54,12 @@ export function PhotoDetail({
           {details ? (
             <>
               <div className="detail-path">{details.photo.file_path}</div>
+              {details.derived_from ? (
+                <p className="derived">
+                  Made from photo #{details.derived_from.source_id} by{' '}
+                  {details.derived_from.created_by} — the original is unchanged.
+                </p>
+              ) : null}
               {details.appearance && details.appearance.kind !== 'photo' ? (
                 <span className={`kindbadge ${details.appearance.kind}`}>
                   {details.appearance.kind}

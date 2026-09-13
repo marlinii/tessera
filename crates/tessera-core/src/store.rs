@@ -5,6 +5,7 @@ use crate::error::Result;
 use crate::hash::{ContentHash, Phash};
 use crate::model::{
     Album, AlbumId, ExifEntry, Location, NewAlbum, NewPhoto, Photo, PhotoId, SensitivityTier,
+    Timestamp,
 };
 
 /// A near-duplicate match: a photo and its Hamming distance from the query hash.
@@ -55,6 +56,11 @@ pub trait PhotoStore {
 
     /// Set a photo's burst / Live-Photo group id (`live_photo_pair_id`).
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()>;
+
+    /// Set a photo's capture time. A derived image (spec §8.3) inherits the
+    /// moment its source was taken, so an edit sits beside the original in
+    /// the timeline instead of claiming to be new.
+    fn set_taken_at(&self, photo: PhotoId, taken_at: Option<Timestamp>) -> Result<()>;
 
     /// Set a photo's sensitivity tier (spec §9.1) — user override or Pass 2
     /// auto-tiering. Vaulting stays a separate, manual act.

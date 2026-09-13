@@ -8,6 +8,7 @@
 mod appearance;
 mod brain;
 mod captions;
+mod edit;
 mod faces;
 mod jobs;
 mod migrations;

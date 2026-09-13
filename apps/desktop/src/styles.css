@@ -533,3 +533,40 @@ button:disabled {
 .empty {
   color: var(--muted);
 }
+
+/* A draft edit awaiting the owner's decision (spec §8.3). */
+.draft-badge {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.draft-summary {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.draft-note {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.draft-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.draft-actions .primary {
+  background: var(--accent);
+  color: #10141c;
+  font-weight: 600;
+}
+
+.derived {
+  margin: 0 0 10px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--accent-2);
+  color: var(--muted);
+  font-size: 12px;
+}

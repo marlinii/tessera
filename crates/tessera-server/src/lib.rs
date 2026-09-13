@@ -9,6 +9,7 @@ mod api;
 mod events;
 mod mcp;
 mod state;
+mod workshop;
 
 pub use api::app;
 pub use events::ServerEvent;
@@ -19,6 +20,7 @@ pub use tessera_ai::{
     MockFaceDetector, MockObjectDetector, MockOcrReader, ObjectDetector, OcrReader, PixelAnalyzer,
 };
 pub use tessera_index::ThumbnailCache;
+pub use workshop::Workshop;
 
 #[cfg(feature = "clip")]
 pub use tessera_ai::ClipEmbedder;

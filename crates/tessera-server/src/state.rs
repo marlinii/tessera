@@ -12,6 +12,7 @@ use tessera_store::SqliteStore;
 
 use crate::events::ServerEvent;
 use crate::mcp::McpSessions;
+use crate::workshop::Workshop;
 
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
@@ -23,6 +24,9 @@ pub struct AppState {
     pub events: broadcast::Sender<ServerEvent>,
     /// Live MCP-over-HTTP sessions (spec §8) — who is connected, as what.
     pub mcp: McpSessions,
+    /// The editing surface (spec §8.3): drafts, and committing them as new
+    /// photos. Originals are never written through it.
+    pub workshop: Workshop,
     /// On-disk thumbnail cache for grid previews.
     pub thumbs: ThumbnailCache,
     /// The embedder backing semantic search (a mock by default; CLIP with the
@@ -58,9 +62,19 @@ impl AppState {
         objects: Arc<dyn ObjectDetector + Send + Sync>,
     ) -> Self {
         let (events, _rx) = broadcast::channel(1024);
+        // Drafts default to a scratch directory; a real daemon points the
+        // workshop at the library's own storage with `with_workshop`, so
+        // committed edits live beside the database, never in the owner's
+        // photo folders.
+        let workshop = Workshop::new(
+            store.clone(),
+            std::env::temp_dir().join("tessera-workshop"),
+            thumbs.clone(),
+        );
         Self {
             store,
             events,
+            workshop,
             mcp: McpSessions::default(),
             thumbs,
             embedder,
@@ -70,6 +84,12 @@ impl AppState {
             appearance: Arc::new(PixelAnalyzer::new()),
             faces: None,
         }
+    }
+
+    /// Point the editing surface at the library's own storage.
+    pub fn with_workshop(mut self, root: impl Into<std::path::PathBuf>) -> Self {
+        self.workshop = Workshop::new(self.store.clone(), root, self.thumbs.clone());
+        self
     }
 
     /// Swap in a different appearance analyzer (e.g. a learned aesthetic

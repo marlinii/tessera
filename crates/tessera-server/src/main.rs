@@ -52,6 +52,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> =
         Arc::new(tessera_ai::MockObjectDetector::new());
 
+    let library_root = std::path::Path::new(&db)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+
     let state = AppState::new(
         store,
         ThumbnailCache::new(thumb_dir, 384),
@@ -59,7 +65,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         captioner,
         ocr,
         objects,
-    );
+    )
+    // Drafts and committed edits live with the library, never in the owner's
+    // photo folders (spec §8.3).
+    .with_workshop(library_root.join("tessera-edits"));
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     eprintln!("tessera-server listening on http://{addr}  (db: {db})");

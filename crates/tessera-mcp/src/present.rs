@@ -63,6 +63,16 @@ pub enum View {
         /// The photos to compare, left to right.
         photo_ids: Vec<i64>,
     },
+    /// Show a draft edit for the owner to accept or reject — a proposal, not
+    /// a change: nothing is saved until they say so (spec §8.3).
+    EditPreview {
+        /// The photo the draft was composed from.
+        photo_id: i64,
+        /// Where the draft image can be fetched.
+        preview_url: String,
+        /// What was applied, as the op list.
+        ops: serde_json::Value,
+    },
     /// Show how the library's entities connect, optionally centered on one.
     Graph {
         /// The entity at the center, when the agent named one.

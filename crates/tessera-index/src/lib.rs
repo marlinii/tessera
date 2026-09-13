@@ -6,6 +6,7 @@
 //! standalone core (master spec §4, §5).
 #![forbid(unsafe_code)]
 
+pub mod edit;
 pub mod exif;
 pub mod geocode;
 pub mod grouping;
@@ -14,6 +15,7 @@ pub mod ingest;
 pub mod thumbnail;
 pub mod walk;
 
+pub use edit::{CaptionPosition, CaptionSize, EditOp, EditWorkshop, Preview};
 pub use geocode::ReverseGeocoder;
 pub use ingest::{Indexer, Outcome, Progress, ScanStats};
 pub use thumbnail::ThumbnailCache;
