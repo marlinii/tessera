@@ -20,6 +20,9 @@ image = { version = "0.25", default-features = false, features = [
     "webp",
 ] }
 kexif = { package = "kamadak-exif", version = "0.6" }
+ab_glyph = "0.2"
+serde = { workspace = true }
+serde_json = { workspace = true }
 time = "0.3"
 
 [dev-dependencies]

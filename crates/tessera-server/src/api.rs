@@ -18,9 +18,9 @@ use tessera_ai::{
     AppearanceIndex, CaptionIndex, FaceIndex, ObjectIndex, OcrIndex, RollupEngine, SemanticIndex,
 };
 use tessera_core::{
-    Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, Event as BrainEvent,
-    EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope,
-    TagStore,
+    Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, EditStore,
+    Event as BrainEvent, EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore,
+    PolicyStore, RollupScope, TagStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -64,6 +64,8 @@ pub fn app(state: AppState) -> Router {
                 .get(crate::mcp::stream)
                 .delete(crate::mcp::end_session),
         )
+        .route("/api/edits/:token", get(edit_draft).delete(discard_edit))
+        .route("/api/edits/:token/commit", post(commit_edit))
         .route("/api/mcp/sessions", get(crate::mcp::list_sessions))
         .route("/api/mcp/audit", get(mcp_audit))
         .route("/api/mcp/grants", post(set_mcp_grant))
@@ -316,28 +318,78 @@ async fn photo_details(
             store.ocr_for(pid)?,
             store.tags_for(pid)?,
             store.appearance_for(pid)?,
+            store.derivation_of(pid)?,
         )))
     })
     .await?;
 
     match detail {
         None => Err(ApiError::NotFound(format!("photo {id}"))),
-        Some((photo, location, exif, captions, ocr, tags, appearance)) => Ok(Json(json!({
-            "photo": PhotoSummary::from(photo),
-            "location": location,
-            "exif": exif,
-            "captions": captions
-                .into_iter()
-                .map(|c| json!({ "model": c.model, "pass_version": c.pass_version, "text": c.text }))
-                .collect::<Vec<_>>(),
-            "ocr": ocr
-                .into_iter()
-                .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
-                .collect::<Vec<_>>(),
-            "tags": tags,
-            "appearance": appearance,
-        }))),
+        Some((photo, location, exif, captions, ocr, tags, appearance, derivation)) => {
+            Ok(Json(json!({
+                "photo": PhotoSummary::from(photo),
+                "location": location,
+                "exif": exif,
+                "captions": captions
+                    .into_iter()
+                    .map(|c| json!({ "model": c.model, "pass_version": c.pass_version, "text": c.text }))
+                    .collect::<Vec<_>>(),
+                "ocr": ocr
+                    .into_iter()
+                    .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
+                    .collect::<Vec<_>>(),
+                "tags": tags,
+                "appearance": appearance,
+                "derived_from": derivation,
+            })))
+        }
     }
+}
+
+/// Serve a draft edit's bytes, so the owner can see what is being proposed
+/// before any of it is kept (spec §8.3).
+async fn edit_draft(
+    State(st): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Response, ApiError> {
+    let workshop = st.workshop.clone();
+    let path = tokio::task::spawn_blocking(move || workshop.draft_path(&token))
+        .await
+        .map_err(|e| ApiError::Internal(format!("task join error: {e}")))?
+        .ok_or_else(|| ApiError::NotFound("draft".into()))?;
+    let mime = if path.extension().and_then(|e| e.to_str()) == Some("png") {
+        "image/png"
+    } else {
+        "image/jpeg"
+    };
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|e| ApiError::Internal(format!("read draft: {e}")))?;
+    Ok(([(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response())
+}
+
+/// The owner keeps a draft. This is the human half of the draft-and-confirm
+/// loop: an agent proposes an edit, and the person whose library it is decides
+/// whether it becomes a photo. Authorship is recorded as `owner`.
+async fn commit_edit(
+    State(st): State<AppState>,
+    Path(token): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let workshop = st.workshop.clone();
+    let committed = blocking(move || workshop.keep(&token, "owner")).await?;
+    Ok(Json(json!({
+        "photo_id": committed.photo_id,
+        "file_path": committed.file_path,
+    })))
+}
+
+/// The owner throws a draft away.
+async fn discard_edit(State(st): State<AppState>, Path(token): Path<String>) -> Json<Value> {
+    let workshop = st.workshop.clone();
+    let dropped = tokio::task::spawn_blocking(move || workshop.drop_draft(&token))
+        .await
+        .unwrap_or(false);
+    Json(json!({ "discarded": dropped }))
 }
 
 /// Serve a photo's original bytes. Vaulted photos are invisible (Design Law 6).

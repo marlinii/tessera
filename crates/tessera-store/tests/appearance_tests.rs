@@ -212,3 +212,38 @@ fn palette_and_kind_counts_exclude_the_vault() {
         vec![(MediaKind::Photo, 1), (MediaKind::Screenshot, 1)]
     );
 }
+
+#[test]
+fn derivation_records_where_a_made_image_came_from() {
+    use tessera_core::EditStore;
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    let original = store.insert_photo(&photo(1, "/x/mom.jpg")).unwrap();
+    let edited = store
+        .insert_photo(&photo(2, "/x/mom (edited).jpg"))
+        .unwrap();
+    let edited_again = store
+        .insert_photo(&photo(3, "/x/mom (edited 2).jpg"))
+        .unwrap();
+
+    assert!(store.derivation_of(edited).unwrap().is_none());
+    store
+        .record_derivation(edited, original, r#"[{"op":"caption"}]"#, "claude")
+        .unwrap();
+    store
+        .record_derivation(edited_again, original, r#"[{"op":"caption"}]"#, "owner")
+        .unwrap();
+
+    let d = store.derivation_of(edited).unwrap().unwrap();
+    assert_eq!(d.source_id, original);
+    assert_eq!(d.created_by, "claude");
+    // The original knows everything made from it.
+    let made = store.derivatives_of(original).unwrap();
+    assert_eq!(made.len(), 2);
+    assert!(store.derivatives_of(edited).unwrap().is_empty());
+
+    // A photo cannot claim to be its own source.
+    assert!(store
+        .record_derivation(edited, edited, "[]", "owner")
+        .is_err());
+}

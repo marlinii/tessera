@@ -36,6 +36,10 @@ const MIGRATIONS: &[&str] = &[
     //       colors, and screenshot/document classification. Colors and the
     //       non-photo kinds fold into FTS.
     include_str!("sql/0011_appearance.sql"),
+    // v12 — derivation (spec §8.3): which photos were made from which, and
+    //       by whom. Originals are never edited in place, so this is the
+    //       thread back to the untouched frame.
+    include_str!("sql/0012_derivation.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

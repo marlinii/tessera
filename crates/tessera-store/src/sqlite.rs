@@ -464,6 +464,20 @@ impl PhotoStore for SqliteStore {
         Ok(out)
     }
 
+    fn set_taken_at(&self, photo: PhotoId, taken_at: Option<Timestamp>) -> Result<()> {
+        let conn = self.lock();
+        let changed = conn
+            .execute(
+                "UPDATE photo SET taken_at = ?2 WHERE id = ?1",
+                params![photo.0, taken_at.map(|t| t.0)],
+            )
+            .map_err(Error::storage)?;
+        if changed == 0 {
+            return Err(Error::not_found("photo", photo.0));
+        }
+        Ok(())
+    }
+
     fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()> {
         let conn = self.lock();
         let changed = conn

@@ -5,6 +5,7 @@ import type {
   Album,
   BrainEvent,
   ColorCount,
+  EditDraft as Draft,
   GraphEdge,
   GraphNode,
   Overview,
@@ -18,6 +19,7 @@ import { PhotoGrid } from './components/PhotoGrid';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
 import { Comparison } from './components/Comparison';
+import { EditDraft } from './components/EditDraft';
 import { Graph } from './components/Graph';
 
 type View =
@@ -58,6 +60,7 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
   const [scan, setScan] = useState<ScanState | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [queryInput, setQueryInput] = useState('');
   const [semantic, setSemantic] = useState(false);
   const [scanPath, setScanPath] = useState('');
@@ -250,6 +253,11 @@ export default function App() {
         case 'graph':
           setView({ kind: 'graph', focus: v.focus_entity, nodes: v.nodes, edges: v.edges });
           say(`drew ${v.nodes.length} entities and their connections`);
+          break;
+        case 'edit_preview':
+          // A proposal, not a change: it waits here until the owner decides.
+          setDraft({ photo_id: v.photo_id, preview_url: v.preview_url, ops: v.ops });
+          say('proposed an edit — nothing is saved yet');
           break;
       }
       window.setTimeout(() => setScan(null), 6000);
@@ -483,6 +491,29 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {draft ? (
+        <EditDraft
+          draft={draft}
+          onKeep={() => {
+            const token = draft.preview_url.split('/').pop() ?? '';
+            api
+              .keepEdit(token)
+              .then((kept) => {
+                setDraft(null);
+                refreshOverview();
+                showTimeline();
+                setSelected(kept.photo_id);
+              })
+              .catch(() => undefined);
+          }}
+          onDiscard={() => {
+            const token = draft.preview_url.split('/').pop() ?? '';
+            api.discardEdit(token).catch(() => undefined);
+            setDraft(null);
+          }}
+        />
+      ) : null}
 
       {selected !== null ? (
         <PhotoDetail

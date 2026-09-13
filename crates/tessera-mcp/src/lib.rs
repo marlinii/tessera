@@ -17,6 +17,7 @@
 //! (spec §8) — one permission engine, one audit log, two pipes.
 #![forbid(unsafe_code)]
 
+pub mod edit;
 pub mod present;
 pub mod protocol;
 pub mod resources;
@@ -27,6 +28,7 @@ use tessera_core::{
     PolicyStore, TagStore, VectorStore,
 };
 
+pub use edit::{Committed, Draft, Editor, NoEditor};
 pub use present::{NoScreen, Presenter, View};
 pub use protocol::{dispatch, McpServer, PROTOCOL_VERSION};
 
@@ -40,10 +42,14 @@ pub struct Connection<'a, S> {
     store: &'a S,
     agent: &'a str,
     screen: &'a dyn Presenter,
+    editor: &'a dyn Editor,
 }
 
 /// The presenter used when no screen is attached (the stdio transport).
 static NO_SCREEN: NoScreen = NoScreen;
+
+/// The editor used when no editing surface is attached.
+static NO_EDITOR: NoEditor = NoEditor;
 
 impl<'a, S: Library> Connection<'a, S> {
     /// A headless connection: tools return data, nothing is displayed.
@@ -52,6 +58,7 @@ impl<'a, S: Library> Connection<'a, S> {
             store,
             agent,
             screen: &NO_SCREEN,
+            editor: &NO_EDITOR,
         }
     }
 
@@ -59,6 +66,17 @@ impl<'a, S: Library> Connection<'a, S> {
     pub fn with_screen(mut self, screen: &'a dyn Presenter) -> Self {
         self.screen = screen;
         self
+    }
+
+    /// Attach an editing surface so drafts can be composed and committed.
+    pub fn with_editor(mut self, editor: &'a dyn Editor) -> Self {
+        self.editor = editor;
+        self
+    }
+
+    /// The editing surface, which refuses everything when none is attached.
+    pub fn editor(&self) -> &dyn Editor {
+        self.editor
     }
 
     /// The library this agent is connected to.

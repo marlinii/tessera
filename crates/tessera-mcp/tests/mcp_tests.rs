@@ -155,6 +155,10 @@ fn handshake_and_tool_listing() {
             "show_timeline",
             "navigate_to",
             "show_graph",
+            // Drafting an edit changes nothing the owner keeps, so it ships
+            // granted; `commit_edit` is a write and stays denied (spec §8.2).
+            "preview_edit",
+            "discard_edit",
         ]
     );
 

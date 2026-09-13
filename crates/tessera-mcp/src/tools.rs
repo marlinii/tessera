@@ -44,6 +44,7 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_highlights"
             | "find_similar"
     ) || crate::present::is_presentation_tool(tool)
+        || crate::edit::default_granted(tool).unwrap_or(false)
 }
 
 /// Tool definitions for `tools/list` — the data and write tools here, plus
@@ -52,6 +53,7 @@ pub fn definitions() -> Value {
     let mut all = data_and_write_definitions();
     if let Some(list) = all.as_array_mut() {
         list.extend(crate::present::definitions());
+        list.extend(crate::edit::definitions());
     }
     all
 }
@@ -231,8 +233,12 @@ pub fn call<S: crate::Library>(
     name: &str,
     args: &Value,
 ) -> ToolResult {
-    // Presentation tools (spec §8.3) need the screen, not just the store.
+    // Presentation and edit tools (spec §8.3) need the screen and the
+    // editing surface, not just the store.
     if let Some(result) = crate::present::call(conn, name, args) {
+        return result;
+    }
+    if let Some(result) = crate::edit::call(conn, name, args) {
         return result;
     }
     let (store, agent) = (conn.store(), conn.agent());

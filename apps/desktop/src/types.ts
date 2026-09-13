@@ -108,6 +108,7 @@ export interface PhotoDetails {
   ocr: OcrRegionInfo[];
   tags: TagInfo[];
   appearance: Appearance | null;
+  derived_from: Derivation | null;
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */
@@ -160,6 +161,30 @@ export interface GraphEdge {
   photos: number;
 }
 
+/** One operation in an edit (spec §8.3). */
+export interface EditOpSpec {
+  op: string;
+  text?: string;
+  position?: 'top' | 'center' | 'bottom';
+  size?: 'small' | 'medium' | 'large';
+}
+
+/** A composed-but-unsaved edit, waiting on the owner. */
+export interface EditDraft {
+  photo_id: number;
+  preview_url: string;
+  ops: EditOpSpec[];
+}
+
+/** Where a photo came from, when it was made rather than captured. */
+export interface Derivation {
+  photo_id: number;
+  source_id: number;
+  ops_json: string;
+  created_by: string;
+  created_at: number;
+}
+
 /** What an agent asked the screen to show (spec §8.3). */
 export type PresentView =
   | { view: 'photo'; photo_id: number }
@@ -170,7 +195,8 @@ export type PresentView =
   | { view: 'timeline' }
   | { view: 'highlights' }
   | { view: 'comparison'; photo_ids: number[] }
-  | { view: 'graph'; focus_entity: number | null; nodes: GraphNode[]; edges: GraphEdge[] };
+  | { view: 'graph'; focus_entity: number | null; nodes: GraphNode[]; edges: GraphEdge[] }
+  | { view: 'edit_preview'; photo_id: number; preview_url: string; ops: EditOpSpec[] };
 
 export type ServerEvent =
   | { type: 'scan_started'; root: string }

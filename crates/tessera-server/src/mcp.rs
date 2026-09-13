@@ -292,12 +292,15 @@ pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
 
     let store = st.store.clone();
     let events = st.events.clone();
+    let workshop = st.workshop.clone();
     let dispatched = tokio::task::spawn_blocking(move || {
         let screen = Screen {
             events,
             agent: agent.clone(),
         };
-        let conn = tessera_mcp::Connection::new(store.as_ref(), &agent).with_screen(&screen);
+        let conn = tessera_mcp::Connection::new(store.as_ref(), &agent)
+            .with_screen(&screen)
+            .with_editor(&workshop);
         tessera_mcp::dispatch(&conn, &message)
     })
     .await;

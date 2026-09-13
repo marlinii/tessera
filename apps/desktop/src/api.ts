@@ -49,6 +49,11 @@ export const api = {
   createAlbum: (name: string): Promise<{ id: number }> => postJson('/api/albums', { name }),
   addToAlbum: (albumId: number, photoId: number): Promise<{ status: string }> =>
     postJson(`/api/albums/${albumId}/photos`, { photo_id: photoId }),
+  editDraftUrl: (token: string): string => `${BASE}/api/edits/${token}`,
+  keepEdit: (token: string): Promise<{ photo_id: number; file_path: string }> =>
+    postJson(`/api/edits/${token}/commit`, {}),
+  discardEdit: (token: string): Promise<{ discarded: boolean }> =>
+    fetch(`${BASE}/api/edits/${token}`, { method: 'DELETE' }).then((r) => r.json()),
   startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
   brainEvents: (): Promise<BrainEvent[]> => getJson('/api/brain/events'),
   brainEvent: (id: number): Promise<BrainEventDetails> => getJson(`/api/brain/events/${id}`),
