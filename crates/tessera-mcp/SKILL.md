@@ -78,3 +78,7 @@ When you hold a grant:
   owner-only act in the GUI. Confirm with the owner before vaulting.
 
 Every write is attributed to you in the correction trail and the audit log.
+
+- **`tag_photos(photo_ids, tag)`** — add a keyword the owner asked for to a
+  batch of photos; it is searchable immediately. Use the owner's words, not
+  your own taxonomy.

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 
-use tessera_ai::{Captioner, Embedder, FaceDetector, OcrReader};
+use tessera_ai::{Captioner, Embedder, FaceDetector, ObjectDetector, OcrReader};
 use tessera_index::ThumbnailCache;
 use tessera_store::SqliteStore;
 
@@ -29,6 +29,9 @@ pub struct AppState {
     /// The text reader backing the OCR pass (a mock by default; ocrs with the
     /// `ocr` feature).
     pub ocr: Arc<dyn OcrReader + Send + Sync>,
+    /// The object detector backing the tag pass (a mock by default; a
+    /// YOLO-class model behind a feature later).
+    pub objects: Arc<dyn ObjectDetector + Send + Sync>,
     /// The face detector — **`None` unless the owner opted in** (Design Law
     /// 7: faces are off by default). When absent, the face pass never runs.
     pub faces: Option<Arc<dyn FaceDetector + Send + Sync>>,
@@ -43,6 +46,7 @@ impl AppState {
         embedder: Arc<dyn Embedder + Send + Sync>,
         captioner: Arc<dyn Captioner + Send + Sync>,
         ocr: Arc<dyn OcrReader + Send + Sync>,
+        objects: Arc<dyn ObjectDetector + Send + Sync>,
     ) -> Self {
         let (events, _rx) = broadcast::channel(1024);
         Self {
@@ -52,6 +56,7 @@ impl AppState {
             embedder,
             captioner,
             ocr,
+            objects,
             faces: None,
         }
     }

@@ -13,6 +13,7 @@ mod migrations;
 mod ocr;
 mod policy;
 mod sqlite;
+mod tags;
 mod vectors;
 
 pub use sqlite::SqliteStore;

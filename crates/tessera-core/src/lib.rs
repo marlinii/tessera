@@ -19,6 +19,7 @@ pub mod model;
 pub mod ocr;
 pub mod policy;
 pub mod store;
+pub mod tag;
 pub mod vector;
 
 pub use brain::{
@@ -38,4 +39,5 @@ pub use model::{
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
 pub use policy::{AuditEntry, Grant, PolicyStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
+pub use tag::{NewTag, Tag, TagCount, TagSource, TagStore};
 pub use vector::{VectorHit, VectorStore};

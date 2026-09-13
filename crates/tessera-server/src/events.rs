@@ -60,6 +60,20 @@ pub enum ServerEvent {
         /// Photos auto-promoted to the sensitive tier (spec §9.1).
         tiered_sensitive: u64,
     },
+    /// The object pass has begun over photos lacking an up-to-date scan.
+    ObjectsStarted {
+        /// How many photos will be scanned.
+        pending: u64,
+    },
+    /// The object pass finished.
+    ObjectsComplete {
+        /// Photos scanned (including those with no detections).
+        scanned: u64,
+        /// Photos with at least one detection.
+        tagged: u64,
+        /// Labels written.
+        labels: u64,
+    },
     /// The (opt-in) face pass has begun over photos lacking a scan.
     FacesStarted {
         /// How many photos will be scanned.

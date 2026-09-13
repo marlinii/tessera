@@ -354,6 +354,10 @@ button:disabled {
   flex: 0 1 240px;
 }
 
+.tag-user {
+  border-color: var(--accent-2);
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

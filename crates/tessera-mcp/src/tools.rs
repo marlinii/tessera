@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use tessera_core::{
     AlbumStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore, Photo, PhotoId,
-    PhotoStore, RollupScope, SensitivityTier, VectorStore,
+    PhotoStore, RollupScope, SensitivityTier, TagStore, VectorStore,
 };
 
 /// How a tool call failed.
@@ -179,6 +179,18 @@ pub fn definitions() -> Value {
             },
         },
         {
+            "name": "tag_photos",
+            "description": "WRITE — add a keyword tag to photos (user-sourced; searchable immediately). Denied unless the owner granted it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "photo_ids": { "type": "array", "items": { "type": "integer" } },
+                    "tag": { "type": "string" },
+                },
+                "required": ["photo_ids", "tag"],
+            },
+        },
+        {
             "name": "find_similar",
             "description": "Photos most visually similar to a given photo (nearest neighbors over stored embeddings).",
             "inputSchema": {
@@ -196,7 +208,14 @@ pub fn definitions() -> Value {
 /// Dispatch a `tools/call` by name. `agent` attributes writes (corrections).
 pub fn call<S>(store: &S, agent: &str, name: &str, args: &Value) -> ToolResult
 where
-    S: PhotoStore + AlbumStore + CaptionStore + OcrStore + BrainStore + VectorStore + FaceStore,
+    S: PhotoStore
+        + AlbumStore
+        + CaptionStore
+        + OcrStore
+        + BrainStore
+        + VectorStore
+        + FaceStore
+        + TagStore,
 {
     match name {
         "get_overview" => get_overview(store),
@@ -213,6 +232,7 @@ where
         "create_album" => create_album(store, args),
         "set_sensitivity" => set_sensitivity(store, args),
         "vault_photo" => vault_photo(store, args),
+        "tag_photos" => tag_photos(store, args),
         _ => Err(ToolError::UnknownTool),
     }
 }
@@ -290,7 +310,7 @@ fn search_photos<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     Ok(json!({ "photos": out }))
 }
 
-fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore>(
+fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore>(
     store: &S,
     args: &Value,
 ) -> ToolResult {
@@ -314,6 +334,7 @@ fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore>(
         "exif": store.list_exif(id)?,
         "captions": captions,
         "ocr": ocr,
+        "tags": store.tags_for(id)?,
     }))
 }
 
@@ -521,4 +542,25 @@ fn vault_photo<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     // the GUI (Design Law 6 — agents can hide, never reveal).
     store.set_vaulted(id, true)?;
     Ok(json!({ "photo_id": id.0, "vaulted": true }))
+}
+
+fn tag_photos<S: PhotoStore + TagStore>(store: &S, args: &Value) -> ToolResult {
+    let tag = str_arg(args, "tag")?;
+    let ids: Vec<i64> = args
+        .get("photo_ids")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_i64).collect())
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Err(ToolError::Failed("photo_ids is empty".into()));
+    }
+    for &id in &ids {
+        if visible(store, PhotoId(id))?.is_none() {
+            return Err(ToolError::Failed(format!("photo {id} not found")));
+        }
+    }
+    for &id in &ids {
+        store.add_user_tag(PhotoId(id), tag)?;
+    }
+    Ok(json!({ "tag": tag.trim().to_lowercase(), "photos": ids.len() }))
 }

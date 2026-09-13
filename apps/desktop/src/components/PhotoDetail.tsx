@@ -59,6 +59,20 @@ export function PhotoDetail({
                   {details.captions[0].text}
                 </p>
               ) : null}
+              {details.tags.length > 0 ? (
+                <div className="ocr">
+                  <div className="ocr-h">Tags</div>
+                  {details.tags.map((t) => (
+                    <span
+                      className={`ocr-chip ${t.source === 'user' ? 'tag-user' : ''}`}
+                      key={`${t.tag}-${t.source}`}
+                      title={t.source}
+                    >
+                      {t.tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
               {details.ocr.length > 0 ? (
                 <div className="ocr">
                   <div className="ocr-h">Text in photo</div>

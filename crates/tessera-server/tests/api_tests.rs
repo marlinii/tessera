@@ -9,8 +9,8 @@ use tower::ServiceExt;
 
 use tessera_core::{CaptionStore, ContentHash, Location, NewPhoto, PhotoStore, Timestamp};
 use tessera_server::{
-    app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockOcrReader, OcrReader,
-    ServerEvent, ThumbnailCache,
+    app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,
+    MockOcrReader, ObjectDetector, OcrReader, ServerEvent, ThumbnailCache,
 };
 use tessera_store::SqliteStore;
 
@@ -41,6 +41,10 @@ fn ocr() -> Arc<dyn OcrReader + Send + Sync> {
     Arc::new(MockOcrReader::new())
 }
 
+fn objects() -> Arc<dyn ObjectDetector + Send + Sync> {
+    Arc::new(MockObjectDetector::new())
+}
+
 #[tokio::test]
 async fn overview_search_and_photo_404() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
@@ -53,6 +57,7 @@ async fn overview_search_and_photo_404() {
         embedder(),
         captioner(),
         ocr(),
+        objects(),
     ));
 
     let resp = router
@@ -93,6 +98,7 @@ async fn album_create_list_and_membership() {
         embedder(),
         captioner(),
         ocr(),
+        objects(),
     ));
 
     let resp = router
@@ -150,7 +156,7 @@ async fn scan_streams_events_and_imports() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -210,6 +216,7 @@ async fn serves_photo_bytes_and_hides_vaulted() {
         embedder(),
         captioner(),
         ocr(),
+        objects(),
     ));
 
     let resp = router
@@ -258,7 +265,14 @@ async fn serves_generated_thumbnail() {
         .unwrap();
 
     let cache = ThumbnailCache::new(dir.path().join("thumbs"), 64);
-    let router = app(AppState::new(store, cache, embedder(), captioner(), ocr()));
+    let router = app(AppState::new(
+        store,
+        cache,
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
 
     let resp = router
         .oneshot(
@@ -288,7 +302,7 @@ async fn semantic_search_over_scanned_photos() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -346,7 +360,7 @@ async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
         .unwrap();
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -430,7 +444,7 @@ async fn ocr_pass_after_scan_finds_tags_and_tiers_documents() {
     }
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
-    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -547,7 +561,7 @@ async fn brain_rebuild_exposes_events_and_rollups() {
     add(ms(16, 10), "Nashville", false);
     let vaulted_photo = add(ms(15, 13), "Nashville", true);
 
-    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -698,6 +712,7 @@ async fn mcp_policy_endpoints_manage_grants_and_audit() {
         embedder(),
         captioner(),
         ocr(),
+        objects(),
     ));
 
     // Deny a tool for one agent.
@@ -776,7 +791,7 @@ async fn opt_in_face_pass_builds_people_after_scan() {
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     // Opt-in: without with_faces(...) the pass would never run.
-    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr())
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects())
         .with_faces(Arc::new(tessera_server::MockFaceDetector::new()));
     let mut rx = state.events.subscribe();
     let router = app(state);
@@ -896,7 +911,14 @@ async fn corrections_apply_immediately_via_rebuild() {
         }
     }
 
-    let state = AppState::new(store.clone(), thumbs(), embedder(), captioner(), ocr());
+    let state = AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    );
     let mut rx = state.events.subscribe();
     let router = app(state);
 
@@ -963,4 +985,109 @@ async fn corrections_apply_immediately_via_rebuild() {
     assert_eq!(j["corrections"][0]["target"], format!("event:{trip_start}"));
     // And name_person-style corrections share the same trail (sanity).
     assert!(!store.list_corrections(10).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn object_pass_tags_photos_and_user_tags_join() {
+    let dir = tempfile::tempdir().unwrap();
+    for (shade, name) in [
+        (70u8, "site {ladder} {truck}.png"),
+        (140u8, "yard {ladder}.png"),
+        (210u8, "plain.png"),
+    ] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb([shade, shade, shade]))
+            .save(dir.path().join(name))
+            .unwrap();
+    }
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("event within 10s")
+            .expect("channel open");
+        if let ServerEvent::ObjectsComplete {
+            scanned,
+            tagged,
+            labels,
+        } = ev
+        {
+            assert_eq!(scanned, 3);
+            assert_eq!(tagged, 2);
+            assert_eq!(labels, 3);
+            break;
+        }
+    }
+
+    // "Every photo with a ladder in it" is now one keyword search.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/search?q=ladder")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 2);
+    let photo_id = j[0]["id"].as_i64().unwrap();
+
+    // Details carry the tags; a user tag joins and is removable.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/photos/{photo_id}/tags"))
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"tag":"Pole 12"}"#))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/photos/{photo_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let tags: Vec<&str> = j["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["tag"].as_str().unwrap())
+        .collect();
+    assert!(tags.contains(&"pole 12") && tags.contains(&"ladder"));
+
+    // Tag counts rank by reach.
+    let resp = router
+        .oneshot(Request::get("/api/tags").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["tags"][0]["tag"], "ladder");
+    assert_eq!(j["tags"][0]["photos"], 2);
 }

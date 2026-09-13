@@ -584,3 +584,44 @@ fn librarian_write_tools_curate_under_grants() {
     let (err, _) = call_tool(&server, "vault_photo", json!({ "photo_id": b.0 }));
     assert!(err);
 }
+
+#[test]
+fn tag_photos_writes_searchable_user_tags() {
+    let (server, a, b, vaulted, _) = seeded();
+    let (err, _) = call_tool(
+        &server,
+        "tag_photos",
+        json!({ "photo_ids": [a.0], "tag": "Job-Site" }),
+    );
+    assert!(err, "denied by default");
+    server
+        .store()
+        .set_grant("default", "tag_photos", true)
+        .unwrap();
+
+    let (err, out) = call_tool(
+        &server,
+        "tag_photos",
+        json!({ "photo_ids": [a.0, b.0], "tag": "Job-Site" }),
+    );
+    assert!(!err);
+    assert_eq!(out["tag"], "job-site");
+    assert_eq!(out["photos"], 2);
+
+    // Searchable at once; visible in details; vaulted targets refused whole.
+    let (_, found) = call_tool(&server, "search_photos", json!({ "query": "job-site" }));
+    assert_eq!(found["photos"].as_array().unwrap().len(), 2);
+    let (_, details) = call_tool(&server, "get_photo_details", json!({ "id": a.0 }));
+    assert_eq!(details["tags"][0]["tag"], "job-site");
+    assert_eq!(details["tags"][0]["source"], "user");
+    let (err, msg) = call_tool(
+        &server,
+        "tag_photos",
+        json!({ "photo_ids": [a.0, vaulted.0], "tag": "x" }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("not found"));
+    // The batch was rejected atomically — no partial tag landed.
+    let (_, found) = call_tool(&server, "search_photos", json!({ "query": "x" }));
+    assert!(found["photos"].as_array().unwrap().is_empty());
+}

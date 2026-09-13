@@ -59,12 +59,20 @@ export interface OcrRegionInfo {
   confidence: number;
 }
 
+/** A stored tag (AI object label or user keyword). */
+export interface TagInfo {
+  tag: string;
+  source: 'user' | 'ai';
+  confidence: number;
+}
+
 export interface PhotoDetails {
   photo: PhotoSummary;
   location: GeoLocation | null;
   exif: ExifEntry[];
   captions: CaptionInfo[];
   ocr: OcrRegionInfo[];
+  tags: TagInfo[];
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */
@@ -111,6 +119,8 @@ export type ServerEvent =
   | { type: 'ocr_started'; pending: number }
   | { type: 'photo_text_found'; id: number; text: string }
   | { type: 'ocr_complete'; scanned: number; with_text: number; tiered_sensitive: number }
+  | { type: 'objects_started'; pending: number }
+  | { type: 'objects_complete'; scanned: number; tagged: number; labels: number }
   | { type: 'faces_started'; pending: number }
   | { type: 'faces_complete'; scanned: number; faces: number; clusters: number }
   | { type: 'caption_started'; pending: number }

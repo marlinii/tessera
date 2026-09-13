@@ -29,6 +29,9 @@ const MIGRATIONS: &[&str] = &[
     // v9 — faces (spec §6 Pass 2, Design Law 7): opt-in, local-only
     //      detections + embeddings, anonymous clusters, person labels.
     include_str!("sql/0009_faces.sql"),
+    // v10 — tags (spec §7.1): AI object labels + user keywords, folded into
+    //       FTS; object scans re-runnable by pass_version.
+    include_str!("sql/0010_tags.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

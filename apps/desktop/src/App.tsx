@@ -176,6 +176,14 @@ export default function App() {
             (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
         });
         window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'objects_started') {
+        setScan({ active: true, text: `Detecting objects in ${e.pending} photos…` });
+      } else if (e.type === 'objects_complete') {
+        setScan({
+          active: false,
+          text: `Objects done — ${e.labels} labels across ${e.tagged} photos`,
+        });
+        window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'faces_started') {
         setScan({ active: true, text: `Looking for faces in ${e.pending} photos…` });
       } else if (e.type === 'faces_complete') {

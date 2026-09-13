@@ -128,6 +128,18 @@ impl SqliteStore {
             }
         }
 
+        {
+            let mut stmt = conn
+                .prepare("SELECT DISTINCT tag FROM tag WHERE photo_id = ?1")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([id.0], |r| r.get::<_, String>(0))
+                .map_err(Error::storage)?;
+            for v in rows {
+                parts.push(v.map_err(Error::storage)?);
+            }
+        }
+
         let body = parts.join(" ");
         conn.execute("DELETE FROM photo_fts WHERE rowid = ?1", [id.0])
             .map_err(Error::storage)?;
