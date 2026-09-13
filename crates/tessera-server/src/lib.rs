@@ -7,10 +7,12 @@
 
 mod api;
 mod events;
+mod mcp;
 mod state;
 
 pub use api::app;
 pub use events::ServerEvent;
+pub use mcp::{McpSession, McpSessions};
 pub use state::AppState;
 pub use tessera_ai::{
     AppearanceAnalyzer, Captioner, Embedder, FaceDetector, MockCaptioner, MockEmbedder,

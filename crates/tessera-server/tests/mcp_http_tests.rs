@@ -1,0 +1,381 @@
+//! MCP over streamable HTTP (spec §8): the same protocol the stdio binary
+//! serves, driven through the daemon's router — handshake, sessions, agent
+//! identity, batches, and the origin guard that keeps the open web out.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use tessera_core::{BrainStore, ContentHash, NewPhoto, PhotoStore, PolicyStore};
+use tessera_server::{
+    app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,
+    MockOcrReader, ObjectDetector, OcrReader, ThumbnailCache,
+};
+use tessera_store::SqliteStore;
+
+type Router = axum::Router;
+
+fn state(store: Arc<SqliteStore>) -> AppState {
+    AppState::new(
+        store,
+        ThumbnailCache::new(std::env::temp_dir().join("tessera-test-thumbs"), 128),
+        Arc::new(MockEmbedder::new()) as Arc<dyn Embedder + Send + Sync>,
+        Arc::new(MockCaptioner::new()) as Arc<dyn Captioner + Send + Sync>,
+        Arc::new(MockOcrReader::new()) as Arc<dyn OcrReader + Send + Sync>,
+        Arc::new(MockObjectDetector::new()) as Arc<dyn ObjectDetector + Send + Sync>,
+    )
+}
+
+async fn body_json(resp: axum::response::Response) -> Value {
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+/// POST a JSON-RPC message with optional session / agent / origin headers.
+async fn rpc(
+    router: &Router,
+    message: Value,
+    session: Option<&str>,
+    agent: Option<&str>,
+    origin: Option<&str>,
+) -> axum::response::Response {
+    let mut req = Request::post("/mcp").header("content-type", "application/json");
+    if let Some(s) = session {
+        req = req.header("mcp-session-id", s);
+    }
+    if let Some(a) = agent {
+        req = req.header("x-tessera-agent", a);
+    }
+    if let Some(o) = origin {
+        req = req.header("origin", o);
+    }
+    router
+        .clone()
+        .oneshot(req.body(Body::from(message.to_string())).unwrap())
+        .await
+        .unwrap()
+}
+
+fn session_of(resp: &axum::response::Response) -> String {
+    resp.headers()
+        .get("mcp-session-id")
+        .expect("initialize mints a session")
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+fn seeded() -> (Router, Arc<SqliteStore>) {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    store
+        .insert_photo(&NewPhoto::new(
+            ContentHash::from_bytes([1; 32]),
+            "/lib/beach.jpg",
+            "image/jpeg",
+        ))
+        .unwrap();
+    (app(state(store.clone())), store)
+}
+
+#[tokio::test]
+async fn handshake_mints_a_session_then_tools_work() {
+    let (router, _store) = seeded();
+
+    let resp = rpc(
+        &router,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+        None,
+        Some("claude"),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let session = session_of(&resp);
+    assert_eq!(session.len(), 32);
+    let j = body_json(resp).await;
+    assert_eq!(j["result"]["serverInfo"]["name"], "tessera-mcp");
+    // The revision that defines this transport.
+    assert_eq!(j["result"]["protocolVersion"], "2025-03-26");
+
+    // Session in hand, the read tools answer.
+    let resp = rpc(
+        &router,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
+        Some(&session),
+        None,
+        None,
+    )
+    .await;
+    let j = body_json(resp).await;
+    let tools: Vec<&str> = j["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert!(tools.contains(&"get_overview") && tools.contains(&"get_highlights"));
+
+    let resp = rpc(
+        &router,
+        json!({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": { "name": "get_overview", "arguments": {} },
+        }),
+        Some(&session),
+        None,
+        None,
+    )
+    .await;
+    let j = body_json(resp).await;
+    let text = j["result"]["content"][0]["text"].as_str().unwrap();
+    let payload: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(payload["photos"], 1);
+    assert_eq!(j["result"]["isError"], false);
+
+    // The owner can see who is connected (spec §8.7) — agents, not ids.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/mcp/sessions")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["sessions"][0]["agent"], "claude");
+    assert!(j["sessions"][0].get("id").is_none());
+}
+
+#[tokio::test]
+async fn sessions_expire_into_a_404_and_can_be_ended() {
+    let (router, _store) = seeded();
+
+    // An id the daemon never minted: 404, the client's cue to re-initialize.
+    let resp = rpc(
+        &router,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        Some("deadbeefdeadbeefdeadbeefdeadbeef"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    let resp = rpc(
+        &router,
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize" }),
+        None,
+        None,
+        None,
+    )
+    .await;
+    let session = session_of(&resp);
+
+    let end = |session: String| {
+        let router = router.clone();
+        async move {
+            router
+                .oneshot(
+                    Request::delete("/mcp")
+                        .header("mcp-session-id", session)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(end(session.clone()).await.status(), StatusCode::NO_CONTENT);
+    // Ending it twice is a 404, and so is using it afterwards.
+    assert_eq!(end(session.clone()).await.status(), StatusCode::NOT_FOUND);
+    let resp = rpc(
+        &router,
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+        Some(&session),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn notifications_and_batches_follow_the_transport() {
+    let (router, _store) = seeded();
+
+    // A notification has nothing to answer: 202, empty body.
+    let resp = rpc(
+        &router,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::ACCEPTED);
+
+    // A batch answers as an array, skipping the notification inside it.
+    let resp = rpc(
+        &router,
+        json!([
+            { "jsonrpc": "2.0", "id": 1, "method": "ping" },
+            { "jsonrpc": "2.0", "method": "notifications/initialized" },
+            { "jsonrpc": "2.0", "id": 2, "method": "tools/list" },
+        ]),
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let j = body_json(resp).await;
+    let responses = j.as_array().unwrap();
+    assert_eq!(responses.len(), 2);
+    assert_eq!(responses[0]["id"], 1);
+    assert_eq!(responses[1]["id"], 2);
+
+    // Malformed JSON is a parse error, not a panic.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/mcp")
+                .header("content-type", "application/json")
+                .body(Body::from("{not json"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(resp).await["error"]["code"], -32700);
+}
+
+#[tokio::test]
+async fn the_origin_guard_keeps_the_open_web_out() {
+    let (router, _store) = seeded();
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+
+    // A page on the internet cannot drive the hub through the owner's machine…
+    let resp = rpc(
+        &router,
+        message.clone(),
+        None,
+        None,
+        Some("https://evil.example"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // …and neither can a look-alike host.
+    let resp = rpc(
+        &router,
+        message.clone(),
+        None,
+        None,
+        Some("http://localhost.evil.example"),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // The GUI (dev server or Tauri shell) is local and passes.
+    for origin in ["http://localhost:5173", "tauri://localhost"] {
+        let resp = rpc(&router, message.clone(), None, None, Some(origin)).await;
+        assert_eq!(resp.status(), StatusCode::OK, "origin {origin}");
+    }
+
+    // The guard covers the whole daemon, not just /mcp.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/overview")
+                .header("origin", "https://evil.example")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn http_agents_are_permissioned_and_audited_like_stdio_ones() {
+    let (router, store) = seeded();
+
+    // `record_correction` is a write: denied by default (spec §8.2).
+    let call = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {
+            "name": "record_correction",
+            "arguments": { "target": "place:Fenton", "after": { "label": "Home" } },
+        },
+    });
+    let resp = rpc(&router, call.clone(), None, Some("scraper"), None).await;
+    let j = body_json(resp).await;
+    assert_eq!(j["result"]["isError"], true);
+    assert!(j["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("permission denied"));
+
+    // The owner grants it to one agent by name…
+    store
+        .set_grant("librarian", "record_correction", true)
+        .unwrap();
+    let resp = rpc(&router, call.clone(), None, Some("librarian"), None).await;
+    assert_eq!(body_json(resp).await["result"]["isError"], false);
+
+    // …and the other still cannot, even over HTTP.
+    let resp = rpc(&router, call, None, Some("scraper"), None).await;
+    assert_eq!(body_json(resp).await["result"]["isError"], true);
+
+    // Both attempts are in the audit trail, attributed by agent.
+    let audit = store.recent_audit(50).unwrap();
+    let entries: Vec<(&str, &str, bool)> = audit
+        .iter()
+        .map(|e| (e.agent.as_str(), e.tool.as_str(), e.allowed))
+        .collect();
+    assert!(entries.contains(&("librarian", "record_correction", true)));
+    assert!(entries.contains(&("scraper", "record_correction", false)));
+    // The write landed exactly once.
+    assert_eq!(store.list_corrections(10).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_server_stream_opens_for_push() {
+    let (router, _store) = seeded();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/mcp")
+                .header("accept", "text/event-stream")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        resp.headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+        Some("text/event-stream")
+    );
+
+    // A stream naming a session that does not exist is refused like any
+    // other stale-session request.
+    let resp = router
+        .oneshot(
+            Request::get("/mcp")
+                .header("mcp-session-id", "00000000000000000000000000000000")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
