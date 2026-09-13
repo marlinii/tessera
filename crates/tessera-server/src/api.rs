@@ -14,10 +14,13 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::{CaptionIndex, FaceIndex, ObjectIndex, OcrIndex, RollupEngine, SemanticIndex};
+use tessera_ai::{
+    AppearanceIndex, CaptionIndex, FaceIndex, ObjectIndex, OcrIndex, RollupEngine, SemanticIndex,
+};
 use tessera_core::{
-    Album, AlbumId, AlbumStore, BrainStore, CaptionStore, Event as BrainEvent, EventId, FaceStore,
-    NewAlbum, OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope, TagStore,
+    Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, Event as BrainEvent,
+    EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore, PolicyStore, RollupScope,
+    TagStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -31,6 +34,8 @@ pub fn app(state: AppState) -> Router {
         .route("/api/overview", get(overview))
         .route("/api/search", get(search))
         .route("/api/timeline", get(timeline))
+        .route("/api/highlights", get(highlights))
+        .route("/api/colors", get(colors))
         .route("/api/photos/:id", get(photo_details))
         .route("/api/photos/:id/file", get(photo_file))
         .route("/api/photos/:id/thumb", get(photo_thumb))
@@ -167,12 +172,13 @@ async fn health() -> Json<Value> {
 
 async fn overview(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
-    let (photos, albums, entities, events) = blocking(move || {
+    let (photos, albums, entities, events, kinds) = blocking(move || {
         Ok((
             store.count()?,
             store.list_albums()?.len() as u64,
             store.list_entities(None)?.len() as u64,
             store.list_events()?.len() as u64,
+            store.kind_counts()?,
         ))
     })
     .await?;
@@ -181,7 +187,47 @@ async fn overview(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
         "albums": albums,
         "entities": entities,
         "events": events,
+        "kinds": kinds,
     })))
+}
+
+#[derive(Deserialize)]
+struct LimitQuery {
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// The best-looking photographs, highest aesthetic score first (spec §6
+/// Pass 2). Screenshots, documents, and vaulted photos never appear.
+async fn highlights(
+    State(st): State<AppState>,
+    Query(query): Query<LimitQuery>,
+) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(30).min(500);
+    let out = blocking(move || {
+        let mut v = Vec::new();
+        for id in store.best_photos(limit)? {
+            if let Some(p) = store.get_photo(id)? {
+                v.push(PhotoSummary::from(p));
+            }
+        }
+        Ok(v)
+    })
+    .await?;
+    Ok(Json(out))
+}
+
+/// The library's dominant colors with photo counts — the palette browser.
+/// Each name is also a plain keyword search.
+async fn colors(
+    State(st): State<AppState>,
+    Query(query): Query<LimitQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(12).min(64);
+    let out = blocking(move || store.color_counts(limit)).await?;
+    Ok(Json(json!(out)))
 }
 
 #[derive(Deserialize)]
@@ -261,13 +307,14 @@ async fn photo_details(
             store.captions_for(pid)?,
             store.ocr_for(pid)?,
             store.tags_for(pid)?,
+            store.appearance_for(pid)?,
         )))
     })
     .await?;
 
     match detail {
         None => Err(ApiError::NotFound(format!("photo {id}"))),
-        Some((photo, location, exif, captions, ocr, tags)) => Ok(Json(json!({
+        Some((photo, location, exif, captions, ocr, tags, appearance)) => Ok(Json(json!({
             "photo": PhotoSummary::from(photo),
             "location": location,
             "exif": exif,
@@ -280,6 +327,7 @@ async fn photo_details(
                 .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
                 .collect::<Vec<_>>(),
             "tags": tags,
+            "appearance": appearance,
         }))),
     }
 }
@@ -720,6 +768,7 @@ struct ScanRequest {
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
     let store = st.store.clone();
     let ocr_store = st.store.clone();
+    let appearance_store = st.store.clone();
     let object_store = st.store.clone();
     let face_store = st.store.clone();
     let caption_store = st.store.clone();
@@ -729,6 +778,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
     let embedder = st.embedder.clone();
     let captioner = st.captioner.clone();
     let ocr = st.ocr.clone();
+    let appearance = st.appearance.clone();
     let objects = st.objects.clone();
     let faces = st.faces.clone();
     let root = req.path;
@@ -791,6 +841,29 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
             let _ = ev.send(ServerEvent::OcrComplete {
                 scanned: report.scanned,
                 with_text: report.with_text,
+                tiered_sensitive: report.tiered_sensitive,
+            });
+        })
+        .await;
+
+        // The appearance pass (spec §6 Pass 2) runs next: it is pure pixel
+        // arithmetic (milliseconds per photo), it reads the OCR facts the
+        // previous pass just wrote to tell a document from a landscape, and
+        // it finishes the sensitivity auto-tiering story before the slow
+        // passes start.
+        let ev = events.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            let pass = AppearanceIndex::new(appearance.as_ref(), appearance_store.as_ref());
+            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
+            if pending == 0 {
+                return;
+            }
+            let _ = ev.send(ServerEvent::AppearanceStarted { pending });
+            let report = pass.index_pending(usize::MAX).unwrap_or_default();
+            let _ = ev.send(ServerEvent::AppearanceComplete {
+                analyzed: report.analyzed,
+                screenshots: report.screenshots,
+                documents: report.documents,
                 tiered_sensitive: report.tiered_sensitive,
             });
         })

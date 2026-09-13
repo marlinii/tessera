@@ -140,6 +140,32 @@ impl SqliteStore {
             }
         }
 
+        {
+            let mut stmt = conn
+                .prepare("SELECT name FROM photo_color WHERE photo_id = ?1")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([id.0], |r| r.get::<_, String>(0))
+                .map_err(Error::storage)?;
+            for v in rows {
+                parts.push(v.map_err(Error::storage)?);
+            }
+        }
+
+        // Only the *non-default* kinds are worth indexing: every photograph
+        // would otherwise carry the token "photo" and match everything.
+        if let Some(kind) = conn
+            .query_row(
+                "SELECT kind FROM appearance WHERE photo_id = ?1 AND kind <> 'photo'",
+                [id.0],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(Error::storage)?
+        {
+            parts.push(kind);
+        }
+
         let body = parts.join(" ");
         conn.execute("DELETE FROM photo_fts WHERE rowid = ?1", [id.0])
             .map_err(Error::storage)?;

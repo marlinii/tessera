@@ -23,11 +23,20 @@ Climb only as far as the question requires:
    AI descriptions, and text read out of the pixels (OCR). Equipment tags,
    signs, and serial numbers are findable here ("TX-4471").
 5. **`get_timeline(limit)`** — recent photos when the user means "lately".
-6. **`get_photo_details(id)`** — everything about one photo (EXIF,
-   location, captions, OCR text). Per-photo; don't loop it over big sets —
-   search first, then detail the few that matter.
-7. **`find_similar(id, limit)`** — visual nearest neighbors, for "more
+6. **`get_highlights(limit)`** — the best-looking photographs, already
+   ranked. When the owner asks for "good" or "best" photos, call this
+   instead of judging search results yourself; screenshots and documents
+   are excluded for you.
+7. **`get_photo_details(id)`** — everything about one photo (EXIF,
+   location, captions, OCR text, tags, and appearance: what kind of image
+   it is, its dominant colors, its aesthetic score). Per-photo; don't loop
+   it over big sets — search first, then detail the few that matter.
+8. **`find_similar(id, limit)`** — visual nearest neighbors, for "more
    like this one".
+
+Color and image kind are ordinary keyword search: `search_photos("red")`
+finds photos whose dominant color is red, and `search_photos("screenshot")`
+finds screen captures. No special tool needed.
 
 ## Norms
 

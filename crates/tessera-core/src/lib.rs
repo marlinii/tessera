@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 
+pub mod appearance;
 pub mod brain;
 pub mod caption;
 pub mod config;
@@ -22,6 +23,9 @@ pub mod store;
 pub mod tag;
 pub mod vector;
 
+pub use appearance::{
+    Appearance, AppearanceStore, ColorCount, KindCount, MediaKind, NewAppearance, Swatch,
+};
 pub use brain::{
     BrainStore, Correction, Entity, EntityId, EntityKind, Event, EventId, EventKind, Rollup,
     RollupScope,

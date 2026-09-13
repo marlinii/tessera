@@ -60,6 +60,23 @@ pub enum ServerEvent {
         /// Photos auto-promoted to the sensitive tier (spec §9.1).
         tiered_sensitive: u64,
     },
+    /// The appearance pass has begun over photos lacking an up-to-date
+    /// analysis.
+    AppearanceStarted {
+        /// How many photos will be analyzed.
+        pending: u64,
+    },
+    /// The appearance pass finished.
+    AppearanceComplete {
+        /// Photos analyzed.
+        analyzed: u64,
+        /// Photos classified as screenshots.
+        screenshots: u64,
+        /// Photos classified as documents.
+        documents: u64,
+        /// Photos auto-promoted to the sensitive tier (spec §9.1).
+        tiered_sensitive: u64,
+    },
     /// The object pass has begun over photos lacking an up-to-date scan.
     ObjectsStarted {
         /// How many photos will be scanned.

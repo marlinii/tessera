@@ -2,6 +2,7 @@ import type {
   Album,
   BrainEvent,
   BrainEventDetails,
+  ColorCount,
   Overview,
   Person,
   PhotoDetails,
@@ -37,6 +38,8 @@ export const api = {
     getJson(
       `/api/search?q=${encodeURIComponent(q)}&limit=${limit}${semantic ? '&mode=semantic' : ''}`,
     ),
+  highlights: (limit = 60): Promise<PhotoSummary[]> => getJson(`/api/highlights?limit=${limit}`),
+  colors: (limit = 12): Promise<ColorCount[]> => getJson(`/api/colors?limit=${limit}`),
   photo: (id: number): Promise<PhotoDetails> => getJson(`/api/photos/${id}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
   thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,

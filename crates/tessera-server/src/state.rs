@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use tokio::sync::broadcast;
 
-use tessera_ai::{Captioner, Embedder, FaceDetector, ObjectDetector, OcrReader};
+use tessera_ai::{
+    AppearanceAnalyzer, Captioner, Embedder, FaceDetector, ObjectDetector, OcrReader, PixelAnalyzer,
+};
 use tessera_index::ThumbnailCache;
 use tessera_store::SqliteStore;
 
@@ -32,6 +34,10 @@ pub struct AppState {
     /// The object detector backing the tag pass (a mock by default; a
     /// YOLO-class model behind a feature later).
     pub objects: Arc<dyn ObjectDetector + Send + Sync>,
+    /// The analyzer backing the appearance pass (aesthetics, dominant colors,
+    /// screenshot/document classification). Weight-free pixel statistics by
+    /// default, so unlike the other providers it needs no feature flag.
+    pub appearance: Arc<dyn AppearanceAnalyzer + Send + Sync>,
     /// The face detector — **`None` unless the owner opted in** (Design Law
     /// 7: faces are off by default). When absent, the face pass never runs.
     pub faces: Option<Arc<dyn FaceDetector + Send + Sync>>,
@@ -57,8 +63,16 @@ impl AppState {
             captioner,
             ocr,
             objects,
+            appearance: Arc::new(PixelAnalyzer::new()),
             faces: None,
         }
+    }
+
+    /// Swap in a different appearance analyzer (e.g. a learned aesthetic
+    /// scorer). Bumping its `pass_version` re-analyzes the library.
+    pub fn with_appearance(mut self, analyzer: Arc<dyn AppearanceAnalyzer + Send + Sync>) -> Self {
+        self.appearance = analyzer;
+        self
     }
 
     /// Opt in to the face pass by supplying a detector (Design Law 7: this is

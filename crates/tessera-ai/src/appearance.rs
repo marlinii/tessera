@@ -1,0 +1,695 @@
+//! The appearance pass (spec §6 Pass 2 — deep scan): aesthetic scoring,
+//! dominant colors, and screenshot/document classification.
+//!
+//! Everything here is arithmetic over pixels — no model weights, no
+//! downloads — but it lives in `tessera-ai` because it is Pass 2 enrichment
+//! (the Pro tier), keeping `core`/`index`/`store` free of it. The
+//! [`AppearanceAnalyzer`] seam is still a seam: a learned aesthetic scorer
+//! (NIMA-class) can replace [`PixelAnalyzer`] later and re-run the pass by
+//! bumping `pass_version`, with no re-ingest.
+//!
+//! Three things fall out of the pass:
+//! - **Highlights** — `aesthetic` ranks a photo the owner would actually show.
+//! - **Color search** — dominant colors are stored by name and folded into
+//!   FTS, so "the red truck" is a keyword query with zero AI in the path.
+//! - **Sensitivity auto-tiering** (spec §9.1) — documents, and screenshots
+//!   dense enough to be conversations, are promoted `personal → sensitive`.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use image::imageops::FilterType;
+use image::DynamicImage;
+use tessera_core::{
+    AppearanceStore, MediaKind, NewAppearance, OcrStore, PhotoId, PhotoStore, Result,
+    SensitivityTier, Swatch,
+};
+
+/// Longest side of the working copy used for sharpness. Fixed so scores are
+/// comparable across a library of mixed resolutions.
+const DETAIL_SIDE: u32 = 512;
+
+/// Side of the square working copy used for color statistics. Small on
+/// purpose: dominant colors are a coarse question and this keeps the pass
+/// fast enough to run inline after a scan.
+const COLOR_SIDE: u32 = 128;
+
+/// A color has to cover at least this share of the frame to be "dominant".
+const MIN_COLOR_FRACTION: f32 = 0.08;
+
+/// At most this many dominant colors are kept per photo.
+const MAX_COLORS: usize = 3;
+
+/// Text regions needed before an image is considered a page of text.
+const DOCUMENT_REGION_COUNT: usize = 8;
+
+/// Share of near-white pixels that makes a text-dense image a document
+/// (paper, or a document-shaped screen) rather than a photo with signage.
+const PAPER_FRACTION: f32 = 0.5;
+
+/// Share of pixels in the few most common colors that marks an image as
+/// synthetic. Interface chrome is painted in exactly repeated fills, which
+/// puts a real capture near 1.0; measured against real photographs (including
+/// smooth skies and heavy JPEG smoothing) the worst offender reached 0.59, so
+/// this bar leaves photographs alone — the error that matters, since calling
+/// a photograph a screenshot takes it out of the owner's highlights.
+const FLATNESS_SCREENSHOT: f32 = 0.9;
+
+/// Phone screen sizes in portrait, a strong screenshot signal: phone
+/// *cameras* shoot 4:3 or 3:2 frames, never exactly the screen.
+///
+/// Two deliberate restrictions, both learned from real files:
+/// - Desktop resolutions are absent. `1920×1080`, `2560×1440` and `3840×2160`
+///   are the standard sizes photographs get exported and downloaded at — every
+///   wallpaper on this machine is one — so they say nothing about origin.
+/// - Portrait only, because a landscape match is the same mistake wearing a
+///   rotation: `1920×1080` is exactly `1080×1920` reversed. A landscape phone
+///   screenshot has to earn the label on flatness instead.
+const SCREEN_SIZES: &[(u32, u32)] = &[
+    (640, 1136),
+    (750, 1334),
+    (828, 1792),
+    (1080, 1920),
+    (1080, 2340),
+    (1080, 2400),
+    (1125, 2436),
+    (1170, 2532),
+    (1179, 2556),
+    (1242, 2688),
+    (1284, 2778),
+    (1290, 2796),
+    (1440, 2560),
+    (1440, 3200),
+];
+
+/// What the pass knows about a photo besides its pixels. Earlier passes have
+/// already run, so their facts are free signal: OCR tells a page of text from
+/// a landscape, and missing camera EXIF is what most screenshots look like.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct PhotoSignals {
+    /// How many text regions the OCR pass found.
+    pub ocr_regions: usize,
+    /// Whether EXIF carries camera fields (make, model, exposure, lens).
+    pub has_camera_exif: bool,
+}
+
+/// Scores a photo's appearance: quality, color, and what kind of image it is.
+/// The default implementation is [`PixelAnalyzer`]; a learned scorer is the
+/// obvious swap (spec §12).
+pub trait AppearanceAnalyzer {
+    /// The appearance-pass revision. Bumping it marks every stored analysis
+    /// stale, so a better scorer re-runs the library with no re-ingest.
+    fn pass_version(&self) -> i64 {
+        1
+    }
+
+    /// Analyze one image, given the facts earlier passes found.
+    ///
+    /// `path` accompanies the decoded pixels so implementations that key off
+    /// the file (or a model that wants the original bytes) can use it.
+    fn analyze(
+        &self,
+        path: &Path,
+        image: &DynamicImage,
+        signals: PhotoSignals,
+    ) -> Result<NewAppearance>;
+}
+
+/// Appearance from pixel statistics alone: focus from high-frequency energy,
+/// exposure from the luma histogram, color from a quantized palette, and
+/// kind from flatness + screen geometry + the OCR signal.
+#[derive(Clone, Debug, Default)]
+pub struct PixelAnalyzer;
+
+impl PixelAnalyzer {
+    /// Create the analyzer.
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl AppearanceAnalyzer for PixelAnalyzer {
+    fn analyze(
+        &self,
+        _path: &Path,
+        image: &DynamicImage,
+        signals: PhotoSignals,
+    ) -> Result<NewAppearance> {
+        let (width, height) = (image.width(), image.height());
+        let sharpness = sharpness(image);
+        let color = color_stats(image);
+        let exposure = exposure(color.mean_luma, color.clipped);
+        let colorfulness = color.colorfulness;
+
+        // Small images are rarely highlight material even when they score
+        // well: a saved web thumbnail should not outrank a real photograph.
+        let megapixels = (width as f32 * height as f32) / 1_000_000.0;
+        let resolution_factor = (megapixels / 2.0).sqrt().clamp(0.6, 1.0);
+        let aesthetic = ((0.45 * sharpness + 0.35 * exposure + 0.20 * colorfulness)
+            * resolution_factor)
+            .clamp(0.0, 1.0);
+
+        let kind = classify(width, height, &color, signals);
+
+        Ok(NewAppearance {
+            kind,
+            sharpness,
+            exposure,
+            colorfulness,
+            aesthetic,
+            colors: color.swatches,
+        })
+    }
+}
+
+/// Decide what kind of image this is (photograph, screenshot, document).
+///
+/// Document wins over screenshot: a screenshotted bank statement is a
+/// document, and tiering it as one is the privacy-safe direction.
+fn classify(width: u32, height: u32, color: &ColorStats, signals: PhotoSignals) -> MediaKind {
+    let text_dense = signals.ocr_regions >= DOCUMENT_REGION_COUNT;
+    if text_dense && color.paper >= PAPER_FRACTION {
+        return MediaKind::Document;
+    }
+    let screen_sized = height > width && SCREEN_SIZES.contains(&(width, height));
+    if !signals.has_camera_exif && (screen_sized || color.flatness >= FLATNESS_SCREENSHOT) {
+        return MediaKind::Screenshot;
+    }
+    MediaKind::Photo
+}
+
+/// Whether a photo's classification marks it `sensitive` (spec §9.1).
+///
+/// Documents always: IDs, statements, prescriptions and forms are exactly
+/// the category the spec names. Screenshots only when they carry enough text
+/// to be a conversation — a screenshotted meme is not sensitive, and
+/// over-promoting would train the owner to ignore the tier.
+pub fn looks_sensitive(kind: MediaKind, ocr_regions: usize) -> bool {
+    match kind {
+        MediaKind::Document => true,
+        MediaKind::Screenshot => ocr_regions >= DOCUMENT_REGION_COUNT,
+        MediaKind::Photo => false,
+    }
+}
+
+/// Focus measure in `0.0..=1.0`: the variance of a Laplacian over the
+/// grayscale working copy, squashed into a score. Blur removes the
+/// high-frequency energy this responds to.
+fn sharpness(image: &DynamicImage) -> f32 {
+    let work = if image.width().max(image.height()) > DETAIL_SIDE {
+        image.resize(DETAIL_SIDE, DETAIL_SIDE, FilterType::Triangle)
+    } else {
+        image.clone()
+    };
+    let gray = work.to_luma8();
+    let (w, h) = (gray.width() as usize, gray.height() as usize);
+    if w < 3 || h < 3 {
+        return 0.0;
+    }
+    let px = gray.as_raw();
+    let mut sum = 0.0f64;
+    let mut sum_sq = 0.0f64;
+    let mut n = 0u32;
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let at = |dx: usize, dy: usize| px[(y + dy - 1) * w + (x + dx - 1)] as f64;
+            let lap = 4.0 * at(1, 1) - at(0, 1) - at(2, 1) - at(1, 0) - at(1, 2);
+            sum += lap;
+            sum_sq += lap * lap;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return 0.0;
+    }
+    let mean = sum / n as f64;
+    let variance = (sum_sq / n as f64) - mean * mean;
+    // Saturating curve: ~0.5 at variance 300, approaching 1 for crisp detail.
+    (variance / (variance + 300.0)).clamp(0.0, 1.0) as f32
+}
+
+/// Exposure quality in `0.0..=1.0` from mean luma and how much of the frame
+/// is crushed or blown. Both a black frame and a white one score 0.
+fn exposure(mean_luma: f32, clipped: f32) -> f32 {
+    let balance = 1.0 - (2.0 * (mean_luma - 0.5).abs()).min(1.0);
+    let penalty = (clipped - 0.05).max(0.0) * 2.0;
+    (balance - penalty).clamp(0.0, 1.0)
+}
+
+/// Color-derived statistics, all from one pass over a small working copy.
+struct ColorStats {
+    /// Mean luma in `0.0..=1.0`.
+    mean_luma: f32,
+    /// Share of pixels crushed to black or blown to white.
+    clipped: f32,
+    /// Hasler–Süsstrunk colorfulness, normalized to `0.0..=1.0`.
+    colorfulness: f32,
+    /// Share of pixels in the most common quantized colors (high = synthetic).
+    flatness: f32,
+    /// Share of near-white, near-neutral pixels (paper).
+    paper: f32,
+    /// Dominant colors, largest share first.
+    swatches: Vec<Swatch>,
+}
+
+/// One pass over a `COLOR_SIDE`-square copy producing every color statistic.
+///
+/// Sampled with nearest-neighbor rather than an averaging filter: an
+/// interpolating resize invents intermediate values, which would erase the
+/// exactly-repeated fills that separate a screen capture from a photograph.
+fn color_stats(image: &DynamicImage) -> ColorStats {
+    let work = image
+        .resize_exact(COLOR_SIDE, COLOR_SIDE, FilterType::Nearest)
+        .to_rgb8();
+    let total = (COLOR_SIDE * COLOR_SIDE) as f32;
+
+    let mut luma_sum = 0.0f64;
+    let mut clipped = 0u32;
+    let mut paper = 0u32;
+    let mut rg_sum = 0.0f64;
+    let mut rg_sq = 0.0f64;
+    let mut yb_sum = 0.0f64;
+    let mut yb_sq = 0.0f64;
+    // 6 bits per channel: tolerant of the few levels of noise a re-encoded
+    // screenshot picks up, tight enough that photographic grain scatters
+    // across many bins instead of collapsing into one.
+    let mut bins: HashMap<u32, u32> = HashMap::new();
+    // Per-vocabulary-name accumulators: (count, r_sum, g_sum, b_sum).
+    let mut names: Vec<(&'static str, u32, u64, u64, u64)> = Vec::new();
+
+    for p in work.pixels() {
+        let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+        let luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
+        luma_sum += luma as f64;
+        if !(0.02..=0.98).contains(&luma) {
+            clipped += 1;
+        }
+
+        let (hue, sat, val) = rgb_to_hsv(p[0], p[1], p[2]);
+        if val > 0.75 && sat < 0.15 {
+            paper += 1;
+        }
+
+        let rg = r - g;
+        let yb = 0.5 * (r + g) - b;
+        rg_sum += rg as f64;
+        rg_sq += (rg * rg) as f64;
+        yb_sum += yb as f64;
+        yb_sq += (yb * yb) as f64;
+
+        let bin = ((p[0] as u32 >> 2) << 12) | ((p[1] as u32 >> 2) << 6) | (p[2] as u32 >> 2);
+        *bins.entry(bin).or_insert(0) += 1;
+
+        let name = color_name(hue, sat, val);
+        match names.iter_mut().find(|e| e.0 == name) {
+            Some(e) => {
+                e.1 += 1;
+                e.2 += p[0] as u64;
+                e.3 += p[1] as u64;
+                e.4 += p[2] as u64;
+            }
+            None => names.push((name, 1, p[0] as u64, p[1] as u64, p[2] as u64)),
+        }
+    }
+
+    let n = total as f64;
+    let rg_var = (rg_sq / n) - (rg_sum / n).powi(2);
+    let yb_var = (yb_sq / n) - (yb_sum / n).powi(2);
+    let colorfulness = ((rg_var.max(0.0) + yb_var.max(0.0)).sqrt()
+        + 0.3 * ((rg_sum / n).powi(2) + (yb_sum / n).powi(2)).sqrt())
+        / 110.0;
+
+    let mut counts: Vec<u32> = bins.into_values().collect();
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    let flatness = counts.iter().take(8).sum::<u32>() as f32 / total;
+
+    names.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    let swatches = names
+        .iter()
+        .take(MAX_COLORS)
+        .filter(|e| e.1 as f32 / total >= MIN_COLOR_FRACTION)
+        .map(|&(name, count, r, g, b)| {
+            let c = count as u64;
+            Swatch {
+                name: name.to_string(),
+                hex: format!(
+                    "#{:02x}{:02x}{:02x}",
+                    (r / c) as u8,
+                    (g / c) as u8,
+                    (b / c) as u8
+                ),
+                fraction: count as f32 / total,
+            }
+        })
+        .collect();
+
+    ColorStats {
+        mean_luma: (luma_sum / n) as f32,
+        clipped: clipped as f32 / total,
+        colorfulness: colorfulness.clamp(0.0, 1.0) as f32,
+        flatness,
+        paper: paper as f32 / total,
+        swatches,
+    }
+}
+
+/// RGB → HSV with hue in degrees, saturation and value in `0.0..=1.0`.
+fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
+    let (r, g, b) = (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let delta = max - min;
+    let hue = if delta <= f32::EPSILON {
+        0.0
+    } else if max == r {
+        60.0 * (((g - b) / delta) % 6.0)
+    } else if max == g {
+        60.0 * (((b - r) / delta) + 2.0)
+    } else {
+        60.0 * (((r - g) / delta) + 4.0)
+    };
+    let hue = if hue < 0.0 { hue + 360.0 } else { hue };
+    let sat = if max <= f32::EPSILON {
+        0.0
+    } else {
+        delta / max
+    };
+    (hue, sat, max)
+}
+
+/// The color vocabulary: the word a person would use, which is also the word
+/// they would type into search. Deliberately small — "teal" is findable,
+/// "medium aquamarine" is not.
+fn color_name(hue: f32, sat: f32, val: f32) -> &'static str {
+    if val < 0.15 {
+        return "black";
+    }
+    if sat < 0.12 {
+        return if val > 0.82 {
+            "white"
+        } else if val > 0.35 {
+            "gray"
+        } else {
+            "black"
+        };
+    }
+    // Warm hues go muddy (brown) when dark, and pale (beige) when washed out —
+    // skin, sand, wood and walls all land here, and calling them "orange"
+    // would make color search useless.
+    if (15.0..60.0).contains(&hue) {
+        if val < 0.55 {
+            return "brown";
+        }
+        if sat < 0.35 {
+            return "beige";
+        }
+    } else if !(60.0..330.0).contains(&hue) && val < 0.45 {
+        return "brown";
+    }
+    match hue {
+        h if !(15.0..345.0).contains(&h) => "red",
+        h if h < 45.0 => "orange",
+        h if h < 70.0 => "yellow",
+        h if h < 165.0 => "green",
+        h if h < 200.0 => "teal",
+        h if h < 255.0 => "blue",
+        h if h < 290.0 => "purple",
+        _ => "pink",
+    }
+}
+
+/// EXIF tags only a camera writes. Their absence is the strongest cheap
+/// signal that an image came off a screen rather than a sensor.
+const CAMERA_EXIF_KEYS: &[&str] = &[
+    "make",
+    "model",
+    "exposuretime",
+    "fnumber",
+    "focallength",
+    "lensmodel",
+    "lensmake",
+    "photographicsensitivity",
+    "isospeedratings",
+];
+
+/// What one run of the appearance pass did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct AppearanceReport {
+    /// Photos analyzed.
+    pub analyzed: u64,
+    /// Photos classified as screenshots.
+    pub screenshots: u64,
+    /// Photos classified as documents.
+    pub documents: u64,
+    /// Photos auto-promoted to the `sensitive` tier (spec §9.1).
+    pub tiered_sensitive: u64,
+}
+
+/// Ties an [`AppearanceAnalyzer`] to a store that is a [`PhotoStore`], an
+/// [`AppearanceStore`], and an [`OcrStore`] (the pass reads the OCR facts as
+/// classification signal). `A` may be a trait object, so the daemon can hold
+/// a boxed analyzer chosen at runtime.
+pub struct AppearanceIndex<'a, A: ?Sized, S> {
+    analyzer: &'a A,
+    store: &'a S,
+}
+
+impl<'a, A, S> AppearanceIndex<'a, A, S>
+where
+    A: AppearanceAnalyzer + ?Sized,
+    S: PhotoStore + AppearanceStore + OcrStore,
+{
+    /// Create the appearance pass over `analyzer` and `store`.
+    pub fn new(analyzer: &'a A, store: &'a S) -> Self {
+        Self { analyzer, store }
+    }
+
+    /// Photos still needing analysis at the current pass version.
+    pub fn pending(&self) -> Result<Vec<PhotoId>> {
+        self.store
+            .photos_needing_appearance(self.analyzer.pass_version(), usize::MAX)
+    }
+
+    /// Analyze up to `batch` pending photos. Files that can't be decoded are
+    /// skipped (they'll retry next pass).
+    pub fn index_pending(&self, batch: usize) -> Result<AppearanceReport> {
+        self.index_pending_with(batch, |_, _| {})
+    }
+
+    /// Like [`AppearanceIndex::index_pending`], invoking `on_photo` for each
+    /// analyzed photo (for progress reporting).
+    pub fn index_pending_with(
+        &self,
+        batch: usize,
+        mut on_photo: impl FnMut(PhotoId, &NewAppearance),
+    ) -> Result<AppearanceReport> {
+        let version = self.analyzer.pass_version();
+        let ids = self.store.photos_needing_appearance(version, batch)?;
+        let mut report = AppearanceReport::default();
+        for id in ids {
+            let Some(photo) = self.store.get_photo(id)? else {
+                continue;
+            };
+            let Ok(image) = image::open(&photo.file_path) else {
+                continue;
+            };
+            let ocr_regions = self.store.ocr_for(id)?.len();
+            let has_camera_exif = self.store.list_exif(id)?.iter().any(|e| {
+                let key = e.key.to_lowercase().replace(' ', "");
+                CAMERA_EXIF_KEYS.contains(&key.as_str())
+            });
+            let signals = PhotoSignals {
+                ocr_regions,
+                has_camera_exif,
+            };
+            let appearance = self
+                .analyzer
+                .analyze(Path::new(&photo.file_path), &image, signals)?;
+            self.store.put_appearance(id, version, &appearance)?;
+
+            report.analyzed += 1;
+            match appearance.kind {
+                MediaKind::Screenshot => report.screenshots += 1,
+                MediaKind::Document => report.documents += 1,
+                MediaKind::Photo => {}
+            }
+            on_photo(id, &appearance);
+
+            // Auto-tiering only ever promotes the default tier; a tier the
+            // user chose (or a vault) is never touched.
+            if photo.sensitivity_tier == SensitivityTier::Personal
+                && looks_sensitive(appearance.kind, ocr_regions)
+            {
+                self.store.set_sensitivity(id, SensitivityTier::Sensitive)?;
+                report.tiered_sensitive += 1;
+            }
+        }
+        Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{Rgb, RgbImage};
+
+    fn solid(w: u32, h: u32, rgb: [u8; 3]) -> DynamicImage {
+        DynamicImage::ImageRgb8(RgbImage::from_pixel(w, h, Rgb(rgb)))
+    }
+
+    /// A deterministic pseudo-photo: fine-grained noise over a color ramp, so
+    /// it has both high-frequency detail and a spread of colors.
+    fn noisy(w: u32, h: u32) -> DynamicImage {
+        let mut img = RgbImage::new(w, h);
+        let mut seed = 0x243f_6a88u32;
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let n = (seed >> 16) as u8;
+            *px = Rgb([(x as u8).wrapping_add(n), (y as u8).wrapping_add(n >> 1), n]);
+        }
+        DynamicImage::ImageRgb8(img)
+    }
+
+    fn analyze(image: &DynamicImage, signals: PhotoSignals) -> NewAppearance {
+        PixelAnalyzer::new()
+            .analyze(Path::new("/x/photo.jpg"), image, signals)
+            .unwrap()
+    }
+
+    #[test]
+    fn names_the_obvious_colors() {
+        for (rgb, want) in [
+            ([220u8, 30, 30], "red"),
+            ([30, 180, 60], "green"),
+            ([40, 70, 210], "blue"),
+            ([250, 250, 250], "white"),
+            ([8, 8, 8], "black"),
+            ([128, 128, 128], "gray"),
+            ([120, 75, 30], "brown"),
+            ([230, 210, 180], "beige"),
+            ([20, 180, 190], "teal"),
+        ] {
+            let out = analyze(&solid(64, 64, rgb), PhotoSignals::default());
+            assert_eq!(out.colors.len(), 1, "{want}: one dominant color");
+            assert_eq!(out.colors[0].name, want, "rgb {rgb:?}");
+            assert!((out.colors[0].fraction - 1.0).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn swatch_hex_is_the_actual_color() {
+        let out = analyze(&solid(64, 64, [220, 30, 30]), PhotoSignals::default());
+        assert_eq!(out.colors[0].hex, "#dc1e1e");
+    }
+
+    #[test]
+    fn blur_lowers_sharpness_and_aesthetic() {
+        let sharp = noisy(600, 400);
+        let blurred = DynamicImage::ImageRgb8(image::imageops::blur(&sharp.to_rgb8(), 4.0));
+        let sharp = analyze(&sharp, PhotoSignals::default());
+        let blurred = analyze(&blurred, PhotoSignals::default());
+        assert!(
+            sharp.sharpness > blurred.sharpness + 0.2,
+            "sharp {} vs blurred {}",
+            sharp.sharpness,
+            blurred.sharpness
+        );
+        assert!(sharp.aesthetic > blurred.aesthetic);
+    }
+
+    #[test]
+    fn black_and_white_frames_score_badly() {
+        let black = analyze(&solid(600, 400, [0, 0, 0]), PhotoSignals::default());
+        let white = analyze(&solid(600, 400, [255, 255, 255]), PhotoSignals::default());
+        assert_eq!(black.exposure, 0.0);
+        assert_eq!(white.exposure, 0.0);
+        assert!(black.aesthetic < 0.1);
+        assert!(white.aesthetic < 0.1);
+    }
+
+    #[test]
+    fn photo_with_camera_exif_is_never_a_screenshot() {
+        // Flat pixels *and* phone-screen dimensions — but a camera took it.
+        let flat = solid(1080, 1920, [90, 140, 200]);
+        let with_camera = analyze(
+            &flat,
+            PhotoSignals {
+                ocr_regions: 0,
+                has_camera_exif: true,
+            },
+        );
+        assert_eq!(with_camera.kind, MediaKind::Photo);
+
+        let without = analyze(&flat, PhotoSignals::default());
+        assert_eq!(without.kind, MediaKind::Screenshot);
+    }
+
+    #[test]
+    fn flat_synthetic_image_is_a_screenshot() {
+        // Not a screen-sized frame, but almost all pixels are two flat fills.
+        let mut img = RgbImage::from_pixel(900, 700, Rgb([245, 245, 247]));
+        for (_, y, px) in img.enumerate_pixels_mut() {
+            if y < 80 {
+                *px = Rgb([30, 30, 40]);
+            }
+        }
+        let out = analyze(&DynamicImage::ImageRgb8(img), PhotoSignals::default());
+        assert_eq!(out.kind, MediaKind::Screenshot);
+        // …while a noisy photograph of the same size is not.
+        let photo = analyze(&noisy(900, 700), PhotoSignals::default());
+        assert_eq!(photo.kind, MediaKind::Photo);
+    }
+
+    /// Regression: a smooth, softly-lit photograph exported at a standard
+    /// desktop resolution — exactly what a wallpaper or a shared download
+    /// looks like. Real images of this shape were read as screenshots when
+    /// desktop sizes counted as evidence and the flatness bar sat at 0.55.
+    #[test]
+    fn a_smooth_photo_at_desktop_resolution_is_still_a_photo() {
+        let (w, h) = (1920u32, 1080u32);
+        let mut img = RgbImage::new(w, h);
+        let mut seed = 0x51ed_2701u32;
+        for (x, y, px) in img.enumerate_pixels_mut() {
+            // A sky-like vertical gradient with a little sensor grain.
+            let sky = 120.0 + 90.0 * (1.0 - y as f32 / h as f32) + 12.0 * (x as f32 / w as f32);
+            let mut ch = [0u8; 3];
+            for (i, out) in ch.iter_mut().enumerate() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let grain = ((seed >> 16) & 0xff) as i32 - 128;
+                let tint = [0.82, 0.9, 1.0][i];
+                *out = (sky * tint + grain as f32 * 4.0 / 128.0).clamp(0.0, 255.0) as u8;
+            }
+            *px = Rgb(ch);
+        }
+        let out = analyze(&DynamicImage::ImageRgb8(img), PhotoSignals::default());
+        assert_eq!(out.kind, MediaKind::Photo);
+    }
+
+    #[test]
+    fn text_dense_paper_is_a_document() {
+        let paper = solid(1200, 1600, [250, 249, 246]);
+        let signals = PhotoSignals {
+            ocr_regions: 20,
+            has_camera_exif: true,
+        };
+        assert_eq!(analyze(&paper, signals).kind, MediaKind::Document);
+
+        // A photograph with a couple of signs in it is not a document.
+        let scene = noisy(1200, 1600);
+        let signs = PhotoSignals {
+            ocr_regions: 3,
+            has_camera_exif: true,
+        };
+        assert_eq!(analyze(&scene, signs).kind, MediaKind::Photo);
+    }
+
+    #[test]
+    fn sensitivity_follows_classification() {
+        // Documents always; screenshots only when text-dense enough to be a
+        // conversation; photographs never.
+        assert!(looks_sensitive(MediaKind::Document, 0));
+        assert!(looks_sensitive(MediaKind::Screenshot, 12));
+        assert!(!looks_sensitive(MediaKind::Screenshot, 2));
+        assert!(!looks_sensitive(MediaKind::Photo, 40));
+    }
+}

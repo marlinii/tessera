@@ -12,6 +12,7 @@
 //! downloads.
 #![forbid(unsafe_code)]
 
+pub mod appearance;
 pub mod caption;
 pub mod embedder;
 pub mod face;
@@ -29,6 +30,9 @@ pub mod moondream;
 #[cfg(feature = "ocr")]
 pub mod ocrs_reader;
 
+pub use appearance::{
+    AppearanceAnalyzer, AppearanceIndex, AppearanceReport, PhotoSignals, PixelAnalyzer,
+};
 pub use caption::{CaptionIndex, Captioner, MockCaptioner};
 pub use embedder::{Embedder, MockEmbedder};
 pub use face::{FaceDetector, FaceIndex, FaceReport, MockFaceDetector};
