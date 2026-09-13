@@ -4,6 +4,7 @@ import { api } from './api';
 import type {
   Album,
   BrainEvent,
+  ColorCount,
   Overview,
   Person,
   Rollup,
@@ -16,6 +17,7 @@ import { AlbumsPanel } from './components/Albums';
 
 type View =
   | { kind: 'timeline' }
+  | { kind: 'highlights' }
   | { kind: 'search'; query: string }
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
@@ -37,10 +39,12 @@ export default function App() {
     albums: 0,
     entities: 0,
     events: 0,
+    kinds: [],
   });
   const [albums, setAlbums] = useState<Album[]>([]);
   const [events, setEvents] = useState<BrainEvent[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
+  const [colors, setColors] = useState<ColorCount[]>([]);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -65,6 +69,20 @@ export default function App() {
     api
       .people()
       .then((r) => setPeople(r.people))
+      .catch(() => undefined);
+  }, []);
+
+  const loadColors = useCallback((): void => {
+    api.colors().then(setColors).catch(() => undefined);
+  }, []);
+
+  const showHighlights = useCallback((): void => {
+    api
+      .highlights()
+      .then((p) => {
+        setPhotos(p);
+        setView({ kind: 'highlights' });
+      })
       .catch(() => undefined);
   }, []);
 
@@ -146,8 +164,9 @@ export default function App() {
     loadAlbums();
     loadEvents();
     loadPeople();
+    loadColors();
     showTimeline();
-  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, showTimeline]);
+  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, loadColors, showTimeline]);
 
   useEffect(() => {
     const es = api.subscribe((e: ServerEvent) => {
@@ -175,6 +194,20 @@ export default function App() {
             `Text pass done — ${e.with_text} of ${e.scanned} photos have text` +
             (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
         });
+        window.setTimeout(() => setScan(null), 5000);
+      } else if (e.type === 'appearance_started') {
+        setScan({ active: true, text: `Looking at ${e.pending} photos…` });
+      } else if (e.type === 'appearance_complete') {
+        const strays = e.screenshots + e.documents;
+        setScan({
+          active: false,
+          text:
+            `Appearance done — ${e.analyzed} analyzed` +
+            (strays > 0 ? `, ${e.screenshots} screenshots, ${e.documents} documents` : '') +
+            (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
+        });
+        refreshOverview();
+        loadColors();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'objects_started') {
         setScan({ active: true, text: `Detecting objects in ${e.pending} photos…` });
@@ -214,7 +247,12 @@ export default function App() {
       }
     });
     return () => es.close();
-  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, showTimeline]);
+  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, loadColors, showTimeline]);
+
+  const kindCount = (kind: string): number =>
+    overview.kinds.find((k) => k.kind === kind)?.photos ?? 0;
+  const screenshots = kindCount('screenshot');
+  const documents = kindCount('document');
 
   const onSubmitSearch = (e: FormEvent): void => {
     e.preventDefault();
@@ -232,13 +270,15 @@ export default function App() {
   const heading =
     view.kind === 'timeline'
       ? 'Timeline'
-      : view.kind === 'search'
-        ? `Search: “${view.query}”`
-        : view.kind === 'event'
-          ? view.event.title
-          : view.kind === 'person'
-            ? (view.person.display_name ?? `Person ${view.person.cluster_id}`)
-            : view.album.name;
+      : view.kind === 'highlights'
+        ? 'Highlights'
+        : view.kind === 'search'
+          ? `Search: “${view.query}”`
+          : view.kind === 'event'
+            ? view.event.title
+            : view.kind === 'person'
+              ? (view.person.display_name ?? `Person ${view.person.cluster_id}`)
+              : view.album.name;
 
   return (
     <div className="app">
@@ -273,6 +313,8 @@ export default function App() {
         </form>
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
+          {screenshots > 0 ? ` · ${screenshots} screenshots` : ''}
+          {documents > 0 ? ` · ${documents} documents` : ''}
         </div>
       </header>
 
@@ -287,14 +329,21 @@ export default function App() {
           albums={albums}
           events={events}
           people={people}
+          colors={colors}
           activeId={view.kind === 'album' ? view.album.id : null}
           activeEventId={view.kind === 'event' ? view.event.id : null}
           activePersonId={view.kind === 'person' ? view.person.cluster_id : null}
           isTimeline={view.kind === 'timeline' || view.kind === 'search'}
+          isHighlights={view.kind === 'highlights'}
           onTimeline={showTimeline}
+          onHighlights={showHighlights}
           onOpen={openAlbum}
           onOpenEvent={openEvent}
           onOpenPerson={openPerson}
+          onOpenColor={(name) => {
+            setQueryInput(name);
+            runSearch(name, false);
+          }}
           onCreate={createAlbum}
         />
         <main className="content">

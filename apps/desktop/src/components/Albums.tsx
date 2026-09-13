@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 
-import type { Album, BrainEvent, Person } from '../types';
+import type { Album, BrainEvent, ColorCount, Person } from '../types';
 
 const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
   trip: '🧳',
@@ -13,27 +13,35 @@ export function AlbumsPanel({
   albums,
   events,
   people,
+  colors,
   activeId,
   activeEventId,
   activePersonId,
   isTimeline,
+  isHighlights,
   onTimeline,
+  onHighlights,
   onOpen,
   onOpenEvent,
   onOpenPerson,
+  onOpenColor,
   onCreate,
 }: {
   albums: Album[];
   events: BrainEvent[];
   people: Person[];
+  colors: ColorCount[];
   activeId: number | null;
   activeEventId: number | null;
   activePersonId: number | null;
   isTimeline: boolean;
+  isHighlights: boolean;
   onTimeline: () => void;
+  onHighlights: () => void;
   onOpen: (a: Album) => void;
   onOpenEvent: (e: BrainEvent) => void;
   onOpenPerson: (p: Person) => void;
+  onOpenColor: (name: string) => void;
   onCreate: (name: string) => void;
 }) {
   const [name, setName] = useState('');
@@ -52,6 +60,26 @@ export function AlbumsPanel({
       <button className={`navitem ${isTimeline ? 'active' : ''}`} onClick={onTimeline}>
         📸 Timeline
       </button>
+      <button className={`navitem ${isHighlights ? 'active' : ''}`} onClick={onHighlights}>
+        ✨ Highlights
+      </button>
+      {colors.length > 0 ? (
+        <>
+          <div className="side-h">Colors</div>
+          <div className="palette">
+            {colors.map((c) => (
+              <button
+                key={c.name}
+                className="swatch"
+                style={{ background: c.hex }}
+                title={`${c.name} — ${c.photos} photos`}
+                aria-label={`${c.name}, ${c.photos} photos`}
+                onClick={() => onOpenColor(c.name)}
+              />
+            ))}
+          </div>
+        </>
+      ) : null}
       {events.length > 0 ? (
         <>
           <div className="side-h">Events</div>

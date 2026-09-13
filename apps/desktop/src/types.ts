@@ -23,6 +23,20 @@ export interface Overview {
   albums: number;
   entities: number;
   events: number;
+  kinds: KindCount[];
+}
+
+/** How many photos are of each kind (photograph, screenshot, document). */
+export interface KindCount {
+  kind: MediaKind;
+  photos: number;
+}
+
+/** A dominant color across the library, with how many photos carry it. */
+export interface ColorCount {
+  name: string;
+  hex: string;
+  photos: number;
 }
 
 export interface Album {
@@ -59,6 +73,26 @@ export interface OcrRegionInfo {
   confidence: number;
 }
 
+/** What kind of image this is — photographs, or the synthetic strays. */
+export type MediaKind = 'photo' | 'screenshot' | 'document';
+
+/** One dominant color: a searchable name, the pixel value, the share. */
+export interface Swatch {
+  name: string;
+  hex: string;
+  fraction: number;
+}
+
+/** How a photo looks: quality scores, palette, and what kind of image it is. */
+export interface Appearance {
+  kind: MediaKind;
+  sharpness: number;
+  exposure: number;
+  colorfulness: number;
+  aesthetic: number;
+  colors: Swatch[];
+}
+
 /** A stored tag (AI object label or user keyword). */
 export interface TagInfo {
   tag: string;
@@ -73,6 +107,7 @@ export interface PhotoDetails {
   captions: CaptionInfo[];
   ocr: OcrRegionInfo[];
   tags: TagInfo[];
+  appearance: Appearance | null;
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */
@@ -119,6 +154,14 @@ export type ServerEvent =
   | { type: 'ocr_started'; pending: number }
   | { type: 'photo_text_found'; id: number; text: string }
   | { type: 'ocr_complete'; scanned: number; with_text: number; tiered_sensitive: number }
+  | { type: 'appearance_started'; pending: number }
+  | {
+      type: 'appearance_complete';
+      analyzed: number;
+      screenshots: number;
+      documents: number;
+      tiered_sensitive: number;
+    }
   | { type: 'objects_started'; pending: number }
   | { type: 'objects_complete'; scanned: number; tagged: number; labels: number }
   | { type: 'faces_started'; pending: number }

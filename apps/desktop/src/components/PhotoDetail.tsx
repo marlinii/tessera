@@ -54,6 +54,11 @@ export function PhotoDetail({
           {details ? (
             <>
               <div className="detail-path">{details.photo.file_path}</div>
+              {details.appearance && details.appearance.kind !== 'photo' ? (
+                <span className={`kindbadge ${details.appearance.kind}`}>
+                  {details.appearance.kind}
+                </span>
+              ) : null}
               {details.captions.length > 0 ? (
                 <p className="caption" title={details.captions[0].model}>
                   {details.captions[0].text}
@@ -69,6 +74,17 @@ export function PhotoDetail({
                       title={t.source}
                     >
                       {t.tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              {details.appearance && details.appearance.colors.length > 0 ? (
+                <div className="ocr">
+                  <div className="ocr-h">Colors</div>
+                  {details.appearance.colors.map((c) => (
+                    <span className="colorchip" key={c.name}>
+                      <i style={{ background: c.hex }} />
+                      {c.name} · {Math.round(c.fraction * 100)}%
                     </span>
                   ))}
                 </div>
@@ -105,6 +121,16 @@ export function PhotoDetail({
                 ) : null}
                 <dt>Type</dt>
                 <dd>{details.photo.mime}</dd>
+                {details.appearance ? (
+                  <>
+                    <dt>Quality</dt>
+                    <dd title="aesthetic · sharpness · exposure">
+                      {Math.round(details.appearance.aesthetic * 100)} ·{' '}
+                      {Math.round(details.appearance.sharpness * 100)} ·{' '}
+                      {Math.round(details.appearance.exposure * 100)}
+                    </dd>
+                  </>
+                ) : null}
               </dl>
 
               <div className="addrow">

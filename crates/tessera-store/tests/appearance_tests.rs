@@ -1,0 +1,214 @@
+//! Appearance storage: round-trip, pass-version staleness, highlights,
+//! palette/kind counts, and FTS folding of colors and kinds.
+
+use tessera_core::{
+    Appearance, AppearanceStore, ContentHash, MediaKind, NewAppearance, NewPhoto, PhotoStore,
+    Swatch, TagStore,
+};
+use tessera_store::SqliteStore;
+
+fn photo(seed: u8, path: &str) -> NewPhoto {
+    NewPhoto::new(ContentHash::from_bytes([seed; 32]), path, "image/jpeg")
+}
+
+fn swatch(name: &str, hex: &str, fraction: f32) -> Swatch {
+    Swatch {
+        name: name.to_string(),
+        hex: hex.to_string(),
+        fraction,
+    }
+}
+
+fn appearance(kind: MediaKind, aesthetic: f32, colors: Vec<Swatch>) -> NewAppearance {
+    NewAppearance {
+        kind,
+        sharpness: 0.5,
+        exposure: 0.6,
+        colorfulness: 0.4,
+        aesthetic,
+        colors,
+    }
+}
+
+#[test]
+fn round_trip_and_pass_version_staleness() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let p = store.insert_photo(&photo(1, "/x/truck.jpg")).unwrap();
+
+    assert_eq!(store.photos_needing_appearance(1, 10).unwrap(), vec![p]);
+    store
+        .put_appearance(
+            p,
+            1,
+            &appearance(
+                MediaKind::Photo,
+                0.8,
+                vec![
+                    swatch("Red", "#dc1e1e", 0.6),
+                    swatch("gray", "#808080", 0.2),
+                ],
+            ),
+        )
+        .unwrap();
+
+    let got: Appearance = store.appearance_for(p).unwrap().unwrap();
+    assert_eq!(got.photo_id, p);
+    assert_eq!(got.kind, MediaKind::Photo);
+    assert!((got.aesthetic - 0.8).abs() < 1e-6);
+    // Largest share first, names normalized lowercase.
+    let names: Vec<&str> = got.colors.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["red", "gray"]);
+    assert_eq!(got.colors[0].hex, "#dc1e1e");
+
+    // Done at v1, stale at v2 — a better analyzer re-runs with no re-ingest.
+    assert!(store.photos_needing_appearance(1, 10).unwrap().is_empty());
+    assert_eq!(store.photos_needing_appearance(2, 10).unwrap(), vec![p]);
+
+    // Re-analysis replaces the palette wholesale rather than accumulating.
+    store
+        .put_appearance(
+            p,
+            2,
+            &appearance(MediaKind::Photo, 0.9, vec![swatch("blue", "#2846d2", 0.9)]),
+        )
+        .unwrap();
+    let got = store.appearance_for(p).unwrap().unwrap();
+    let names: Vec<&str> = got.colors.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, vec!["blue"]);
+
+    assert!(store
+        .appearance_for(tessera_core::PhotoId(999))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn colors_and_non_photo_kinds_are_searchable() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let truck = store.insert_photo(&photo(1, "/x/a.jpg")).unwrap();
+    let shot = store.insert_photo(&photo(2, "/x/b.jpg")).unwrap();
+
+    store
+        .put_appearance(
+            truck,
+            1,
+            &appearance(MediaKind::Photo, 0.7, vec![swatch("red", "#dc1e1e", 0.7)]),
+        )
+        .unwrap();
+    store
+        .put_appearance(
+            shot,
+            1,
+            &appearance(
+                MediaKind::Screenshot,
+                0.3,
+                vec![swatch("white", "#f5f5f7", 0.8)],
+            ),
+        )
+        .unwrap();
+
+    // Color names and the synthetic kinds fold into FTS — zero AI at query time.
+    assert_eq!(store.search("red", 10).unwrap(), vec![truck]);
+    assert_eq!(store.search("screenshot", 10).unwrap(), vec![shot]);
+    // …but "photo" is not indexed: it would match every photograph.
+    assert!(store.search("photo", 10).unwrap().is_empty());
+
+    // Facts from other passes survive an appearance re-index.
+    store.add_user_tag(truck, "job-site").unwrap();
+    store
+        .put_appearance(
+            truck,
+            2,
+            &appearance(MediaKind::Photo, 0.7, vec![swatch("blue", "#2846d2", 0.7)]),
+        )
+        .unwrap();
+    assert_eq!(store.search("job-site", 10).unwrap(), vec![truck]);
+    assert_eq!(store.search("blue", 10).unwrap(), vec![truck]);
+    assert!(store.search("red", 10).unwrap().is_empty());
+}
+
+#[test]
+fn highlights_are_photographs_only_and_respect_the_vault() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let best = store.insert_photo(&photo(1, "/x/best.jpg")).unwrap();
+    let ok = store.insert_photo(&photo(2, "/x/ok.jpg")).unwrap();
+    let shot = store.insert_photo(&photo(3, "/x/shot.png")).unwrap();
+    let doc = store.insert_photo(&photo(4, "/x/doc.png")).unwrap();
+    let secret = store.insert_photo(&photo(5, "/x/secret.jpg")).unwrap();
+
+    store
+        .put_appearance(best, 1, &appearance(MediaKind::Photo, 0.9, vec![]))
+        .unwrap();
+    store
+        .put_appearance(ok, 1, &appearance(MediaKind::Photo, 0.5, vec![]))
+        .unwrap();
+    // Synthetic images can score well and still never headline a reel.
+    store
+        .put_appearance(shot, 1, &appearance(MediaKind::Screenshot, 0.99, vec![]))
+        .unwrap();
+    store
+        .put_appearance(doc, 1, &appearance(MediaKind::Document, 0.98, vec![]))
+        .unwrap();
+    store
+        .put_appearance(secret, 1, &appearance(MediaKind::Photo, 0.95, vec![]))
+        .unwrap();
+    store.set_vaulted(secret, true).unwrap();
+
+    assert_eq!(store.best_photos(10).unwrap(), vec![best, ok]);
+    assert_eq!(store.best_photos(1).unwrap(), vec![best]);
+}
+
+#[test]
+fn palette_and_kind_counts_exclude_the_vault() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let a = store.insert_photo(&photo(1, "/x/a.jpg")).unwrap();
+    let b = store.insert_photo(&photo(2, "/x/b.jpg")).unwrap();
+    let hidden = store.insert_photo(&photo(3, "/x/h.jpg")).unwrap();
+
+    store
+        .put_appearance(
+            a,
+            1,
+            &appearance(
+                MediaKind::Photo,
+                0.7,
+                vec![
+                    swatch("green", "#2fb43c", 0.5),
+                    swatch("blue", "#2846d2", 0.2),
+                ],
+            ),
+        )
+        .unwrap();
+    store
+        .put_appearance(
+            b,
+            1,
+            &appearance(
+                MediaKind::Screenshot,
+                0.4,
+                vec![swatch("green", "#1f7a2a", 0.9)],
+            ),
+        )
+        .unwrap();
+    store
+        .put_appearance(
+            hidden,
+            1,
+            &appearance(MediaKind::Photo, 0.8, vec![swatch("red", "#dc1e1e", 0.9)]),
+        )
+        .unwrap();
+    store.set_vaulted(hidden, true).unwrap();
+
+    let colors = store.color_counts(10).unwrap();
+    let view: Vec<(&str, u64)> = colors.iter().map(|c| (c.name.as_str(), c.photos)).collect();
+    assert_eq!(view, vec![("green", 2), ("blue", 1)]);
+    // The representative hex comes from the photo where the color covers most.
+    assert_eq!(colors[0].hex, "#1f7a2a");
+
+    let kinds = store.kind_counts().unwrap();
+    let view: Vec<(MediaKind, u64)> = kinds.iter().map(|k| (k.kind, k.photos)).collect();
+    assert_eq!(
+        view,
+        vec![(MediaKind::Photo, 1), (MediaKind::Screenshot, 1)]
+    );
+}

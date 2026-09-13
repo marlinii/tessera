@@ -8,8 +8,8 @@
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore, Photo, PhotoId,
-    PhotoStore, RollupScope, SensitivityTier, TagStore, VectorStore,
+    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore, Photo,
+    PhotoId, PhotoStore, RollupScope, SensitivityTier, TagStore, VectorStore,
 };
 
 /// How a tool call failed.
@@ -41,6 +41,7 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_photo_details"
             | "get_events"
             | "get_timeline"
+            | "get_highlights"
             | "find_similar"
     )
 }
@@ -79,7 +80,7 @@ pub fn definitions() -> Value {
         },
         {
             "name": "get_photo_details",
-            "description": "All facts for one photo: EXIF, location, stored captions, and text read out of the image (OCR).",
+            "description": "All facts for one photo: EXIF, location, stored captions, text read out of the image (OCR), tags, and appearance (kind, dominant colors, aesthetic score).",
             "inputSchema": {
                 "type": "object",
                 "properties": { "id": { "type": "integer" } },
@@ -103,6 +104,16 @@ pub fn definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "limit": { "type": "integer", "description": "Max results (default 50)." },
+                },
+            },
+        },
+        {
+            "name": "get_highlights",
+            "description": "The best-looking photographs, highest aesthetic score first — the reel to show someone. Screenshots and documents are never included. Use this when asked for \"good\" or \"best\" photos rather than filtering search results yourself.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "description": "Max results (default 20)." },
                 },
             },
         },
@@ -215,7 +226,8 @@ where
         + BrainStore
         + VectorStore
         + FaceStore
-        + TagStore,
+        + TagStore
+        + AppearanceStore,
 {
     match name {
         "get_overview" => get_overview(store),
@@ -224,6 +236,7 @@ where
         "get_photo_details" => get_photo_details(store, args),
         "get_events" => get_events(store, args),
         "get_timeline" => get_timeline(store, args),
+        "get_highlights" => get_highlights(store, args),
         "find_similar" => find_similar(store, args),
         "get_person_clusters" => get_person_clusters(store),
         "get_person" => get_person(store, args),
@@ -310,7 +323,7 @@ fn search_photos<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     Ok(json!({ "photos": out }))
 }
 
-fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore>(
+fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore + AppearanceStore>(
     store: &S,
     args: &Value,
 ) -> ToolResult {
@@ -335,7 +348,21 @@ fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore>(
         "captions": captions,
         "ocr": ocr,
         "tags": store.tags_for(id)?,
+        "appearance": store.appearance_for(id)?,
     }))
+}
+
+/// The highlight reel. Ranking happened at write time (Design Law 4), so this
+/// is a cheap ordered read rather than something the agent has to judge.
+fn get_highlights<S: PhotoStore + AppearanceStore>(store: &S, args: &Value) -> ToolResult {
+    let limit = usize_arg(args, "limit", 20);
+    let mut out = Vec::new();
+    for id in store.best_photos(limit)? {
+        if let Some(photo) = visible(store, id)? {
+            out.push(photo_summary(store, photo)?);
+        }
+    }
+    Ok(json!({ "photos": out }))
 }
 
 fn get_events<S: BrainStore>(store: &S, args: &Value) -> ToolResult {

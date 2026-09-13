@@ -144,6 +144,7 @@ fn handshake_and_tool_listing() {
             "get_photo_details",
             "get_events",
             "get_timeline",
+            "get_highlights",
             "find_similar",
         ]
     );
@@ -624,4 +625,52 @@ fn tag_photos_writes_searchable_user_tags() {
     // The batch was rejected atomically — no partial tag landed.
     let (_, found) = call_tool(&server, "search_photos", json!({ "query": "x" }));
     assert!(found["photos"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn highlights_rank_photographs_and_details_carry_appearance() {
+    use tessera_core::{AppearanceStore, MediaKind, NewAppearance, Swatch};
+
+    let (server, a, b, v, _) = seeded();
+    let facts = |kind: MediaKind, aesthetic: f32, color: &str| NewAppearance {
+        kind,
+        sharpness: 0.7,
+        exposure: 0.8,
+        colorfulness: 0.5,
+        aesthetic,
+        colors: vec![Swatch {
+            name: color.to_string(),
+            hex: "#dc1e1e".to_string(),
+            fraction: 0.6,
+        }],
+    };
+    let store = server.store();
+    store
+        .put_appearance(a, 1, &facts(MediaKind::Photo, 0.9, "green"))
+        .unwrap();
+    store
+        .put_appearance(b, 1, &facts(MediaKind::Photo, 0.4, "red"))
+        .unwrap();
+    // The vaulted photo scores highest and must still never surface.
+    store
+        .put_appearance(v, 1, &facts(MediaKind::Photo, 0.99, "gray"))
+        .unwrap();
+
+    let (is_error, payload) = call_tool(&server, "get_highlights", json!({}));
+    assert!(!is_error);
+    let ids: Vec<i64> = payload["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![a.0, b.0]);
+
+    let (_, payload) = call_tool(&server, "get_highlights", json!({ "limit": 1 }));
+    assert_eq!(payload["photos"].as_array().unwrap().len(), 1);
+
+    // Per-photo appearance facts ride along with the other extractions.
+    let (_, payload) = call_tool(&server, "get_photo_details", json!({ "id": b.0 }));
+    assert_eq!(payload["appearance"]["kind"], "photo");
+    assert_eq!(payload["appearance"]["colors"][0]["name"], "red");
 }

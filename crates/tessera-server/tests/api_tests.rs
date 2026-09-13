@@ -1091,3 +1091,155 @@ async fn object_pass_tags_photos_and_user_tags_join() {
     assert_eq!(j["tags"][0]["tag"], "ladder");
     assert_eq!(j["tags"][0]["photos"], 2);
 }
+
+/// A photograph-like fixture: a light ramp plus per-channel grain around a
+/// base color. Flat fills are (correctly) read as screenshots, so a test that
+/// wants a photograph has to supply something with the texture of one.
+fn save_photo_like(dir: &std::path::Path, name: &str, base: [u8; 3], mut seed: u32) {
+    let (w, h) = (400u32, 300u32);
+    let mut img = image::RgbImage::new(w, h);
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        let ramp = 0.7 + 0.45 * (x as f32 / w as f32) * (1.0 - 0.4 * y as f32 / h as f32);
+        let mut ch = [0u8; 3];
+        for (i, out) in ch.iter_mut().enumerate() {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let grain = ((seed >> 16) & 0xff) as i32 - 128;
+            *out = (base[i] as f32 * ramp + grain as f32 * 30.0 / 128.0).clamp(0.0, 255.0) as u8;
+        }
+        *px = image::Rgb(ch);
+    }
+    img.save(dir.join(name)).unwrap();
+}
+
+#[tokio::test]
+async fn appearance_pass_scores_colors_and_classifies_screenshots() {
+    let dir = tempfile::tempdir().unwrap();
+    save_photo_like(dir.path(), "truck.png", [200, 45, 40], 11);
+    save_photo_like(dir.path(), "field.png", [40, 160, 70], 29);
+    // A flat, screen-sized capture with no camera EXIF: a screenshot.
+    image::RgbImage::from_pixel(1080, 1920, image::Rgb([245, 245, 247]))
+        .save(dir.path().join("capture.png"))
+        .unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
+    let mut rx = state.events.subscribe();
+    let router = app(state);
+
+    let body = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/scan")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(20), rx.recv())
+            .await
+            .expect("event within 20s")
+            .expect("channel open");
+        if let ServerEvent::AppearanceComplete {
+            analyzed,
+            screenshots,
+            documents,
+            ..
+        } = ev
+        {
+            assert_eq!(analyzed, 3);
+            assert_eq!(screenshots, 1);
+            assert_eq!(documents, 0);
+            break;
+        }
+    }
+
+    // Colors are keyword-searchable with zero AI in the query path.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/search?q=red")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 1);
+    let red_id = j[0]["id"].as_i64().unwrap();
+
+    // …and so is the screenshot kind.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/search?q=screenshot")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(body_json(resp).await.as_array().unwrap().len(), 1);
+
+    // Details carry the appearance facts.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get(format!("/api/photos/{red_id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["appearance"]["kind"], "photo");
+    assert_eq!(j["appearance"]["colors"][0]["name"], "red");
+    assert!(j["appearance"]["colors"][0]["hex"]
+        .as_str()
+        .unwrap()
+        .starts_with('#'));
+    assert!(j["appearance"]["aesthetic"].as_f64().unwrap() > 0.0);
+
+    // Highlights rank photographs only — the screenshot never headlines.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/highlights").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j.as_array().unwrap().len(), 2);
+
+    // The palette browser, and the overview's kind breakdown.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/colors").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let names: Vec<&str> = j
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"red") && names.contains(&"green"));
+
+    let resp = router
+        .oneshot(Request::get("/api/overview").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let kinds: Vec<(&str, u64)> = j["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| (k["kind"].as_str().unwrap(), k["photos"].as_u64().unwrap()))
+        .collect();
+    assert!(kinds.contains(&("photo", 2)));
+    assert!(kinds.contains(&("screenshot", 1)));
+}

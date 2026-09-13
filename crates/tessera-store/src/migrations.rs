@@ -32,6 +32,10 @@ const MIGRATIONS: &[&str] = &[
     // v10 — tags (spec §7.1): AI object labels + user keywords, folded into
     //       FTS; object scans re-runnable by pass_version.
     include_str!("sql/0010_tags.sql"),
+    // v11 — appearance (spec §6 Pass 2): aesthetic/quality scores, dominant
+    //       colors, and screenshot/document classification. Colors and the
+    //       non-photo kinds fold into FTS.
+    include_str!("sql/0011_appearance.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
