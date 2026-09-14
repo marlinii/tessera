@@ -31,6 +31,7 @@ use tessera_core::{
 pub use edit::{Committed, Draft, Editor, NoEditor};
 pub use present::{NoScreen, Presenter, View};
 pub use protocol::{dispatch, McpServer, PROTOCOL_VERSION};
+pub use tools::{catalog, category};
 
 /// One agent's connection to the library: what it can reach, who it is, and
 /// the screen it may drive.

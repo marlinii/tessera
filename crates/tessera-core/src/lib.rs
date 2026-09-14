@@ -43,7 +43,7 @@ pub use model::{
     PhotoId, PhotoStatus, SensitivityTier, Timestamp,
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
-pub use policy::{AuditEntry, Grant, PolicyStore};
+pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
 pub use tag::{NewTag, Tag, TagCount, TagSource, TagStore};
 pub use vector::{VectorHit, VectorStore};

@@ -19,8 +19,10 @@ export function AlbumsPanel({
   activePersonId,
   isTimeline,
   isHighlights,
+  isAgents,
   onTimeline,
   onHighlights,
+  onAgents,
   onOpen,
   onOpenEvent,
   onOpenPerson,
@@ -36,8 +38,10 @@ export function AlbumsPanel({
   activePersonId: number | null;
   isTimeline: boolean;
   isHighlights: boolean;
+  isAgents: boolean;
   onTimeline: () => void;
   onHighlights: () => void;
+  onAgents: () => void;
   onOpen: (a: Album) => void;
   onOpenEvent: (e: BrainEvent) => void;
   onOpenPerson: (p: Person) => void;
@@ -62,6 +66,9 @@ export function AlbumsPanel({
       </button>
       <button className={`navitem ${isHighlights ? 'active' : ''}`} onClick={onHighlights}>
         ✨ Highlights
+      </button>
+      <button className={`navitem ${isAgents ? 'active' : ''}`} onClick={onAgents}>
+        🔑 Agents
       </button>
       {colors.length > 0 ? (
         <>
