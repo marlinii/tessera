@@ -570,3 +570,139 @@ button:disabled {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* The owner's control room over connected agents (spec §8.7). */
+.agents {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.agent-list .navitem {
+  display: block;
+  text-align: left;
+}
+
+.agent-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.live {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.live.on {
+  background: var(--accent-2);
+  border-color: var(--accent-2);
+}
+
+.agent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-head h3 {
+  margin: 0;
+}
+
+.tool-group {
+  margin-bottom: 10px;
+}
+
+.tool-row {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.tool-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tool-name code {
+  font-size: 13px;
+}
+
+.state {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.state.allowed {
+  border: 1px solid var(--accent-2);
+  color: var(--accent-2);
+}
+
+.state.refused {
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.source {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.tool-desc {
+  margin: 4px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tool-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.tool-actions button {
+  font-size: 12px;
+  padding: 2px 10px;
+}
+
+.tool-actions button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.audit {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.audit td {
+  padding: 4px 8px 4px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  vertical-align: top;
+}
+
+.audit tr.denied td {
+  color: var(--text);
+}
+
+.audit tr.denied code {
+  color: #f2a2a2;
+}
+
+.audit .args {
+  font-family: ui-monospace, monospace;
+  word-break: break-all;
+}

@@ -67,9 +67,14 @@ pub fn app(state: AppState) -> Router {
         .route("/api/edits/:token", get(edit_draft).delete(discard_edit))
         .route("/api/edits/:token/commit", post(commit_edit))
         .route("/api/mcp/sessions", get(crate::mcp::list_sessions))
+        .route("/api/mcp/tools", get(mcp_tools))
+        .route("/api/mcp/agents", get(mcp_agents))
+        .route(
+            "/api/mcp/grants/:agent",
+            get(list_mcp_grants).delete(clear_agent_grants),
+        )
         .route("/api/mcp/audit", get(mcp_audit))
         .route("/api/mcp/grants", post(set_mcp_grant))
-        .route("/api/mcp/grants/:agent", get(list_mcp_grants))
         .route("/api/mcp/grants/:agent/:tool", delete(clear_mcp_grant))
         .route("/api/events", get(event_stream))
         .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
@@ -739,6 +744,8 @@ async fn record_correction(
 #[derive(Deserialize)]
 struct AuditQuery {
     #[serde(default)]
+    agent: Option<String>,
+    #[serde(default)]
     limit: Option<usize>,
 }
 
@@ -748,8 +755,71 @@ async fn mcp_audit(
 ) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let limit = query.limit.unwrap_or(100).min(1000);
-    let entries = blocking(move || store.recent_audit(limit)).await?;
+    let entries = blocking(move || match query.agent {
+        Some(agent) => store.audit_for(&agent, limit),
+        None => store.recent_audit(limit),
+    })
+    .await?;
     Ok(Json(json!({ "entries": entries })))
+}
+
+/// Every tool the MCP server ships, with its category and its default.
+///
+/// The control surface is built from this, so a tool cannot be added without
+/// appearing somewhere the owner can allow or refuse it.
+async fn mcp_tools() -> Json<Value> {
+    Json(json!({ "tools": tessera_mcp::catalog() }))
+}
+
+/// Who has been talking to this library, and whether they are connected now.
+async fn mcp_agents(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let mut agents = blocking(move || store.list_agents()).await?;
+    let live: std::collections::HashSet<String> = st
+        .mcp
+        .list()
+        .into_iter()
+        .map(|(_, session)| session.agent)
+        .collect();
+
+    // An agent connected right now but with nothing recorded yet still
+    // belongs in the list: the owner should see it while it is there.
+    for agent in &live {
+        if !agents.iter().any(|a| &a.agent == agent) {
+            agents.push(tessera_core::AgentSummary {
+                agent: agent.clone(),
+                calls: 0,
+                denied: 0,
+                last_seen: None,
+                rules: 0,
+            });
+        }
+    }
+
+    let out: Vec<Value> = agents
+        .into_iter()
+        .map(|a| {
+            json!({
+                "agent": a.agent,
+                "calls": a.calls,
+                "denied": a.denied,
+                "last_seen": a.last_seen.map(|t| t.0),
+                "rules": a.rules,
+                "connected": live.contains(&a.agent),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "agents": out })))
+}
+
+/// Drop every rule the owner set for an agent, returning it to the defaults.
+async fn clear_agent_grants(
+    State(st): State<AppState>,
+    Path(agent): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let removed = blocking(move || store.clear_agent_grants(&agent)).await?;
+    Ok(Json(json!({ "cleared": removed })))
 }
 
 async fn list_mcp_grants(

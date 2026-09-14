@@ -47,6 +47,46 @@ pub fn default_granted(tool: &str) -> bool {
         || crate::edit::default_granted(tool).unwrap_or(false)
 }
 
+/// What a tool lets an agent do, in the terms the *owner* cares about when
+/// deciding whether to allow it. This is the vocabulary the control surface
+/// groups by, so it lives here with the tools rather than being re-guessed
+/// in the GUI.
+pub fn category(tool: &str) -> &'static str {
+    match tool {
+        // Faces are their own category because they are the one extractor
+        // that is off by default entirely (Design Law 7).
+        "get_person_clusters" | "get_person" | "label_cluster" => "faces",
+        "preview_edit" | "commit_edit" | "discard_edit" => "edit",
+        "record_correction" | "create_album" | "set_sensitivity" | "vault_photo" | "tag_photos" => {
+            "write"
+        }
+        t if crate::present::is_presentation_tool(t) => "presentation",
+        _ => "read",
+    }
+}
+
+/// Every tool the server ships, with what it does, what it can do to the
+/// library, and whether it is allowed when the owner has said nothing.
+///
+/// The owner's control surface reads this instead of hardcoding a list, so a
+/// tool can never exist without showing up somewhere the owner can see it.
+pub fn catalog() -> Vec<Value> {
+    definitions()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let name = t["name"].as_str()?;
+            Some(json!({
+                "name": name,
+                "description": t["description"],
+                "category": category(name),
+                "default_granted": default_granted(name),
+            }))
+        })
+        .collect()
+}
+
 /// Tool definitions for `tools/list` — the data and write tools here, plus
 /// the presentation tools (spec §8.3) that drive the owner's screen.
 pub fn definitions() -> Value {

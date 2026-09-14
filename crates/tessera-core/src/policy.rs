@@ -39,6 +39,24 @@ pub struct Grant {
     pub allowed: bool,
 }
 
+/// An agent the library has heard from, and what it has been doing.
+///
+/// The owner's view of "who is talking to my library": how much, how
+/// recently, how often refused, and whether they have set any rules for it.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct AgentSummary {
+    /// The agent's name, as it identified itself.
+    pub agent: String,
+    /// Calls it has made.
+    pub calls: u64,
+    /// How many of those were refused by policy.
+    pub denied: u64,
+    /// When it was last heard from.
+    pub last_seen: Option<Timestamp>,
+    /// How many explicit rules the owner has set for it.
+    pub rules: u64,
+}
+
 /// Storage for agent grants and the audit trail. Explicit rules override each
 /// tool's built-in default; absence of a rule means "use the default".
 pub trait PolicyStore {
@@ -66,4 +84,14 @@ pub trait PolicyStore {
 
     /// The most recent audit entries, newest first.
     fn recent_audit(&self, limit: usize) -> Result<Vec<AuditEntry>>;
+
+    /// The most recent audit entries for one agent, newest first.
+    fn audit_for(&self, agent: &str, limit: usize) -> Result<Vec<AuditEntry>>;
+
+    /// Every agent that has called or has rules set, busiest first.
+    fn list_agents(&self) -> Result<Vec<AgentSummary>>;
+
+    /// Drop every explicit rule for an agent, returning it to the defaults.
+    /// Returns how many rules were removed.
+    fn clear_agent_grants(&self, agent: &str) -> Result<u64>;
 }

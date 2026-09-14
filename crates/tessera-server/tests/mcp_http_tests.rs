@@ -479,3 +479,124 @@ async fn with_no_gui_listening_presentation_answers_but_claims_nothing() {
     assert_eq!(payload["photo"]["id"], photo.0);
     assert_eq!(payload["file_url"], format!("/api/photos/{}/file", photo.0));
 }
+
+#[tokio::test]
+async fn the_owner_can_see_and_steer_every_agent() {
+    let (router, store) = seeded();
+
+    // Two agents do things: one reads, one is refused a write.
+    for (agent, tool, args) in [
+        ("reader", "get_overview", json!({})),
+        ("scraper", "vault_photo", json!({ "photo_id": 1 })),
+    ] {
+        rpc(
+            &router,
+            json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": tool, "arguments": args },
+            }),
+            None,
+            Some(agent),
+            None,
+        )
+        .await;
+    }
+
+    // The catalog is the control surface's source of truth: every tool the
+    // server ships, what it is, and what happens when the owner says nothing.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/mcp/tools").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let tools = j["tools"].as_array().unwrap();
+    let find = |name: &str| {
+        tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name} missing from the catalog"))
+            .clone()
+    };
+    assert_eq!(find("get_overview")["category"], "read");
+    assert_eq!(find("get_overview")["default_granted"], true);
+    assert_eq!(find("display_photo")["category"], "presentation");
+    assert_eq!(find("vault_photo")["category"], "write");
+    assert_eq!(find("vault_photo")["default_granted"], false);
+    assert_eq!(find("commit_edit")["category"], "edit");
+    assert_eq!(find("commit_edit")["default_granted"], false);
+    assert_eq!(find("get_person")["category"], "faces");
+    assert_eq!(find("get_person")["default_granted"], false);
+
+    // Who has been talking to the library, and how it went.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/mcp/agents").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let agents = j["agents"].as_array().unwrap();
+    let scraper = agents.iter().find(|a| a["agent"] == "scraper").unwrap();
+    assert_eq!(scraper["calls"], 1);
+    assert_eq!(scraper["denied"], 1, "the refusal is visible to the owner");
+    assert!(agents.iter().any(|a| a["agent"] == "reader"));
+
+    // The audit filters per agent, so "what has this one done" is one read.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/mcp/audit?agent=scraper")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    let entries = j["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["tool"], "vault_photo");
+    assert_eq!(entries[0]["allowed"], false);
+
+    // The owner grants, then changes their mind wholesale.
+    store.set_grant("scraper", "vault_photo", true).unwrap();
+    store.set_grant("scraper", "get_overview", false).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::get("/api/mcp/grants/scraper")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(body_json(resp).await["grants"].as_array().unwrap().len(), 2);
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::delete("/api/mcp/grants/scraper")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(body_json(resp).await["cleared"], 2);
+    assert!(store.list_grants("scraper").unwrap().is_empty());
+    // Back to defaults means the write is refused again.
+    let (_, refused) = {
+        let resp = rpc(
+            &router,
+            json!({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": { "name": "vault_photo", "arguments": { "photo_id": 1 } },
+            }),
+            None,
+            Some("scraper"),
+            None,
+        )
+        .await;
+        let j = body_json(resp).await;
+        (0, j["result"]["isError"].as_bool().unwrap())
+    };
+    assert!(refused);
+}

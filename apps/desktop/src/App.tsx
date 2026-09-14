@@ -18,6 +18,7 @@ import type {
 import { PhotoGrid } from './components/PhotoGrid';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
+import { Agents } from './components/Agents';
 import { Comparison } from './components/Comparison';
 import { EditDraft } from './components/EditDraft';
 import { Graph } from './components/Graph';
@@ -29,6 +30,8 @@ type View =
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
   | { kind: 'person'; person: Person }
+  // The owner's control room over connected agents (spec §8.7).
+  | { kind: 'agents' }
   // Views an agent can put up (spec §8.3).
   | { kind: 'results'; title: string }
   | { kind: 'comparison'; photoIds: number[] }
@@ -374,24 +377,30 @@ export default function App() {
     if (p) api.startScan(p).catch(() => undefined);
   };
 
-  const heading =
-    view.kind === 'timeline'
-      ? 'Timeline'
-      : view.kind === 'highlights'
-        ? 'Highlights'
-        : view.kind === 'results'
-          ? view.title
-          : view.kind === 'comparison'
-            ? 'Comparison'
-            : view.kind === 'graph'
-              ? 'Connections'
-              : view.kind === 'search'
-                ? `Search: “${view.query}”`
-                : view.kind === 'event'
-                  ? view.event.title
-                  : view.kind === 'person'
-                    ? (view.person.display_name ?? `Person ${view.person.cluster_id}`)
-                    : view.album.name;
+  const heading = ((): string => {
+    switch (view.kind) {
+      case 'timeline':
+        return 'Timeline';
+      case 'highlights':
+        return 'Highlights';
+      case 'agents':
+        return 'Agents';
+      case 'results':
+        return view.title;
+      case 'comparison':
+        return 'Comparison';
+      case 'graph':
+        return 'Connections';
+      case 'search':
+        return `Search: “${view.query}”`;
+      case 'event':
+        return view.event.title;
+      case 'person':
+        return view.person.display_name ?? `Person ${view.person.cluster_id}`;
+      case 'album':
+        return view.album.name;
+    }
+  })();
 
   return (
     <div className="app">
@@ -448,8 +457,10 @@ export default function App() {
           activePersonId={view.kind === 'person' ? view.person.cluster_id : null}
           isTimeline={view.kind === 'timeline' || view.kind === 'search'}
           isHighlights={view.kind === 'highlights'}
+          isAgents={view.kind === 'agents'}
           onTimeline={showTimeline}
           onHighlights={showHighlights}
+          onAgents={() => setView({ kind: 'agents' })}
           onOpen={openAlbum}
           onOpenEvent={openEvent}
           onOpenPerson={openPerson}
@@ -482,7 +493,9 @@ export default function App() {
               <button type="submit">Save</button>
             </form>
           ) : null}
-          {view.kind === 'comparison' ? (
+          {view.kind === 'agents' ? (
+            <Agents />
+          ) : view.kind === 'comparison' ? (
             <Comparison photoIds={view.photoIds} onSelect={setSelected} />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />

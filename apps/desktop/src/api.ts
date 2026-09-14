@@ -1,9 +1,14 @@
 import type {
+  AgentInfo,
   Album,
+  AuditEntry,
   BrainEvent,
   BrainEventDetails,
   ColorCount,
+  Correction,
+  GrantInfo,
   Overview,
+  ToolInfo,
   Person,
   PhotoDetails,
   PhotoSummary,
@@ -66,6 +71,26 @@ export const api = {
     getJson(`/api/people/${id}`),
   namePerson: (id: number, name: string): Promise<{ status: string }> =>
     postJson(`/api/people/${id}/name`, { name }),
+
+  // The owner's control surface over connected agents (spec §8, §8.7).
+  mcpTools: (): Promise<{ tools: ToolInfo[] }> => getJson('/api/mcp/tools'),
+  mcpAgents: (): Promise<{ agents: AgentInfo[] }> => getJson('/api/mcp/agents'),
+  mcpGrants: (agent: string): Promise<{ grants: GrantInfo[] }> =>
+    getJson(`/api/mcp/grants/${encodeURIComponent(agent)}`),
+  setGrant: (agent: string, tool: string, allowed: boolean): Promise<{ status: string }> =>
+    postJson('/api/mcp/grants', { agent, tool, allowed }),
+  clearGrant: (agent: string, tool: string): Promise<unknown> =>
+    fetch(`${BASE}/api/mcp/grants/${encodeURIComponent(agent)}/${encodeURIComponent(tool)}`, {
+      method: 'DELETE',
+    }).then((r) => r.json()),
+  clearAgentGrants: (agent: string): Promise<{ cleared: number }> =>
+    fetch(`${BASE}/api/mcp/grants/${encodeURIComponent(agent)}`, { method: 'DELETE' }).then((r) =>
+      r.json(),
+    ),
+  audit: (agent?: string, limit = 100): Promise<{ entries: AuditEntry[] }> =>
+    getJson(`/api/mcp/audit?limit=${limit}${agent ? `&agent=${encodeURIComponent(agent)}` : ''}`),
+  corrections: (limit = 50): Promise<{ corrections: Correction[] }> =>
+    getJson(`/api/corrections?limit=${limit}`),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

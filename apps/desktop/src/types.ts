@@ -161,6 +161,52 @@ export interface GraphEdge {
   photos: number;
 }
 
+/** A tool the MCP server ships, as the owner's control surface sees it. */
+export interface ToolInfo {
+  name: string;
+  description: string;
+  category: 'read' | 'presentation' | 'edit' | 'write' | 'faces';
+  default_granted: boolean;
+}
+
+/** An agent that has talked to this library (or been pre-authorized). */
+export interface AgentInfo {
+  agent: string;
+  calls: number;
+  denied: number;
+  last_seen: number | null;
+  rules: number;
+  connected: boolean;
+}
+
+/** An explicit per-agent rule the owner set. */
+export interface GrantInfo {
+  agent: string;
+  tool: string;
+  allowed: boolean;
+}
+
+/** One audited call. */
+export interface AuditEntry {
+  id: number;
+  agent: string;
+  tool: string;
+  args_json: string;
+  allowed: boolean;
+  ok: boolean;
+  created_at: number;
+}
+
+/** A correction folded back into the brain. */
+export interface Correction {
+  id: number;
+  target: string;
+  before_json: string | null;
+  after_json: string;
+  user: string;
+  created_at: number;
+}
+
 /** One operation in an edit (spec §8.3). */
 export interface EditOpSpec {
   op: string;
