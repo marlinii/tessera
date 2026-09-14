@@ -47,6 +47,13 @@ Color and image kind are ordinary keyword search: `search_photos("red")`
 finds photos whose dominant color is red, and `search_photos("screenshot")`
 finds screen captures. No special tool needed.
 
+So are subject tags — `search_photos("desert")`, `search_photos("utility
+pole")`. Those come from a fixed vocabulary scored against the whole frame,
+so read them as *what this photo is about*, not as an inventory: there are no
+counts, no positions, and a subject outside the vocabulary lands on its
+nearest neighbor. `get_photo_details` shows each tag's confidence — quote a
+low one as a guess, or don't quote it at all.
+
 ## Driving the screen
 
 When a GUI is attached, the screen is a **shared workspace**: the owner talks,

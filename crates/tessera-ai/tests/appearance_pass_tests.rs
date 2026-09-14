@@ -189,3 +189,40 @@ fn highlights_rank_the_better_photograph_first() {
     let dull_score = store.appearance_for(dull).unwrap().unwrap().aesthetic;
     assert!(good_score > dull_score, "{good_score} vs {dull_score}");
 }
+
+/// The object pass with the real tagger (over the mock embedder, so the test
+/// needs no weights): tags are written from the vocabulary, not from filenames.
+#[test]
+fn the_embedding_tagger_drives_the_object_pass_end_to_end() {
+    use std::sync::Arc;
+    use tessera_ai::{EmbeddingTagger, MockEmbedder, ObjectIndex};
+    use tessera_core::TagStore;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open_in_memory().unwrap();
+    // Filenames carry no `{braces}`: anything tagged here came from pixels.
+    let red = add_photo(&store, dir.path(), 1, "one.png", [220, 30, 30]);
+    let blue = add_photo(&store, dir.path(), 2, "two.png", [30, 30, 220]);
+
+    let tagger =
+        EmbeddingTagger::with_vocabulary(Arc::new(MockEmbedder::new()), &["red", "green", "blue"])
+            .unwrap();
+    let report = ObjectIndex::new(&tagger, &store)
+        .index_pending(usize::MAX)
+        .unwrap();
+    assert_eq!(report.scanned, 2);
+    assert_eq!(report.tagged, 2);
+
+    let tags_of = |id| {
+        store
+            .tags_for(id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.tag)
+            .collect::<Vec<_>>()
+    };
+    assert!(tags_of(red).contains(&"red".to_string()));
+    assert!(tags_of(blue).contains(&"blue".to_string()));
+    // And the tags are searchable, which is the whole point.
+    assert_eq!(store.search("red", 10).unwrap(), vec![red]);
+}

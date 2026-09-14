@@ -48,7 +48,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> =
         Arc::new(tessera_ai::MockOcrReader::new());
 
-    // Objects run through the mock until a YOLO-class provider lands.
+    // Real tagging rides the embedder that is already loaded for semantic
+    // search (spec §6 Pass 2): no second model, no second download. Without
+    // the `clip` feature there is no real embedder to ask, so the pass falls
+    // back to the mock.
+    #[cfg(feature = "clip")]
+    let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> = {
+        eprintln!("preparing object tags over the CLIP embedder…");
+        match tessera_ai::EmbeddingTagger::new(embedder.clone()) {
+            Ok(tagger) => Arc::new(tagger),
+            Err(e) => {
+                eprintln!("  tagger unavailable ({e}); falling back to the mock detector");
+                Arc::new(tessera_ai::MockObjectDetector::new())
+            }
+        }
+    };
+    #[cfg(not(feature = "clip"))]
     let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> =
         Arc::new(tessera_ai::MockObjectDetector::new());
 

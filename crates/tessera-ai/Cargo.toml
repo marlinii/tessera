@@ -62,6 +62,10 @@ name = "clip_demo"
 required-features = ["clip"]
 
 [[example]]
+name = "tag_demo"
+required-features = ["clip"]
+
+[[example]]
 name = "moondream_demo"
 required-features = ["moondream"]
 

@@ -20,6 +20,7 @@ pub mod objects;
 pub mod ocr;
 pub mod rollup;
 pub mod semantic;
+pub mod tagger;
 
 #[cfg(feature = "clip")]
 pub mod clip;
@@ -40,6 +41,7 @@ pub use objects::{MockObjectDetector, ObjectDetector, ObjectIndex, ObjectReport}
 pub use ocr::{MockOcrReader, OcrIndex, OcrReader, OcrReport};
 pub use rollup::{BrainReport, RollupEngine};
 pub use semantic::SemanticIndex;
+pub use tagger::{EmbeddingTagger, DEFAULT_VOCABULARY};
 
 #[cfg(feature = "clip")]
 pub use clip::ClipEmbedder;
