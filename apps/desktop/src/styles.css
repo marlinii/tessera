@@ -706,3 +706,25 @@ button:disabled {
   font-family: ui-monospace, monospace;
   word-break: break-all;
 }
+
+/* Watched folders (spec §5.1). */
+.watched {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.watched-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unwatch {
+  margin-left: auto;
+  padding: 0 6px;
+  line-height: 1.2;
+}

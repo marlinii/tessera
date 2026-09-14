@@ -4,8 +4,8 @@
 use crate::error::Result;
 use crate::hash::{ContentHash, Phash};
 use crate::model::{
-    Album, AlbumId, ExifEntry, Location, NewAlbum, NewPhoto, Photo, PhotoId, SensitivityTier,
-    Timestamp,
+    Album, AlbumId, ExifEntry, Location, NewAlbum, NewPhoto, Photo, PhotoId, PhotoStatus,
+    SensitivityTier, Timestamp,
 };
 
 /// A near-duplicate match: a photo and its Hamming distance from the query hash.
@@ -56,6 +56,17 @@ pub trait PhotoStore {
 
     /// Set a photo's burst / Live-Photo group id (`live_photo_pair_id`).
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()>;
+
+    /// Find a photo by the path it was imported from.
+    fn find_by_path(&self, file_path: &str) -> Result<Option<Photo>>;
+
+    /// Point a photo row at a new path, for when a file moves on disk.
+    fn set_file_path(&self, photo: PhotoId, file_path: &str) -> Result<()>;
+
+    /// Set a photo's lifecycle status — notably `Missing` when the file it was
+    /// imported from is no longer there. The row stays: losing track of a file
+    /// is not the same as the owner deleting a photo.
+    fn set_status(&self, photo: PhotoId, status: PhotoStatus) -> Result<()>;
 
     /// Set a photo's capture time. A derived image (spec §8.3) inherits the
     /// moment its source was taken, so an edit sits beside the original in

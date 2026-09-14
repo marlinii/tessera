@@ -14,13 +14,11 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::cors::CorsLayer;
 
-use tessera_ai::{
-    AppearanceIndex, CaptionIndex, FaceIndex, ObjectIndex, OcrIndex, RollupEngine, SemanticIndex,
-};
+use tessera_ai::{RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, EditStore,
     Event as BrainEvent, EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore,
-    PolicyStore, RollupScope, TagStore,
+    PolicyStore, RollupScope, SourceStore, TagStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -43,6 +41,8 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
         .route("/api/scan", post(scan))
+        .route("/api/sources", get(list_sources).post(add_source))
+        .route("/api/sources/:path", delete(remove_source))
         .route("/api/brain/events", get(list_brain_events))
         .route("/api/brain/events/:id", get(get_brain_event))
         .route("/api/brain/rollups/:scope", get(rollups_by_scope))
@@ -889,6 +889,49 @@ async fn add_to_album(
     Ok(Json(json!({ "status": "ok" })))
 }
 
+/// The folders the library watches (spec §5.1).
+async fn list_sources(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let sources = blocking(move || store.list_sources()).await?;
+    Ok(Json(json!({ "sources": sources })))
+}
+
+#[derive(Deserialize)]
+struct AddSource {
+    path: String,
+}
+
+/// Watch a folder: register it, then walk it once so what is already there
+/// arrives too. Everything after that first walk happens on its own.
+async fn add_source(
+    State(st): State<AppState>,
+    Json(req): Json<AddSource>,
+) -> Result<Json<Value>, ApiError> {
+    let path = req.path.trim().to_string();
+    if !std::path::Path::new(&path).is_dir() {
+        return Err(ApiError::NotFound(format!("{path} is not a folder")));
+    }
+    let store = st.store.clone();
+    let registered = path.clone();
+    blocking(move || store.add_source(&registered)).await?;
+    scan_folder(st, path.clone());
+    Ok(Json(json!({ "status": "watching", "path": path })))
+}
+
+/// Stop watching a folder. Photos already imported from it stay: forgetting
+/// where something came from is not the same as deleting it.
+async fn remove_source(
+    State(st): State<AppState>,
+    Path(path): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let removed = blocking(move || store.remove_source(&path)).await?;
+    if !removed {
+        return Err(ApiError::NotFound("watched folder".into()));
+    }
+    Ok(Json(json!({ "status": "stopped" })))
+}
+
 #[derive(Deserialize)]
 struct ScanRequest {
     path: String,
@@ -896,23 +939,17 @@ struct ScanRequest {
 
 /// Kick off a background scan. Returns immediately; progress arrives over `/api/events`.
 async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<Value> {
+    scan_folder(st, req.path);
+    Json(json!({ "status": "started" }))
+}
+
+/// Walk a folder, ingest what is new, then enrich — in the background.
+fn scan_folder(st: AppState, root: String) {
     let store = st.store.clone();
-    let ocr_store = st.store.clone();
-    let appearance_store = st.store.clone();
-    let object_store = st.store.clone();
-    let face_store = st.store.clone();
-    let caption_store = st.store.clone();
-    let brain_store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
     let embedder = st.embedder.clone();
-    let captioner = st.captioner.clone();
-    let ocr = st.ocr.clone();
-    let appearance = st.appearance.clone();
-    let objects = st.objects.clone();
-    let faces = st.faces.clone();
-    let root = req.path;
-
+    let root_for_mark = root.clone();
     tokio::spawn(async move {
         let _ = events.send(ServerEvent::ScanStarted { root: root.clone() });
         let ev = events.clone();
@@ -932,6 +969,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
         let final_event = match joined {
             Ok(Ok(stats)) => ServerEvent::ScanComplete {
                 imported: stats.imported,
+                moved: stats.moved,
                 skipped: stats.skipped,
                 failed: stats.failed,
             },
@@ -946,145 +984,22 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
         };
         let _ = events.send(final_event);
 
-        // The OCR pass (spec §6 Pass 2) runs right after the scan: it's fast
-        // (~250ms/photo on CPU), makes tags/signs/documents searchable, and
-        // applies sensitivity auto-tiering before anything else reads the
-        // library (best-effort).
-        let ev = events.clone();
+        // Everything that happens to a photo after it lands is the same
+        // whether the owner asked for this scan or a watched folder changed
+        // on its own (spec §6).
+        let enrich = st.clone();
         let _ = tokio::task::spawn_blocking(move || {
-            let pass = OcrIndex::new(ocr.as_ref(), ocr_store.as_ref());
-            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
-            if pending == 0 {
-                return;
-            }
-            let _ = ev.send(ServerEvent::OcrStarted { pending });
-            let report = pass
-                .index_pending_with(usize::MAX, |id, regions| {
-                    let text = regions
-                        .iter()
-                        .map(|r| r.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    let _ = ev.send(ServerEvent::PhotoTextFound { id: id.0, text });
-                })
-                .unwrap_or_default();
-            let _ = ev.send(ServerEvent::OcrComplete {
-                scanned: report.scanned,
-                with_text: report.with_text,
-                tiered_sensitive: report.tiered_sensitive,
-            });
-        })
-        .await;
-
-        // The appearance pass (spec §6 Pass 2) runs next: it is pure pixel
-        // arithmetic (milliseconds per photo), it reads the OCR facts the
-        // previous pass just wrote to tell a document from a landscape, and
-        // it finishes the sensitivity auto-tiering story before the slow
-        // passes start.
-        let ev = events.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let pass = AppearanceIndex::new(appearance.as_ref(), appearance_store.as_ref());
-            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
-            if pending == 0 {
-                return;
-            }
-            let _ = ev.send(ServerEvent::AppearanceStarted { pending });
-            let report = pass.index_pending(usize::MAX).unwrap_or_default();
-            let _ = ev.send(ServerEvent::AppearanceComplete {
-                analyzed: report.analyzed,
-                screenshots: report.screenshots,
-                documents: report.documents,
-                tiered_sensitive: report.tiered_sensitive,
-            });
-        })
-        .await;
-
-        // The object pass (spec §6 Pass 2): labels land as searchable tags.
-        let ev = events.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let pass = ObjectIndex::new(objects.as_ref(), object_store.as_ref());
-            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
-            if pending == 0 {
-                return;
-            }
-            let _ = ev.send(ServerEvent::ObjectsStarted { pending });
-            let report = pass.index_pending(usize::MAX).unwrap_or_default();
-            let _ = ev.send(ServerEvent::ObjectsComplete {
-                scanned: report.scanned,
-                tagged: report.tagged,
-                labels: report.labels,
-            });
-        })
-        .await;
-
-        // The face pass (spec §6 Pass 2) is OPT-IN and off by default
-        // (Design Law 7): it only runs when the owner supplied a detector.
-        // Detections cluster into anonymous people, locally, never synced.
-        if let Some(detector) = faces {
-            let ev = events.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                let pass = FaceIndex::new(detector.as_ref(), face_store.as_ref());
-                let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
-                if pending == 0 {
-                    return;
-                }
-                let _ = ev.send(ServerEvent::FacesStarted { pending });
-                let report = pass.index_pending(usize::MAX).unwrap_or_default();
-                let _ = ev.send(ServerEvent::FacesComplete {
-                    scanned: report.scanned,
-                    faces: report.faces,
-                    clusters: report.clusters,
-                });
-            })
-            .await;
-        }
-
-        // The caption pass (spec §6 Pass 3) runs *after* the scan completes:
-        // VLM captioning is slow, so the library becomes browsable first and
-        // descriptions trickle in over the event stream (best-effort).
-        let ev = events.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let pass = CaptionIndex::new(captioner.as_ref(), caption_store.as_ref());
-            let pending = pass.pending().map(|p| p.len() as u64).unwrap_or(0);
-            if pending == 0 {
-                return;
-            }
-            let _ = ev.send(ServerEvent::CaptionStarted { pending });
-            let captioned = pass
-                .index_pending_with(usize::MAX, |id, caption| {
-                    let _ = ev.send(ServerEvent::PhotoCaptioned {
-                        id: id.0,
-                        caption: caption.to_string(),
-                    });
-                })
-                .unwrap_or(0);
-            let _ = ev.send(ServerEvent::CaptionComplete {
-                captioned: captioned as u64,
-            });
-        })
-        .await;
-
-        // Pass 4: rebuild the brain over the enriched library (best-effort).
-        // Idempotent wipe-and-rebuild, so re-running after every scan is safe.
-        let ev = events.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(report) = RollupEngine::new(brain_store.as_ref()).run() {
-                let _ = ev.send(ServerEvent::BrainUpdated {
-                    entities: report.entities,
-                    events: report.events,
-                    rollups: report.rollups,
-                });
-            }
+            let _ = enrich.store.mark_scanned(&root_for_mark);
+            crate::passes::run_all(&enrich)
         })
         .await;
     });
-
-    Json(json!({ "status": "started" }))
 }
 
 fn progress_to_event(p: Progress) -> ServerEvent {
     match p {
         Progress::Imported { id, path } => ServerEvent::PhotoImported { id: id.0, path },
+        Progress::Moved { id, path } => ServerEvent::PhotoMoved { id: id.0, path },
         Progress::Skipped { path } => ServerEvent::PhotoSkipped { path },
         Progress::Failed { path, error } => ServerEvent::PhotoFailed { path, error },
     }

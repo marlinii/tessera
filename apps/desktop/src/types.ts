@@ -39,6 +39,13 @@ export interface ColorCount {
   photos: number;
 }
 
+/** A folder the library watches (spec §5.1). */
+export interface SourceFolder {
+  path: string;
+  added_at: number;
+  last_scanned_at: number | null;
+}
+
 export interface Album {
   id: number;
   name: string;
@@ -249,7 +256,15 @@ export type ServerEvent =
   | { type: 'photo_imported'; id: number; path: string }
   | { type: 'photo_skipped'; path: string }
   | { type: 'photo_failed'; path: string; error: string }
-  | { type: 'scan_complete'; imported: number; skipped: number; failed: number }
+  | { type: 'photo_moved'; id: number; path: string }
+  | { type: 'photo_missing'; id: number; path: string }
+  | {
+      type: 'scan_complete';
+      imported: number;
+      moved: number;
+      skipped: number;
+      failed: number;
+    }
   | { type: 'ocr_started'; pending: number }
   | { type: 'photo_text_found'; id: number; text: string }
   | { type: 'ocr_complete'; scanned: number; with_text: number; tiered_sensitive: number }

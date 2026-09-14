@@ -8,12 +8,13 @@ import type {
   Correction,
   GrantInfo,
   Overview,
-  ToolInfo,
   Person,
   PhotoDetails,
   PhotoSummary,
   Rollup,
   ServerEvent,
+  SourceFolder,
+  ToolInfo,
 } from './types';
 
 const BASE: string = import.meta.env.VITE_TESSERA_API ?? 'http://127.0.0.1:4321';
@@ -60,6 +61,14 @@ export const api = {
   discardEdit: (token: string): Promise<{ discarded: boolean }> =>
     fetch(`${BASE}/api/edits/${token}`, { method: 'DELETE' }).then((r) => r.json()),
   startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
+  // Watched folders: the library keeps itself current from these (spec §5.1).
+  sources: (): Promise<{ sources: SourceFolder[] }> => getJson('/api/sources'),
+  watchFolder: (path: string): Promise<{ status: string; path: string }> =>
+    postJson('/api/sources', { path }),
+  unwatchFolder: (path: string): Promise<unknown> =>
+    fetch(`${BASE}/api/sources/${encodeURIComponent(path)}`, { method: 'DELETE' }).then((r) =>
+      r.json(),
+    ),
   brainEvents: (): Promise<BrainEvent[]> => getJson('/api/brain/events'),
   brainEvent: (id: number): Promise<BrainEventDetails> => getJson(`/api/brain/events/${id}`),
   rollups: (scope: string): Promise<Rollup[]> =>

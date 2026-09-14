@@ -464,6 +464,50 @@ impl PhotoStore for SqliteStore {
         Ok(out)
     }
 
+    fn find_by_path(&self, file_path: &str) -> Result<Option<Photo>> {
+        let conn = self.lock();
+        let raw = conn
+            .query_row(
+                &format!("SELECT {PHOTO_COLS} FROM photo WHERE file_path = ?1"),
+                [file_path],
+                map_raw,
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        raw.map(raw_to_photo).transpose()
+    }
+
+    fn set_file_path(&self, photo: PhotoId, file_path: &str) -> Result<()> {
+        let conn = self.lock();
+        let changed = conn
+            .execute(
+                "UPDATE photo SET file_path = ?2 WHERE id = ?1",
+                params![photo.0, file_path],
+            )
+            .map_err(Error::storage)?;
+        if changed == 0 {
+            return Err(Error::not_found("photo", photo.0));
+        }
+        // The path is indexed text: a moved file must be findable by its new
+        // name, and must stop answering to its old one.
+        Self::reindex_fts(&conn, photo)?;
+        Ok(())
+    }
+
+    fn set_status(&self, photo: PhotoId, status: PhotoStatus) -> Result<()> {
+        let conn = self.lock();
+        let changed = conn
+            .execute(
+                "UPDATE photo SET status = ?2 WHERE id = ?1",
+                params![photo.0, status.as_str()],
+            )
+            .map_err(Error::storage)?;
+        if changed == 0 {
+            return Err(Error::not_found("photo", photo.0));
+        }
+        Ok(())
+    }
+
     fn set_taken_at(&self, photo: PhotoId, taken_at: Option<Timestamp>) -> Result<()> {
         let conn = self.lock();
         let changed = conn

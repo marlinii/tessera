@@ -40,6 +40,9 @@ const MIGRATIONS: &[&str] = &[
     //       by whom. Originals are never edited in place, so this is the
     //       thread back to the untouched frame.
     include_str!("sql/0012_derivation.sql"),
+    // v13 — watched folders (spec §5.1): the places the daemon keeps an eye
+    //       on so the library stays current on its own.
+    include_str!("sql/0013_sources.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

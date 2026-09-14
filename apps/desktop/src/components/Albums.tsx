@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 
-import type { Album, BrainEvent, ColorCount, Person } from '../types';
+import type { Album, BrainEvent, ColorCount, Person, SourceFolder } from '../types';
 
 const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
   trip: '🧳',
@@ -14,6 +14,8 @@ export function AlbumsPanel({
   events,
   people,
   colors,
+  sources,
+  onUnwatch,
   activeId,
   activeEventId,
   activePersonId,
@@ -33,6 +35,8 @@ export function AlbumsPanel({
   events: BrainEvent[];
   people: Person[];
   colors: ColorCount[];
+  sources: SourceFolder[];
+  onUnwatch: (path: string) => void;
   activeId: number | null;
   activeEventId: number | null;
   activePersonId: number | null;
@@ -128,6 +132,24 @@ export function AlbumsPanel({
       <form className="newalbum" onSubmit={submit}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New album…" />
       </form>
+      {sources.length > 0 ? (
+        <>
+          <div className="side-h">Watched folders</div>
+          {sources.map((s) => (
+            <div className="watched" key={s.path} title={s.path}>
+              <span className="watched-path">{s.path.split('/').filter(Boolean).pop() ?? s.path}</span>
+              <button
+                className="unwatch"
+                onClick={() => onUnwatch(s.path)}
+                title="Stop watching (photos stay)"
+                aria-label={`Stop watching ${s.path}`}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </>
+      ) : null}
     </aside>
   );
 }

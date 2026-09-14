@@ -103,7 +103,7 @@ impl Workshop {
 
         let indexer = Indexer::new(self.store.as_ref()).with_thumbnails(self.thumbs.clone());
         let photo_id = match indexer.ingest_file(&landed)? {
-            Outcome::Imported(id) => id,
+            Outcome::Imported(id) | Outcome::Moved(id) => id,
             // The same edit committed twice is the same bytes, so ingestion
             // dedups it back to the photo the library already holds.
             Outcome::SkippedDuplicate => {
