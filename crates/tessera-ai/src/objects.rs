@@ -10,9 +10,16 @@ use std::path::Path;
 use image::DynamicImage;
 use tessera_core::{NewTag, PhotoId, PhotoStore, Result, TagStore};
 
-/// Detections below this confidence are noise, not facts (precision over
-/// delight): they are dropped before storage.
-const MIN_CONFIDENCE: f32 = 0.5;
+/// A floor only against providers that emit empty or zero-confidence noise.
+///
+/// It is deliberately low, because **confidence is the provider's own scale
+/// and calibrating it is the provider's job**. A detector reports "how sure am
+/// I this object is present"; the embedding tagger reports a share of the
+/// probability mass across its whole vocabulary, where a correct, useful label
+/// routinely sits near a third. A pass-level bar tuned for the first silently
+/// throws away most of the second — which is exactly what it did here until a
+/// real photo of a lake came back with no tags at all.
+const MIN_CONFIDENCE: f32 = 0.05;
 
 /// Detects objects in an image, producing labeled detections. The production
 /// implementation is a YOLO-class model; providers are swappable per spec §12.
