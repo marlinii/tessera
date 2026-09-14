@@ -18,6 +18,20 @@ pub enum ServerEvent {
         /// The source file path.
         path: String,
     },
+    /// A photo's file moved on disk and the library followed it.
+    PhotoMoved {
+        /// The photo that moved.
+        id: i64,
+        /// Its new path.
+        path: String,
+    },
+    /// A photo's file is no longer where it was imported from.
+    PhotoMissing {
+        /// The photo whose file went away.
+        id: i64,
+        /// The path it was last known at.
+        path: String,
+    },
     /// A file was skipped as an exact duplicate.
     PhotoSkipped {
         /// The source file path.
@@ -34,6 +48,8 @@ pub enum ServerEvent {
     ScanComplete {
         /// Newly imported photos.
         imported: u64,
+        /// Photos followed to a new path.
+        moved: u64,
         /// Files skipped as duplicates.
         skipped: u64,
         /// Files that errored.

@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use tessera_core::SourceStore;
 use tessera_server::{app, AppState, ThumbnailCache};
 use tessera_store::SqliteStore;
 
@@ -84,6 +85,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Drafts and committed edits live with the library, never in the owner's
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"));
+
+    // Watch the folders the owner registered, so the library keeps itself
+    // current (spec §5.1). Held for the process's lifetime: dropping the
+    // handle stops watching.
+    let _watcher = match tessera_server::Watcher::start(state.clone()) {
+        Ok(watcher) => {
+            let watched = state.store.list_sources().map(|s| s.len()).unwrap_or(0);
+            eprintln!("watching {watched} folder(s) for new photos");
+            Some(watcher)
+        }
+        Err(e) => {
+            eprintln!("filesystem watching unavailable ({e}); scans still work");
+            None
+        }
+    };
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     eprintln!("tessera-server listening on http://{addr}  (db: {db})");

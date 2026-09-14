@@ -13,6 +13,7 @@ import type {
   PresentView,
   Rollup,
   ServerEvent,
+  SourceFolder,
   TilePhoto,
 } from './types';
 import { PhotoGrid } from './components/PhotoGrid';
@@ -59,6 +60,7 @@ export default function App() {
   const [events, setEvents] = useState<BrainEvent[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
   const [colors, setColors] = useState<ColorCount[]>([]);
+  const [sources, setSources] = useState<SourceFolder[]>([]);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -85,6 +87,10 @@ export default function App() {
       .people()
       .then((r) => setPeople(r.people))
       .catch(() => undefined);
+  }, []);
+
+  const loadSources = useCallback((): void => {
+    api.sources().then((r) => setSources(r.sources)).catch(() => undefined);
   }, []);
 
   const loadColors = useCallback((): void => {
@@ -210,8 +216,17 @@ export default function App() {
     loadEvents();
     loadPeople();
     loadColors();
+    loadSources();
     showTimeline();
-  }, [refreshOverview, loadAlbums, loadEvents, loadPeople, loadColors, showTimeline]);
+  }, [
+    refreshOverview,
+    loadAlbums,
+    loadEvents,
+    loadPeople,
+    loadColors,
+    loadSources,
+    showTimeline,
+  ]);
 
   /** An agent took the wheel (spec §8.3): follow it to whatever it opened. */
   const followAgent = useCallback(
@@ -274,10 +289,22 @@ export default function App() {
         setScan({ active: true, text: `Scanning ${e.root}…` });
       } else if (e.type === 'photo_imported') {
         setScan({ active: true, text: `Imported ${basename(e.path)}` });
+      } else if (e.type === 'photo_moved') {
+        setScan({ active: true, text: `Followed ${basename(e.path)} to its new home` });
+      } else if (e.type === 'photo_missing') {
+        setScan({
+          active: false,
+          text: `${basename(e.path)} is no longer on disk — kept, marked missing`,
+        });
+        window.setTimeout(() => setScan(null), 6000);
       } else if (e.type === 'scan_complete') {
         setScan({
           active: false,
-          text: `Scan complete — ${e.imported} imported, ${e.skipped} skipped, ${e.failed} failed`,
+          text:
+            `Imported ${e.imported}` +
+            (e.moved > 0 ? `, ${e.moved} moved` : '') +
+            (e.skipped > 0 ? `, ${e.skipped} already known` : '') +
+            (e.failed > 0 ? `, ${e.failed} failed` : ''),
         });
         refreshOverview();
         loadAlbums();
@@ -374,7 +401,23 @@ export default function App() {
   const onSubmitScan = (e: FormEvent): void => {
     e.preventDefault();
     const p = scanPath.trim();
-    if (p) api.startScan(p).catch(() => undefined);
+    if (!p) return;
+    // Watching a folder also walks it once, so this is "add my photos" and
+    // "keep up with them" in one act.
+    api
+      .watchFolder(p)
+      .then(() => {
+        setScanPath('');
+        loadSources();
+      })
+      .catch(() => undefined);
+  };
+
+  const stopWatching = (path: string): void => {
+    api
+      .unwatchFolder(path)
+      .then(() => loadSources())
+      .catch(() => undefined);
   };
 
   const heading = ((): string => {
@@ -431,7 +474,7 @@ export default function App() {
             onChange={(e) => setScanPath(e.target.value)}
             placeholder="/path/to/photos"
           />
-          <button type="submit">Scan</button>
+          <button type="submit">Watch</button>
         </form>
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
@@ -452,6 +495,8 @@ export default function App() {
           events={events}
           people={people}
           colors={colors}
+          sources={sources}
+          onUnwatch={stopWatching}
           activeId={view.kind === 'album' ? view.album.id : null}
           activeEventId={view.kind === 'event' ? view.event.id : null}
           activePersonId={view.kind === 'person' ? view.person.cluster_id : null}
