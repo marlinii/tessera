@@ -430,6 +430,50 @@ impl PhotoStore for SqliteStore {
         Ok(n as u64)
     }
 
+    fn timeline_page(
+        &self,
+        before: Option<(Timestamp, PhotoId)>,
+        limit: usize,
+    ) -> Result<Vec<Photo>> {
+        let conn = self.lock();
+        // The tie-break on id is what makes a burst pageable: a dozen photos
+        // can share one timestamp, and ordering by time alone would let a page
+        // boundary fall inside them and lose some.
+        let (cursor_ts, cursor_id) = match before {
+            Some((ts, id)) => (ts.0, id.0),
+            None => (i64::MAX, i64::MAX),
+        };
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {PHOTO_COLS} FROM photo
+                 WHERE status = 'active'
+                   AND (COALESCE(taken_at, imported_at) < ?1
+                        OR (COALESCE(taken_at, imported_at) = ?1 AND id < ?2))
+                 ORDER BY COALESCE(taken_at, imported_at) DESC, id DESC
+                 LIMIT ?3"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map(params![cursor_ts, cursor_id, limit as i64], map_raw)
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(raw_to_photo(r.map_err(Error::storage)?)?);
+        }
+        Ok(out)
+    }
+
+    fn count_active(&self) -> Result<u64> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT COUNT(*) FROM photo WHERE status = 'active'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n as u64)
+        .map_err(Error::storage)
+    }
+
     fn list_active_by_time(&self) -> Result<Vec<Photo>> {
         let conn = self.lock();
         let mut stmt = conn

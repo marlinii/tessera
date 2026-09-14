@@ -61,6 +61,9 @@ export default function App() {
   const [people, setPeople] = useState<Person[]>([]);
   const [colors, setColors] = useState<ColorCount[]>([]);
   const [sources, setSources] = useState<SourceFolder[]>([]);
+  // Where the timeline has read up to, and whether there is more behind it.
+  const [more, setMore] = useState<{ before_ts: number; before_id: number } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -102,6 +105,7 @@ export default function App() {
       .highlights()
       .then((p) => {
         setPhotos(p);
+        setMore(null);
         setView({ kind: 'highlights' });
       })
       .catch(() => undefined);
@@ -110,18 +114,35 @@ export default function App() {
   const showTimeline = useCallback((): void => {
     api
       .timeline()
-      .then((p) => {
-        setPhotos(p);
+      .then((page) => {
+        setPhotos(page.photos);
+        setMore(page.next);
         setView({ kind: 'timeline' });
       })
       .catch(() => undefined);
   }, []);
+
+  /// Read the next page of the past. The cursor comes from the server, so the
+  /// client never has to know how the ordering works.
+  const loadMore = useCallback((): void => {
+    if (!more || loadingMore) return;
+    setLoadingMore(true);
+    api
+      .timeline(120, more)
+      .then((page) => {
+        setPhotos((current) => [...current, ...page.photos]);
+        setMore(page.next);
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingMore(false));
+  }, [more, loadingMore]);
 
   const runSearch = useCallback((query: string, useSemantic: boolean): void => {
     api
       .search(query, 200, useSemantic)
       .then((p) => {
         setPhotos(p);
+        setMore(null);
         setView({ kind: 'search', query });
       })
       .catch(() => undefined);
@@ -132,6 +153,7 @@ export default function App() {
       .album(album.id)
       .then((res) => {
         setPhotos(res.photo_ids.map((id) => ({ id })));
+        setMore(null);
         setView({ kind: 'album', album });
       })
       .catch(() => undefined);
@@ -142,6 +164,7 @@ export default function App() {
       .album(id)
       .then((res) => {
         setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
+        setMore(null);
         setView({ kind: 'album', album: res.album });
       })
       .catch(() => undefined);
@@ -152,6 +175,7 @@ export default function App() {
       .brainEvent(id)
       .then((res) => {
         setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
+        setMore(null);
         setView({ kind: 'event', event: res.event, rollup: res.rollup });
       })
       .catch(() => undefined);
@@ -162,6 +186,7 @@ export default function App() {
       .person(id)
       .then((res) => {
         setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
+        setMore(null);
         setView({ kind: 'person', person: res.person });
       })
       .catch(() => undefined);
@@ -172,6 +197,7 @@ export default function App() {
       .person(person.cluster_id)
       .then((res) => {
         setPhotos(res.photo_ids.map((id) => ({ id })));
+        setMore(null);
         setView({ kind: 'person', person: res.person });
       })
       .catch(() => undefined);
@@ -195,6 +221,7 @@ export default function App() {
       .brainEvent(event.id)
       .then((res) => {
         setPhotos(res.photo_ids.map((id) => ({ id })));
+        setMore(null);
         setView({ kind: 'event', event: res.event, rollup: res.rollup });
       })
       .catch(() => undefined);
@@ -545,7 +572,11 @@ export default function App() {
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (
-            <PhotoGrid photos={photos} onSelect={setSelected} />
+            <PhotoGrid
+              photos={photos}
+              onSelect={setSelected}
+              onReachEnd={view.kind === 'timeline' && more ? loadMore : undefined}
+            />
           )}
         </main>
       </div>

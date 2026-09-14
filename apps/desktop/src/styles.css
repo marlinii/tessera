@@ -728,3 +728,8 @@ button:disabled {
   padding: 0 6px;
   line-height: 1.2;
 }
+
+/* The timeline reads further back when this scrolls into view. */
+.more {
+  height: 1px;
+}

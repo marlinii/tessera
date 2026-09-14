@@ -43,10 +43,33 @@ fn query_latency_at_50k() {
     let dedup = t.elapsed();
     assert!(found.is_some());
 
+    // The whole-library read the timeline used to do, for comparison.
     let t = Instant::now();
     let timeline = store.list_active_by_time().unwrap();
     let timeline_t = t.elapsed();
     assert_eq!(timeline.len(), n as usize);
+
+    // What opening the app actually costs now: one page, newest first.
+    let t = Instant::now();
+    let first_page = store.timeline_page(None, 200).unwrap();
+    let page_t = t.elapsed();
+    assert_eq!(first_page.len(), 200);
+
+    // And paging deep into the past costs the same — a keyset cursor does not
+    // care how far in it is, which is the whole reason not to use OFFSET.
+    let mut cursor = first_page.last().map(|p| (p.sort_key(), p.id));
+    for _ in 0..50 {
+        let page = store.timeline_page(cursor, 200).unwrap();
+        cursor = page.last().map(|p| (p.sort_key(), p.id));
+    }
+    let t = Instant::now();
+    let deep_page = store.timeline_page(cursor, 200).unwrap();
+    let deep_t = t.elapsed();
+    assert_eq!(deep_page.len(), 200);
+    assert!(
+        deep_t < timeline_t,
+        "deep page {deep_t:?} should beat the full read {timeline_t:?}"
+    );
 
     let t = Instant::now();
     let count = store.count().unwrap();
@@ -55,7 +78,8 @@ fn query_latency_at_50k() {
 
     println!(
         "50k rows — insert {ingest:?} | search {search:?} | dedup {dedup:?} | \
-         timeline {timeline_t:?} | count {count_t:?}"
+         whole-library read {timeline_t:?} | first page {page_t:?} | \
+         page 51 {deep_t:?} | count {count_t:?}"
     );
 
     // Loose ceilings to catch pathological regressions (not micro-benchmarks).

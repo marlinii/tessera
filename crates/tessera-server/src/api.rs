@@ -18,7 +18,7 @@ use tessera_ai::{RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, EditStore,
     Event as BrainEvent, EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore,
-    PolicyStore, RollupScope, SourceStore, TagStore,
+    PolicyStore, RollupScope, SourceStore, TagStore, Timestamp,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -283,6 +283,12 @@ async fn search(
 
 #[derive(Deserialize)]
 struct TimelineQuery {
+    /// Keyset cursor: the `sort_key` of the last photo of the previous page.
+    #[serde(default)]
+    before_ts: Option<i64>,
+    /// Keyset cursor: that photo's id, to break ties inside a burst.
+    #[serde(default)]
+    before_id: Option<i64>,
     #[serde(default)]
     limit: Option<usize>,
 }
@@ -290,19 +296,31 @@ struct TimelineQuery {
 async fn timeline(
     State(st): State<AppState>,
     Query(query): Query<TimelineQuery>,
-) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
+) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let limit = query.limit.unwrap_or(200).min(2000);
-    let out = blocking(move || {
-        let mut photos = store.list_active_by_time()?;
-        photos.truncate(limit);
-        Ok(photos
-            .into_iter()
-            .map(PhotoSummary::from)
-            .collect::<Vec<_>>())
+    let cursor = match (query.before_ts, query.before_id) {
+        (Some(ts), Some(id)) => Some((Timestamp(ts), PhotoId(id))),
+        _ => None,
+    };
+    let (photos, total) = blocking(move || {
+        let page = store.timeline_page(cursor, limit)?;
+        Ok((page, store.count_active()?))
     })
     .await?;
-    Ok(Json(out))
+
+    // The cursor for the next page travels with this one, so a client never
+    // has to know how the ordering works. A short page is the end of the
+    // timeline: offering a cursor there just makes clients chase an empty read.
+    let next = (photos.len() == limit)
+        .then(|| photos.last())
+        .flatten()
+        .map(|p| json!({ "before_ts": p.sort_key().0, "before_id": p.id.0 }));
+    Ok(Json(json!({
+        "photos": photos.into_iter().map(PhotoSummary::from).collect::<Vec<_>>(),
+        "next": next,
+        "total": total,
+    })))
 }
 
 async fn photo_details(

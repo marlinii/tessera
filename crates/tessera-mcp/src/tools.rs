@@ -431,13 +431,27 @@ fn get_events<S: BrainStore>(store: &S, args: &Value) -> ToolResult {
 
 fn get_timeline<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     let limit = usize_arg(args, "limit", 50);
-    let mut photos = store.list_active_by_time()?;
-    photos.retain(|p| !p.vaulted);
-    photos.reverse(); // capture order → newest first
-    photos.truncate(limit);
+    // Paged, not whole-library: at 50k photos the old read cost 140ms and
+    // touched every row to answer a question about the most recent fifty.
+    // Vaulted photos are filtered *after* the page, so keep pulling pages
+    // until the agent's limit is met or the timeline runs out.
     let mut out = Vec::new();
-    for p in photos {
-        out.push(photo_summary(store, p)?);
+    let mut cursor = None;
+    while out.len() < limit {
+        let page = store.timeline_page(cursor, limit)?;
+        if page.is_empty() {
+            break;
+        }
+        cursor = page.last().map(|p| (p.sort_key(), p.id));
+        for photo in page {
+            if photo.vaulted {
+                continue;
+            }
+            out.push(photo_summary(store, photo)?);
+            if out.len() == limit {
+                break;
+            }
+        }
     }
     Ok(json!({ "photos": out }))
 }
