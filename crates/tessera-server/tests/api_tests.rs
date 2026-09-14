@@ -1243,3 +1243,77 @@ async fn appearance_pass_scores_colors_and_classifies_screenshots() {
     assert!(kinds.contains(&("photo", 2)));
     assert!(kinds.contains(&("screenshot", 1)));
 }
+
+#[tokio::test]
+async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let day = 86_400_000i64;
+    // Ten dated photos, plus one with no capture date at all.
+    for i in 0..10u8 {
+        let mut p = photo(i + 1, &format!("/lib/{i}.jpg"));
+        p.taken_at = Some(Timestamp(1_740_787_200_000 + i64::from(i) * day));
+        store.insert_photo(&p).unwrap();
+    }
+    let undated = store.insert_photo(&photo(200, "/lib/scan.png")).unwrap();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let page = |cursor: Option<(i64, i64)>| {
+        let router = router.clone();
+        async move {
+            let url = match cursor {
+                Some((ts, id)) => format!("/api/timeline?limit=4&before_ts={ts}&before_id={id}"),
+                None => "/api/timeline?limit=4".to_string(),
+            };
+            body_json(
+                router
+                    .oneshot(Request::get(url).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+
+    let first = page(None).await;
+    assert_eq!(first["total"], 11);
+    let ids: Vec<i64> = first["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 4);
+    // A photo with no EXIF date is still a photo, and its import time puts it
+    // at the top here — the first page must not quietly omit it.
+    assert!(ids.contains(&undated.0), "undated photo missing: {ids:?}");
+
+    // Walk the whole timeline through the cursors the server hands back.
+    let mut seen = ids;
+    let mut next = first["next"].clone();
+    while !next.is_null() {
+        let cursor = (
+            next["before_ts"].as_i64().unwrap(),
+            next["before_id"].as_i64().unwrap(),
+        );
+        let p = page(Some(cursor)).await;
+        seen.extend(
+            p["photos"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x["id"].as_i64().unwrap()),
+        );
+        next = p["next"].clone();
+    }
+    assert_eq!(seen.len(), 11, "every photo appears exactly once: {seen:?}");
+    let unique: std::collections::HashSet<i64> = seen.iter().copied().collect();
+    assert_eq!(unique.len(), 11, "pages overlapped");
+}

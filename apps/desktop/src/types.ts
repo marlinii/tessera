@@ -18,6 +18,13 @@ export interface PhotoSummary extends TilePhoto {
   group: string | null;
 }
 
+/** A page of the timeline, with the cursor for the next one. */
+export interface TimelinePage {
+  photos: PhotoSummary[];
+  next: { before_ts: number; before_id: number } | null;
+  total: number;
+}
+
 export interface Overview {
   photos: number;
   albums: number;

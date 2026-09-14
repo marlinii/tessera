@@ -43,6 +43,9 @@ const MIGRATIONS: &[&str] = &[
     // v13 — watched folders (spec §5.1): the places the daemon keeps an eye
     //       on so the library stays current on its own.
     include_str!("sql/0013_sources.sql"),
+    // v14 — the timeline index (spec §16 Phase 1: browsing 50k smoothly):
+    //       keyset paging over capture-or-import time, newest first.
+    include_str!("sql/0014_timeline_index.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

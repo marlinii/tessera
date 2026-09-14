@@ -14,6 +14,7 @@ import type {
   Rollup,
   ServerEvent,
   SourceFolder,
+  TimelinePage,
   ToolInfo,
 } from './types';
 
@@ -39,7 +40,14 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
 export const api = {
   base: BASE,
   overview: (): Promise<Overview> => getJson('/api/overview'),
-  timeline: (limit = 500): Promise<PhotoSummary[]> => getJson(`/api/timeline?limit=${limit}`),
+  timeline: (
+    limit = 120,
+    cursor?: { before_ts: number; before_id: number } | null,
+  ): Promise<TimelinePage> =>
+    getJson(
+      `/api/timeline?limit=${limit}` +
+        (cursor ? `&before_ts=${cursor.before_ts}&before_id=${cursor.before_id}` : ''),
+    ),
   search: (q: string, limit = 200, semantic = false): Promise<PhotoSummary[]> =>
     getJson(
       `/api/search?q=${encodeURIComponent(q)}&limit=${limit}${semantic ? '&mode=semantic' : ''}`,

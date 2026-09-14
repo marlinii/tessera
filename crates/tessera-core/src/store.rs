@@ -48,6 +48,22 @@ pub trait PhotoStore {
     /// Used by the burst / Live-Photo grouping pass; may be large (batch use).
     fn list_active_by_time(&self) -> Result<Vec<Photo>>;
 
+    /// One page of the timeline, newest first, including photos with no
+    /// capture date (ordered by when they arrived instead).
+    ///
+    /// `before` is the `(sort_key, id)` of the last row of the previous page —
+    /// a keyset cursor rather than an offset, so paging stays O(page) at any
+    /// depth and photos cannot be skipped or repeated when the library changes
+    /// underneath the reader.
+    fn timeline_page(
+        &self,
+        before: Option<(Timestamp, PhotoId)>,
+        limit: usize,
+    ) -> Result<Vec<Photo>>;
+
+    /// How many photos are on the timeline (active, any date).
+    fn count_active(&self) -> Result<u64>;
+
     /// All active photos, dated ones first in capture order, undated last.
     ///
     /// Used by whole-library passes that must see undated photos too (e.g.

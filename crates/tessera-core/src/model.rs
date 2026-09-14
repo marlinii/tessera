@@ -240,6 +240,18 @@ pub struct Photo {
     pub status: PhotoStatus,
 }
 
+impl Photo {
+    /// Where this photo sits on the timeline.
+    ///
+    /// When it was taken, if that is known; otherwise when it arrived. A photo
+    /// whose EXIF was stripped — a scan, a screenshot, a download, anything
+    /// that came through a chat app — is still the owner's photo, and a
+    /// timeline that quietly omits it is lying about what the library holds.
+    pub fn sort_key(&self) -> Timestamp {
+        self.taken_at.unwrap_or(self.imported_at)
+    }
+}
+
 /// Fields required to insert a new photo. `imported_at` defaults to now when `None`.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct NewPhoto {
