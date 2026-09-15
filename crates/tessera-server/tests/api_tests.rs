@@ -1317,3 +1317,76 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
     let unique: std::collections::HashSet<i64> = seen.iter().copied().collect();
     assert_eq!(unique.len(), 11, "pages overlapped");
 }
+
+#[tokio::test]
+async fn the_daemon_serves_the_app_and_the_api_on_one_port() {
+    // A built GUI, as `npm run build` would leave it.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<!doctype html><title>Tessera</title>",
+    )
+    .unwrap();
+    std::fs::create_dir(dir.path().join("assets")).unwrap();
+    std::fs::write(dir.path().join("assets/app.js"), "console.log('hi')").unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    store.insert_photo(&photo(1, "/x/one.jpg")).unwrap();
+    let router = tessera_server::app_with_ui(
+        AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects()),
+        Some(dir.path().to_path_buf()),
+    );
+
+    let get = |path: &str| {
+        let router = router.clone();
+        let path = path.to_string();
+        async move {
+            router
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+
+    // The app is at the root...
+    let resp = get("/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Tessera"));
+
+    // ...its assets are served...
+    assert_eq!(get("/assets/app.js").await.status(), StatusCode::OK);
+
+    // ...unknown paths fall through to the app rather than 404ing, so a deep
+    // link opens the app instead of an error page...
+    assert_eq!(get("/anything/else").await.status(), StatusCode::OK);
+
+    // ...and none of that shadows the API or the agent endpoint.
+    let resp = get("/api/overview").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["photos"], 1);
+    assert_eq!(get("/api/photos/999").await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn without_a_built_gui_the_daemon_is_still_a_daemon() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let router = tessera_server::app_with_ui(
+        AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects()),
+        None,
+    );
+    // No UI: the root is simply not found, and the API is unaffected.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = router
+        .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+}

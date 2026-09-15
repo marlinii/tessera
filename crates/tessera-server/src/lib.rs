@@ -13,7 +13,7 @@ mod state;
 mod watch;
 mod workshop;
 
-pub use api::app;
+pub use api::{app, app_with_ui};
 pub use events::ServerEvent;
 pub use mcp::{McpSession, McpSessions};
 pub use state::AppState;

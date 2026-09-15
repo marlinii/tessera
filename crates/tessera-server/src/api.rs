@@ -25,7 +25,27 @@ use tessera_index::{Indexer, Progress};
 use crate::events::ServerEvent;
 use crate::state::AppState;
 
-/// Build the application router.
+/// Build the application router, optionally serving the built GUI at `/`.
+///
+/// One process, one address: the owner opens the daemon's own URL and the app
+/// is there. The API lives under `/api` and `/mcp`, so everything else falls
+/// through to the single-page app — including deep links, which is why
+/// unknown paths return `index.html` rather than a 404.
+pub fn app_with_ui(state: AppState, ui_dir: Option<std::path::PathBuf>) -> Router {
+    let router = app(state);
+    match ui_dir {
+        Some(dir) => {
+            let index = dir.join("index.html");
+            router.fallback_service(
+                tower_http::services::ServeDir::new(dir)
+                    .fallback(tower_http::services::ServeFile::new(index)),
+            )
+        }
+        None => router,
+    }
+}
+
+/// Build the application router (API only).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))

@@ -18,7 +18,11 @@ import type {
   ToolInfo,
 } from './types';
 
-const BASE: string = import.meta.env.VITE_TESSERA_API ?? 'http://127.0.0.1:4321';
+// Same origin by default: the daemon serves this app, so the API is wherever
+// the app was loaded from. `VITE_TESSERA_API` overrides that for anyone
+// pointing a separately-hosted UI at a daemon elsewhere; the dev server
+// proxies `/api` and `/mcp` so this works there too.
+const BASE: string = import.meta.env.VITE_TESSERA_API ?? '';
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);

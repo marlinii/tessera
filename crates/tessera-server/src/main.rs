@@ -1,19 +1,39 @@
-//! The Tessera daemon binary.
+//! The Tessera daemon binary — the whole application in one process.
 //!
-//! Usage: `tessera-server [db-path] [listen-addr]`
-//! Defaults: `tessera.db` and `127.0.0.1:4321`.
+//! Usage: `tessera-server [db-path] [listen-addr] [--ui <dir> | --no-ui]`
+//! Defaults: `tessera.db`, `127.0.0.1:4321`, and the built GUI if one can be
+//! found next to the binary or in the source tree.
+//!
+//! Open the address it prints and Tessera is there: library, agents, and the
+//! MCP endpoint all on one port, all on this machine.
 
 use std::sync::Arc;
 
 use tessera_core::SourceStore;
-use tessera_server::{app, AppState, ThumbnailCache};
+use tessera_server::{app_with_ui, AppState, ThumbnailCache};
 use tessera_store::SqliteStore;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut positional = Vec::new();
+    let mut ui_override: Option<String> = None;
+    let mut no_ui = false;
     let mut args = std::env::args().skip(1);
-    let db = args.next().unwrap_or_else(|| "tessera.db".to_string());
-    let addr = args.next().unwrap_or_else(|| "127.0.0.1:4321".to_string());
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--ui" => ui_override = args.next(),
+            "--no-ui" => no_ui = true,
+            other => positional.push(other.to_string()),
+        }
+    }
+    let db = positional
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "tessera.db".to_string());
+    let addr = positional
+        .get(1)
+        .cloned()
+        .unwrap_or_else(|| "127.0.0.1:4321".to_string());
 
     let store = Arc::new(SqliteStore::open(&db)?);
     let thumb_dir = std::path::Path::new(&db)
@@ -101,9 +121,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    let ui = if no_ui {
+        None
+    } else {
+        ui_override.map(std::path::PathBuf::from).or_else(find_ui)
+    };
+
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    eprintln!("tessera-server listening on http://{addr}  (db: {db})");
+    match &ui {
+        Some(dir) => eprintln!(
+            "Tessera is at http://{addr}  (db: {db}, ui: {})",
+            dir.display()
+        ),
+        None => eprintln!(
+            "tessera-server listening on http://{addr}  (db: {db}, API only — \
+             build the GUI with `npm run build` in apps/desktop, or pass --ui <dir>)"
+        ),
+    }
     eprintln!("  MCP (streamable HTTP): http://{addr}/mcp  — name your agent with the X-Tessera-Agent header");
-    axum::serve(listener, app(state).into_make_service()).await?;
+    axum::serve(listener, app_with_ui(state, ui).into_make_service()).await?;
     Ok(())
+}
+
+/// Look for a built GUI: beside the binary first (how a release is laid out),
+/// then in the source tree (how a developer runs it). Returning `None` is
+/// fine — the daemon is perfectly useful as an API, and says so.
+fn find_ui() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("ui"));
+            // cargo run leaves the binary in target/<profile>/
+            candidates.push(dir.join("../../apps/desktop/dist"));
+        }
+    }
+    candidates.push(std::path::PathBuf::from("apps/desktop/dist"));
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("index.html").is_file())
+        .map(|dir| dir.canonicalize().unwrap_or(dir))
 }
