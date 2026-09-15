@@ -97,6 +97,12 @@ pub trait PhotoStore {
     /// vaulted photos vanish from every derived layer on the next rebuild.
     fn set_vaulted(&self, photo: PhotoId, vaulted: bool) -> Result<()>;
 
+    /// The best frame of a burst / Live-Photo group by measured quality
+    /// (spec §6 Pass 1) — the one worth keeping when a dozen near-identical
+    /// frames are the same moment. `None` if the group is empty or nothing in
+    /// it was ever measured.
+    fn best_in_group(&self, group: &str) -> Result<Option<PhotoId>>;
+
     /// The photo ids in a burst / Live-Photo group, in capture order.
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>>;
 

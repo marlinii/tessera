@@ -238,6 +238,9 @@ pub struct Photo {
     pub vaulted: bool,
     /// Lifecycle status.
     pub status: PhotoStatus,
+    /// Technical quality measured at ingest (spec §6 Pass 1), when the file
+    /// could be decoded.
+    pub quality: Option<crate::quality::Quality>,
 }
 
 impl Photo {
@@ -279,6 +282,8 @@ pub struct NewPhoto {
     pub sensitivity_tier: SensitivityTier,
     /// Whether the photo is vaulted.
     pub vaulted: bool,
+    /// Quality measured at ingest, if the file could be decoded.
+    pub quality: Option<crate::quality::Quality>,
 }
 
 impl NewPhoto {

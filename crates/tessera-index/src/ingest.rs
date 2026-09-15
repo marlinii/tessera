@@ -202,6 +202,9 @@ where
             new.width = Some(img.width());
             new.height = Some(img.height());
             new.phash = Some(perceptual_hash(&img));
+            // The image is already decoded here, so quality (spec §6 Pass 1)
+            // costs one more pass over pixels rather than another decode.
+            new.quality = Some(crate::quality::measure(&img));
             if let Some(cache) = &self.thumbnails {
                 // Best-effort: a thumbnail failure must not fail ingestion.
                 let _ = cache.ensure_from_image(&content_hash, &img);

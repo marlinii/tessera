@@ -9,6 +9,7 @@ description = "Tessera AI enrichment (Pro tier): embeddings and semantic search.
 
 [dependencies]
 tessera-core = { path = "../tessera-core" }
+tessera-index = { path = "../tessera-index" }
 serde_json = { workspace = true }
 time = "0.3"
 image = { version = "0.25", default-features = false, features = [

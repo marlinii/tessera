@@ -20,6 +20,7 @@ pub mod job;
 pub mod model;
 pub mod ocr;
 pub mod policy;
+pub mod quality;
 pub mod source;
 pub mod store;
 pub mod tag;
@@ -45,6 +46,7 @@ pub use model::{
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
 pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};
+pub use quality::Quality;
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
 pub use tag::{NewTag, Tag, TagCount, TagSource, TagStore};

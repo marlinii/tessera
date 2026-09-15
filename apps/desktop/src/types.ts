@@ -74,6 +74,21 @@ export interface GeoLocation {
   country: string | null;
 }
 
+/** Technical quality measured at ingest (spec §6 Pass 1). */
+export interface Quality {
+  sharpness: number;
+  exposure: number;
+  resolution: number;
+  score: number;
+}
+
+/** The burst a frame belongs to, and which frame is the keeper. */
+export interface Burst {
+  id: string;
+  size: number;
+  best_id: number | null;
+}
+
 /** A stored VLM description of a photo. */
 export interface CaptionInfo {
   model: string;
@@ -121,8 +136,10 @@ export interface PhotoDetails {
   captions: CaptionInfo[];
   ocr: OcrRegionInfo[];
   tags: TagInfo[];
+  quality: Quality | null;
   appearance: Appearance | null;
   derived_from: Derivation | null;
+  group: Burst | null;
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */

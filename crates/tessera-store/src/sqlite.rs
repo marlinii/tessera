@@ -15,7 +15,7 @@ use crate::migrations;
 /// The columns of `photo`, in the order [`map_raw`] expects.
 const PHOTO_COLS: &str = "id, content_hash, phash, file_path, taken_at, imported_at, width, \
                           height, mime, device_id, live_photo_pair_id, sensitivity_tier, \
-                          vaulted, status";
+                          vaulted, status, quality_json";
 
 /// A SQLite-backed Tessera store. Cloneable access is via `&self`; the connection
 /// is guarded by a mutex so the type is `Send + Sync` for the future daemon.
@@ -194,6 +194,7 @@ struct RawPhoto {
     sensitivity_tier: String,
     vaulted: i64,
     status: String,
+    quality_json: Option<String>,
 }
 
 fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
@@ -212,6 +213,7 @@ fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
         sensitivity_tier: row.get(11)?,
         vaulted: row.get(12)?,
         status: row.get(13)?,
+        quality_json: row.get(14)?,
     })
 }
 
@@ -231,6 +233,12 @@ fn raw_to_photo(raw: RawPhoto) -> Result<Photo> {
         sensitivity_tier: SensitivityTier::parse(&raw.sensitivity_tier)?,
         vaulted: raw.vaulted != 0,
         status: PhotoStatus::parse(&raw.status)?,
+        // Unreadable quality JSON is missing quality, not a broken photo:
+        // an older row written before this existed is perfectly fine.
+        quality: raw
+            .quality_json
+            .as_deref()
+            .and_then(|j| serde_json::from_str(j).ok()),
     })
 }
 
@@ -283,8 +291,8 @@ impl PhotoStore for SqliteStore {
         conn.execute(
             "INSERT INTO photo
                (content_hash, phash, file_path, taken_at, imported_at, width, height, mime,
-                device_id, live_photo_pair_id, sensitivity_tier, vaulted, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                device_id, live_photo_pair_id, sensitivity_tier, vaulted, status, quality_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 ch,
                 phash,
@@ -299,6 +307,9 @@ impl PhotoStore for SqliteStore {
                 tier,
                 new.vaulted as i64,
                 status,
+                new.quality
+                    .as_ref()
+                    .and_then(|q| serde_json::to_string(q).ok()),
             ],
         )
         .map_err(Error::storage)?;
@@ -346,7 +357,10 @@ impl PhotoStore for SqliteStore {
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map(params![phash.to_i64(), i64::from(max_distance)], |row| {
-                Ok((map_raw(row)?, row.get::<_, i64>(14)?))
+                // By name, not by index: a positional read here silently
+                // depends on how many columns PHOTO_COLS happens to have, and
+                // breaks the day one is added.
+                Ok((map_raw(row)?, row.get::<_, i64>("dist")?))
             })
             .map_err(Error::storage)?;
 
@@ -602,6 +616,33 @@ impl PhotoStore for SqliteStore {
         )
         .map_err(Error::storage)?;
         Ok(())
+    }
+
+    fn best_in_group(&self, group: &str) -> Result<Option<PhotoId>> {
+        let conn = self.lock();
+        // Quality lives in a JSON column, so the ranking is done here rather
+        // than in SQL: a burst is a handful of frames, and a JSON extract in
+        // an ORDER BY would be both slower and harder to read.
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT {PHOTO_COLS} FROM photo
+                 WHERE live_photo_pair_id = ?1 AND status = 'active'"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt.query_map([group], map_raw).map_err(Error::storage)?;
+        let mut best: Option<(f32, PhotoId)> = None;
+        for row in rows {
+            let photo = raw_to_photo(row.map_err(Error::storage)?)?;
+            let Some(quality) = photo.quality else {
+                continue;
+            };
+            // Ties go to the earlier frame: when two are equally good, the one
+            // the owner actually pressed the shutter for is the first.
+            if best.map_or(true, |(score, _)| quality.score > score) {
+                best = Some((quality.score, photo.id));
+            }
+        }
+        Ok(best.map(|(_, id)| id))
     }
 
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>> {

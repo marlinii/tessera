@@ -12,10 +12,12 @@ pub mod geocode;
 pub mod grouping;
 pub mod hash;
 pub mod ingest;
+pub mod quality;
 pub mod thumbnail;
 pub mod walk;
 
 pub use edit::{CaptionPosition, CaptionSize, EditOp, EditWorkshop, Preview};
 pub use geocode::ReverseGeocoder;
 pub use ingest::{Indexer, Outcome, Progress, ScanStats};
+pub use quality::{measure, LumaStats};
 pub use thumbnail::ThumbnailCache;

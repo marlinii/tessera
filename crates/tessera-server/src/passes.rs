@@ -22,12 +22,31 @@ use crate::state::AppState;
 /// Blocking: the caller decides where it runs (`spawn_blocking` from a
 /// handler, or the watcher's own thread).
 pub fn run_all(st: &AppState) {
+    bursts(st);
     ocr(st);
     appearance(st);
     objects(st);
     faces(st);
     captions(st);
     brain(st);
+}
+
+/// Frames of one moment become one burst (spec §5, Phase 1). Cheap, zero-AI,
+/// and first in the chain because everything downstream is nicer when a
+/// hundred shutter presses of the same scene are one thing: the owner sees a
+/// burst with a keeper rather than a hundred near-identical tiles.
+fn bursts(st: &AppState) {
+    if let Ok(groups) = tessera_index::grouping::group_bursts(
+        st.store.as_ref(),
+        tessera_index::grouping::DEFAULT_WINDOW_MS,
+        tessera_index::grouping::DEFAULT_MAX_PHASH,
+    ) {
+        if groups > 0 {
+            let _ = st.events.send(ServerEvent::BurstsGrouped {
+                groups: groups as u64,
+            });
+        }
+    }
 }
 
 /// Text in the pixels. First because it is fast, and because sensitivity

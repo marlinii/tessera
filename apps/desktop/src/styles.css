@@ -733,3 +733,9 @@ button:disabled {
 .more {
   height: 1px;
 }
+
+/* The frame worth keeping, out of a burst (spec §6 Pass 1). */
+.kindbadge.best {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+}
