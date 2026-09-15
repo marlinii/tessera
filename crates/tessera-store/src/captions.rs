@@ -76,6 +76,11 @@ impl CaptionStore for SqliteStore {
             .prepare(
                 "SELECT p.id FROM photo p
                  WHERE p.status = 'active'
+                   -- A file this build cannot decode is not work, it is a
+                   -- fact: leaving it in the queue means retrying it forever.
+                   AND NOT EXISTS (
+                       SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id
+                   )
                    AND NOT EXISTS (
                        SELECT 1 FROM caption c
                        WHERE c.photo_id = p.id AND c.model = ?1 AND c.pass_version >= ?2

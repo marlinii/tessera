@@ -1048,6 +1048,7 @@ fn scan_folder(st: AppState, root: String) {
             Ok(Ok(stats)) => ServerEvent::ScanComplete {
                 imported: stats.imported,
                 moved: stats.moved,
+                unreadable: stats.unreadable,
                 skipped: stats.skipped,
                 failed: stats.failed,
             },
@@ -1074,6 +1075,7 @@ fn progress_to_event(p: Progress) -> ServerEvent {
     match p {
         Progress::Imported { id, path } => ServerEvent::PhotoImported { id: id.0, path },
         Progress::Moved { id, path } => ServerEvent::PhotoMoved { id: id.0, path },
+        Progress::Unreadable { id, path } => ServerEvent::PhotoUnreadable { id: id.0, path },
         Progress::Skipped { path } => ServerEvent::PhotoSkipped { path },
         Progress::Failed { path, error } => ServerEvent::PhotoFailed { path, error },
     }

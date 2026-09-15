@@ -106,6 +106,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"));
 
+    // A build that can read more formats than the last one re-tries every
+    // file the last one gave up on — no re-import, nothing for the owner to do.
+    match tessera_core::DecodeStore::clear_stale_decode_failures(
+        state.store.as_ref(),
+        tessera_index::DECODER_VERSION,
+    ) {
+        Ok(n) if n > 0 => eprintln!("decoder improved: re-trying {n} file(s) it could not read"),
+        _ => {}
+    }
+
     // One worker owns every enrichment pass, so nothing an owner or an agent
     // asks for ever queues behind it (spec §6: rate-limited to keep the
     // desktop usable).

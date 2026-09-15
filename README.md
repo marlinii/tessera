@@ -36,6 +36,7 @@ cargo run --release -p tessera-mcp -- ~/tessera.db --agent claude
 | | |
 |---|---|
 | **Import** | Recursive walk, BLAKE3 dedup, EXIF, offline reverse-geocoding, thumbnails, burst grouping, quality scoring — plus watched folders, so photos that land on disk arrive on their own, and files that move are followed rather than duplicated |
+| **Formats** | JPEG, PNG, GIF, BMP, TIFF, WebP, and camera **RAW** (CR2/CR3/NEF/ARW/DNG/RAF/ORF/RW2 and friends) read through the preview the camera wrote. A file this build cannot read is kept, counted and explained rather than half-imported — and picked up automatically when the decoder learns its format |
 | **Search** | Full-text over filenames, places, EXIF, captions, OCR text, tags and colors — and semantic search over CLIP embeddings |
 | **Understanding** | OCR (equipment tags, documents), object tags, aesthetic scoring and dominant colors, screenshot/document classification with automatic sensitivity tiering, VLM captions, and cross-photo rollups: trips, gatherings, places, months, years |
 | **Agents** | MCP over stdio and streamable HTTP: read tools, presentation tools that drive the screen, librarian writes, and non-destructive edits — each grantable per agent, every call audited |
@@ -74,7 +75,7 @@ Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
 ## Development
 
 ```sh
-cargo test --workspace          # 160 tests
+cargo test --workspace          # 168 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cd apps/desktop && npm run dev  # UI with hot reload, proxying to the daemon
 ```

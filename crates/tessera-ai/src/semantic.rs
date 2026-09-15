@@ -33,7 +33,7 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            if let Ok(image) = image::open(&photo.file_path) {
+            if let Ok(image) = tessera_index::decode::open(std::path::Path::new(&photo.file_path)) {
                 let vector = self.embedder.embed_image(&image)?;
                 self.store.put_embedding(id, model, &vector)?;
                 embedded += 1;

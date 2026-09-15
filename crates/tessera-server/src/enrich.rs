@@ -209,6 +209,7 @@ pub fn status(st: &AppState) -> Value {
     let objects = passes::objects_pending(st);
     let faces = passes::faces_pending(st);
     let captions = passes::captions_pending(st);
+    let unreadable = tessera_core::DecodeStore::unreadable_count(st.store.as_ref()).unwrap_or(0);
     json!({
         "pending": {
             "embedding": embedding,
@@ -219,5 +220,9 @@ pub fn status(st: &AppState) -> Value {
             "captions": captions,
         },
         "total_pending": embedding + text + appearance + objects + faces + captions,
+        // Not pending — nothing is waiting on these. They are in the library
+        // and could not be read, and they will be tried again when the decoder
+        // can read them (spec §5.1).
+        "unreadable": unreadable,
     })
 }

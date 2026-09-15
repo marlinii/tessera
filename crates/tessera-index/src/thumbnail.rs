@@ -53,7 +53,7 @@ impl ThumbnailCache {
     pub fn ensure_from_file(&self, hash: &ContentHash, original: &Path) -> Result<PathBuf> {
         let path = self.path_for(hash);
         if !path.is_file() {
-            let img = image::open(original)
+            let img = crate::decode::open(original)
                 .map_err(|e| Error::InvalidData(format!("decode {}: {e}", original.display())))?;
             self.write(&path, &img)?;
         }

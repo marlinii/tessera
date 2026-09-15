@@ -153,7 +153,7 @@ fn interesting(path: &Path) -> bool {
 /// Take in a settled batch of changed paths.
 fn handle(state: &AppState, paths: Vec<PathBuf>) {
     let indexer = Indexer::new(state.store.as_ref()).with_thumbnails(state.thumbs.clone());
-    let (mut imported, mut moved, mut failed) = (0u64, 0u64, 0u64);
+    let (mut imported, mut moved, mut unreadable, mut failed) = (0u64, 0u64, 0u64, 0u64);
 
     // Arrivals before departures. A move shows up as both halves in one
     // batch, and handling the departure first would announce the photo
@@ -168,6 +168,14 @@ fn handle(state: &AppState, paths: Vec<PathBuf>) {
                 Ok(Outcome::Imported(id)) => {
                     imported += 1;
                     let _ = state.events.send(ServerEvent::PhotoImported {
+                        id: id.0,
+                        path: path.to_string_lossy().to_string(),
+                    });
+                }
+                Ok(Outcome::Unreadable(id)) => {
+                    imported += 1;
+                    unreadable += 1;
+                    let _ = state.events.send(ServerEvent::PhotoUnreadable {
                         id: id.0,
                         path: path.to_string_lossy().to_string(),
                     });
@@ -210,6 +218,7 @@ fn handle(state: &AppState, paths: Vec<PathBuf>) {
         let _ = state.events.send(ServerEvent::ScanComplete {
             imported,
             moved,
+            unreadable,
             skipped: 0,
             failed,
         });

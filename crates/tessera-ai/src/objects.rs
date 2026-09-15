@@ -121,7 +121,7 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            let Ok(image) = image::open(&photo.file_path) else {
+            let Ok(image) = tessera_index::decode::open(Path::new(&photo.file_path)) else {
                 continue;
             };
             let mut tags = self.detector.detect(Path::new(&photo.file_path), &image)?;

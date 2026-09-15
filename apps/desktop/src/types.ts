@@ -36,6 +36,8 @@ export interface EnrichmentStatus {
     captions: number;
   };
   total_pending: number;
+  /** In the library, but this build cannot read their pixels. */
+  unreadable: number;
 }
 
 export interface Overview {
@@ -294,11 +296,13 @@ export type ServerEvent =
   | { type: 'photo_skipped'; path: string }
   | { type: 'photo_failed'; path: string; error: string }
   | { type: 'photo_moved'; id: number; path: string }
+  | { type: 'photo_unreadable'; id: number; path: string }
   | { type: 'photo_missing'; id: number; path: string }
   | {
       type: 'scan_complete';
       imported: number;
       moved: number;
+      unreadable: number;
       skipped: number;
       failed: number;
     }

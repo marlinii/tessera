@@ -111,7 +111,7 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            if let Ok(image) = image::open(&photo.file_path) {
+            if let Ok(image) = tessera_index::decode::open(std::path::Path::new(&photo.file_path)) {
                 let text = self.captioner.caption(&image)?;
                 self.store.put_caption(id, model, version, &text)?;
                 on_caption(id, &text);
