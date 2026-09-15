@@ -55,6 +55,11 @@ pub enum ServerEvent {
         /// Files that errored.
         failed: u64,
     },
+    /// Every photo now has a semantic embedding.
+    EmbedComplete {
+        /// How many were embedded in this run.
+        embedded: u64,
+    },
     /// Frames taken moments apart were grouped into bursts.
     BurstsGrouped {
         /// How many groups exist after this pass.

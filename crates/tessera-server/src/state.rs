@@ -10,6 +10,7 @@ use tessera_ai::{
 use tessera_index::ThumbnailCache;
 use tessera_store::SqliteStore;
 
+use crate::enrich::Enricher;
 use crate::events::ServerEvent;
 use crate::mcp::McpSessions;
 use crate::workshop::Workshop;
@@ -24,6 +25,10 @@ pub struct AppState {
     pub events: broadcast::Sender<ServerEvent>,
     /// Live MCP-over-HTTP sessions (spec §8) — who is connected, as what.
     pub mcp: McpSessions,
+    /// The enrichment worker, once it has been started. Handlers nudge it
+    /// rather than doing the work themselves, so nothing an owner or an agent
+    /// asks for ever waits behind a week of captioning.
+    pub enricher: Arc<std::sync::OnceLock<Enricher>>,
     /// The editing surface (spec §8.3): drafts, and committing them as new
     /// photos. Originals are never written through it.
     pub workshop: Workshop,
@@ -76,6 +81,7 @@ impl AppState {
             events,
             workshop,
             mcp: McpSessions::default(),
+            enricher: Arc::new(std::sync::OnceLock::new()),
             thumbs,
             embedder,
             captioner,
@@ -83,6 +89,22 @@ impl AppState {
             objects,
             appearance: Arc::new(PixelAnalyzer::new()),
             faces: None,
+        }
+    }
+
+    /// Start the enrichment worker for this state, if one is not running.
+    ///
+    /// Separate from construction because the worker needs the state it serves
+    /// — and because tests want a state that enriches only when asked.
+    pub fn start_enrichment(&self) {
+        let _ = self.enricher.set(Enricher::start(self.clone()));
+    }
+
+    /// Tell the enrichment worker there may be new work. Silent when no worker
+    /// is running, which is the normal case in tests.
+    pub fn nudge_enrichment(&self) {
+        if let Some(enricher) = self.enricher.get() {
+            enricher.nudge();
         }
     }
 

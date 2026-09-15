@@ -42,6 +42,13 @@ where
         Ok(embedded)
     }
 
+    /// Photos still lacking this model's embedding — the pass's work list, so
+    /// a scheduler can see how much is left without doing any of it.
+    pub fn pending(&self) -> Result<Vec<PhotoId>> {
+        self.store
+            .photos_without_embedding(self.embedder.model_id(), usize::MAX)
+    }
+
     /// Semantic search: embed `query` and return the nearest photo ids, best first.
     pub fn search(&self, query: &str, k: usize) -> Result<Vec<PhotoId>> {
         let vector = self.embedder.embed_text(query)?;

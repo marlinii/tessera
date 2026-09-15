@@ -304,6 +304,9 @@ async fn semantic_search_over_scanned_photos() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -321,13 +324,14 @@ async fn semantic_search_over_scanned_photos() {
         .await
         .unwrap();
 
-    // The embed pass runs as part of the scan task, before ScanComplete fires.
+    // ScanComplete means the files are in — not that they are enriched. The
+    // embed pass belongs to the scheduler now, and says when it has caught up.
     loop {
-        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        let ev = tokio::time::timeout(Duration::from_secs(20), rx.recv())
             .await
-            .expect("event within 10s")
+            .expect("event within 20s")
             .expect("channel open");
-        if matches!(ev, ServerEvent::ScanComplete { .. }) {
+        if matches!(ev, ServerEvent::EmbedComplete { .. }) {
             break;
         }
     }
@@ -362,6 +366,9 @@ async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -446,6 +453,9 @@ async fn ocr_pass_after_scan_finds_tags_and_tiers_documents() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -794,6 +804,9 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects())
         .with_faces(Arc::new(tessera_server::MockFaceDetector::new()));
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -1003,6 +1016,9 @@ async fn object_pass_tags_photos_and_user_tags_join() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -1124,6 +1140,9 @@ async fn appearance_pass_scores_colors_and_classifies_screenshots() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -1316,4 +1335,77 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
     assert_eq!(seen.len(), 11, "every photo appears exactly once: {seen:?}");
     let unique: std::collections::HashSet<i64> = seen.iter().copied().collect();
     assert_eq!(unique.len(), 11, "pages overlapped");
+}
+
+#[tokio::test]
+async fn the_daemon_serves_the_app_and_the_api_on_one_port() {
+    // A built GUI, as `npm run build` would leave it.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<!doctype html><title>Tessera</title>",
+    )
+    .unwrap();
+    std::fs::create_dir(dir.path().join("assets")).unwrap();
+    std::fs::write(dir.path().join("assets/app.js"), "console.log('hi')").unwrap();
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    store.insert_photo(&photo(1, "/x/one.jpg")).unwrap();
+    let router = tessera_server::app_with_ui(
+        AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects()),
+        Some(dir.path().to_path_buf()),
+    );
+
+    let get = |path: &str| {
+        let router = router.clone();
+        let path = path.to_string();
+        async move {
+            router
+                .oneshot(Request::get(path).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+
+    // The app is at the root...
+    let resp = get("/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("Tessera"));
+
+    // ...its assets are served...
+    assert_eq!(get("/assets/app.js").await.status(), StatusCode::OK);
+
+    // ...unknown paths fall through to the app rather than 404ing, so a deep
+    // link opens the app instead of an error page...
+    assert_eq!(get("/anything/else").await.status(), StatusCode::OK);
+
+    // ...and none of that shadows the API or the agent endpoint.
+    let resp = get("/api/overview").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["photos"], 1);
+    assert_eq!(get("/api/photos/999").await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn without_a_built_gui_the_daemon_is_still_a_daemon() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let router = tessera_server::app_with_ui(
+        AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects()),
+        None,
+    );
+    // No UI: the root is simply not found, and the API is unaffected.
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let resp = router
+        .oneshot(Request::get("/api/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }

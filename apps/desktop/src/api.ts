@@ -6,6 +6,7 @@ import type {
   BrainEventDetails,
   ColorCount,
   Correction,
+  EnrichmentStatus,
   GrantInfo,
   Overview,
   Person,
@@ -18,7 +19,11 @@ import type {
   ToolInfo,
 } from './types';
 
-const BASE: string = import.meta.env.VITE_TESSERA_API ?? 'http://127.0.0.1:4321';
+// Same origin by default: the daemon serves this app, so the API is wherever
+// the app was loaded from. `VITE_TESSERA_API` overrides that for anyone
+// pointing a separately-hosted UI at a daemon elsewhere; the dev server
+// proxies `/api` and `/mcp` so this works there too.
+const BASE: string = import.meta.env.VITE_TESSERA_API ?? '';
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
@@ -71,6 +76,7 @@ export const api = {
   startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
   // Watched folders: the library keeps itself current from these (spec §5.1).
   sources: (): Promise<{ sources: SourceFolder[] }> => getJson('/api/sources'),
+  enrichment: (): Promise<EnrichmentStatus> => getJson('/api/enrichment'),
   watchFolder: (path: string): Promise<{ status: string; path: string }> =>
     postJson('/api/sources', { path }),
   unwatchFolder: (path: string): Promise<unknown> =>

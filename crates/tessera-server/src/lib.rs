@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+mod enrich;
 mod events;
 mod mcp;
 mod passes;
@@ -13,7 +14,8 @@ mod state;
 mod watch;
 mod workshop;
 
-pub use api::app;
+pub use api::{app, app_with_ui};
+pub use enrich::{status as enrichment_status, Enricher};
 pub use events::ServerEvent;
 pub use mcp::{McpSession, McpSessions};
 pub use state::AppState;

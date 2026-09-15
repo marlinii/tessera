@@ -25,6 +25,19 @@ export interface TimelinePage {
   total: number;
 }
 
+/** What the library is still waiting on, pass by pass. */
+export interface EnrichmentStatus {
+  pending: {
+    embedding: number;
+    text: number;
+    appearance: number;
+    objects: number;
+    faces: number;
+    captions: number;
+  };
+  total_pending: number;
+}
+
 export interface Overview {
   photos: number;
   albums: number;
@@ -307,5 +320,7 @@ export type ServerEvent =
   | { type: 'caption_started'; pending: number }
   | { type: 'photo_captioned'; id: number; caption: string }
   | { type: 'caption_complete'; captioned: number }
+  | { type: 'embed_complete'; embedded: number }
+  | { type: 'bursts_grouped'; groups: number }
   | { type: 'brain_updated'; entities: number; events: number; rollups: number }
   | { type: 'present'; agent: string; view: PresentView };

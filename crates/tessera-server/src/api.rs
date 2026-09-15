@@ -25,7 +25,27 @@ use tessera_index::{Indexer, Progress};
 use crate::events::ServerEvent;
 use crate::state::AppState;
 
-/// Build the application router.
+/// Build the application router, optionally serving the built GUI at `/`.
+///
+/// One process, one address: the owner opens the daemon's own URL and the app
+/// is there. The API lives under `/api` and `/mcp`, so everything else falls
+/// through to the single-page app — including deep links, which is why
+/// unknown paths return `index.html` rather than a 404.
+pub fn app_with_ui(state: AppState, ui_dir: Option<std::path::PathBuf>) -> Router {
+    let router = app(state);
+    match ui_dir {
+        Some(dir) => {
+            let index = dir.join("index.html");
+            router.fallback_service(
+                tower_http::services::ServeDir::new(dir)
+                    .fallback(tower_http::services::ServeFile::new(index)),
+            )
+        }
+        None => router,
+    }
+}
+
+/// Build the application router (API only).
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
@@ -41,6 +61,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
         .route("/api/scan", post(scan))
+        .route("/api/enrichment", get(enrichment_status))
         .route("/api/sources", get(list_sources).post(add_source))
         .route("/api/sources/:path", delete(remove_source))
         .route("/api/brain/events", get(list_brain_events))
@@ -983,6 +1004,15 @@ async fn remove_source(
     Ok(Json(json!({ "status": "stopped" })))
 }
 
+/// What the library is still waiting on, pass by pass.
+///
+/// The honest answer to "is it done yet" for a pass that can take days: how
+/// many photos are left, rather than a spinner that says "working".
+async fn enrichment_status(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let status = blocking(move || Ok(crate::enrich::status(&st))).await?;
+    Ok(Json(status))
+}
+
 #[derive(Deserialize)]
 struct ScanRequest {
     path: String,
@@ -999,7 +1029,6 @@ fn scan_folder(st: AppState, root: String) {
     let store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
-    let embedder = st.embedder.clone();
     let root_for_mark = root.clone();
     tokio::spawn(async move {
         let _ = events.send(ServerEvent::ScanStarted { root: root.clone() });
@@ -1011,8 +1040,6 @@ fn scan_folder(st: AppState, root: String) {
             let stats = indexer.scan_with(&root_for_task, |p| {
                 let _ = ev.send(progress_to_event(p));
             })?;
-            // Embed newly ingested photos for semantic search (best-effort).
-            let _ = SemanticIndex::new(embedder.as_ref(), store.as_ref()).index_pending(usize::MAX);
             Ok::<_, tessera_core::Error>(stats)
         })
         .await;
@@ -1035,15 +1062,11 @@ fn scan_folder(st: AppState, root: String) {
         };
         let _ = events.send(final_event);
 
-        // Everything that happens to a photo after it lands is the same
-        // whether the owner asked for this scan or a watched folder changed
-        // on its own (spec §6).
-        let enrich = st.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = enrich.store.mark_scanned(&root_for_mark);
-            crate::passes::run_all(&enrich)
-        })
-        .await;
+        // The files are in. Enrichment is the worker's job from here — this
+        // request does not wait on it, and neither does the next one.
+        let done = st.clone();
+        let _ = tokio::task::spawn_blocking(move || done.store.mark_scanned(&root_for_mark)).await;
+        st.nudge_enrichment();
     });
 }
 

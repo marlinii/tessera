@@ -2,33 +2,89 @@
 
 Local-first photo-intelligence hub — *each photo a tile; together, a life.*
 
-Standalone, it's the most private photo app with the smartest search. Connected,
-it's your AI's memory of your life. See the master specification:
+Standalone, it is a private photo library with unusually good search. Connected,
+it is your AI's memory of your life — over MCP, under your rules, on your
+machine. Nothing leaves it unless you say so. Master specification:
 [`../Idea/Tessera-master-spec.md`](../Idea/Tessera-master-spec.md).
 
-## Status — Phase 1, Sprint 1
-
-The **zero-AI, free/open (AGPL-3.0) standalone core**: domain model, SQLite schema,
-and the typed query API. No AI dependencies live in these crates — that boundary is
-the free/paid licensing seam (spec §4).
-
-| Crate | Role |
-|---|---|
-| `tessera-core` | Domain types, config, error taxonomy, storage traits (`PhotoStore`, `AlbumStore`) |
-| `tessera-store` | SQLite schema + migrations + typed query API implementing those traits |
-
-Later phases add `tessera-index` (ingest / hash / EXIF / geocode), `tessera-ai`,
-`tessera-mcp`, `tessera-sync`, `tessera-share`, `tessera-mobile-ffi`, and
-`tessera-server` (the daemon) — see spec §4.
-
-## Build
+## Run it
 
 ```sh
-cargo test --workspace
-cargo run -p tessera-store --example demo
+cd apps/desktop && npm install && npm run build   # build the app once
+cd ../.. && cargo run --release -p tessera-server -- ~/tessera.db
 ```
+
+Open the address it prints (default <http://127.0.0.1:4321>). One process
+serves the library, the app, and the agent endpoint on one port, bound to
+loopback. Point it at a folder from the UI and it imports what is there and
+keeps watching for what arrives.
+
+With the AI passes (downloads model weights on first run, then cached):
+
+```sh
+cargo run --release -p tessera-server --features ai -- ~/tessera.db
+```
+
+For agents over stdio instead of HTTP:
+
+```sh
+cargo run --release -p tessera-mcp -- ~/tessera.db --agent claude
+```
+
+## What works today
+
+| | |
+|---|---|
+| **Import** | Recursive walk, BLAKE3 dedup, EXIF, offline reverse-geocoding, thumbnails, burst grouping, quality scoring — plus watched folders, so photos that land on disk arrive on their own, and files that move are followed rather than duplicated |
+| **Search** | Full-text over filenames, places, EXIF, captions, OCR text, tags and colors — and semantic search over CLIP embeddings |
+| **Understanding** | OCR (equipment tags, documents), object tags, aesthetic scoring and dominant colors, screenshot/document classification with automatic sensitivity tiering, VLM captions, and cross-photo rollups: trips, gatherings, places, months, years |
+| **Agents** | MCP over stdio and streamable HTTP: read tools, presentation tools that drive the screen, librarian writes, and non-destructive edits — each grantable per agent, every call audited |
+| **Faces** | Opt-in and off by default. No detector is attached unless the owner attaches one, and face data is never synced or shared |
+
+## Architecture
+
+The crate boundary is the licensing seam: everything below `tessera-ai` has
+**zero AI dependencies**, so the free tier is a complete, auditable photo
+indexer on its own (spec §4).
+
+| Crate | Role | Tier |
+|---|---|---|
+| `tessera-core` | Domain types, errors, storage traits | free · AGPL |
+| `tessera-store` | SQLite schema, migrations, typed queries | free · AGPL |
+| `tessera-index` | Walk, hash, EXIF, geocode, thumbnails, quality, edit rendering | free · AGPL |
+| `tessera-mcp` | The MCP server: tools, resources, permission engine, audit | free · AGPL |
+| `tessera-server` | The daemon: HTTP API, live events, watcher, and the app | free · AGPL |
+| `tessera-ai` | CLIP, VLM captions, OCR, tagging, faces, rollups | Pro |
+
+Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
+`tessera-share` (P2P sharing over iroh), Studio and federation.
+
+## Principles the code actually enforces
+
+- **Originals are never modified.** An edit writes a new file and records what
+  it was made from; the frame you captured stays byte-for-byte as it is.
+- **Vaulted photos do not exist** to agents, search, exports, or the brain —
+  whatever the arguments.
+- **Sensitivity travels.** A caption over a sensitive photo is still sensitive.
+- **Agents propose; you decide.** Every write is denied by default, grantable
+  by name per agent, and audited either way.
+- **Reachability is not authority.** The daemon binds loopback and refuses
+  requests carrying a non-local origin.
+
+## Development
+
+```sh
+cargo test --workspace          # 160 tests
+cargo clippy --workspace --all-targets -- -D warnings
+cd apps/desktop && npm run dev  # UI with hot reload, proxying to the daemon
+```
+
+Demos that prove the passes on real images: `cargo run --release -p tessera-ai
+--features clip --example tag_demo -- photo.jpg`, and likewise `clip_demo`,
+`moondream_demo`, `ocr_demo`, plus `caption_demo` in `tessera-index`.
 
 ## License
 
-Core is **AGPL-3.0-only** (spec §17). Paid modules (AI passes, Studio, sharing
-relays, enterprise backends) are separate and proprietary.
+The core is **AGPL-3.0-only** (spec §17): the code that touches your files is
+inspectable and self-hostable. Paid modules (AI passes, Studio, sharing relays,
+enterprise backends) are separate and proprietary.
