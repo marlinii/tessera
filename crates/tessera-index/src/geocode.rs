@@ -75,11 +75,12 @@ impl ReverseGeocoder {
         self.places.is_empty()
     }
 
-    /// The nearest known place to a coordinate, by great-circle distance.
-    pub fn nearest(&self, lat: f64, lon: f64) -> Option<&Place> {
-        self.places.iter().min_by(|a, b| {
-            haversine_km(lat, lon, a.lat, a.lon).total_cmp(&haversine_km(lat, lon, b.lat, b.lon))
-        })
+    /// The nearest known place to a coordinate, and how far away it is.
+    pub fn nearest(&self, lat: f64, lon: f64) -> Option<(&Place, f64)> {
+        self.places
+            .iter()
+            .map(|p| (p, haversine_km(lat, lon, p.lat, p.lon)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// Fill `geohash` and (from the nearest place) `place_name`/`admin_area`/`country`
@@ -89,13 +90,29 @@ impl ReverseGeocoder {
             return;
         };
         location.geohash = Some(geohash(lat, lon, 9));
-        if let Some(p) = self.nearest(lat, lon) {
-            location.place_name = Some(p.name.clone());
-            location.admin_area = Some(p.admin.clone());
-            location.country = Some(p.country.clone());
+        // Only name a place the photo could plausibly have been taken in. The
+        // nearest entry in a finite list is always *some* city; without this,
+        // a photo from a town the dataset has never heard of is confidently
+        // labelled with one hundreds of kilometres away — and that name then
+        // becomes a place in the brain, a trip in the timeline, and something
+        // an agent tells the owner. No name is a gap; a wrong name is a lie.
+        if let Some((place, distance_km)) = self.nearest(lat, lon) {
+            if distance_km <= MAX_PLACE_DISTANCE_KM {
+                location.place_name = Some(place.name.clone());
+                location.admin_area = Some(place.admin.clone());
+                location.country = Some(place.country.clone());
+            }
         }
     }
 }
+
+/// How far a photo may be from a known city and still be said to be there.
+///
+/// The bundled dataset lists cities of 15,000 people or more, so in rural
+/// areas the nearest entry is genuinely tens of kilometres off — that is a
+/// photo near a town, not in it. Beyond this, the coordinates are kept and the
+/// name is left empty.
+const MAX_PLACE_DISTANCE_KM: f64 = 50.0;
 
 /// Great-circle distance between two coordinates, in kilometers.
 fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
@@ -155,14 +172,60 @@ mod tests {
     fn finds_nearest_city() {
         let g = ReverseGeocoder::bundled();
         assert!(!g.is_empty());
-        assert_eq!(g.nearest(34.0195, -118.4912).unwrap().name, "Santa Monica");
-        assert_eq!(g.nearest(40.71, -74.01).unwrap().name, "New York");
+        assert_eq!(
+            g.nearest(34.0195, -118.4912).unwrap().0.name,
+            "Santa Monica"
+        );
+        // A dense dataset names the nearest *centre*, which in a big city is
+        // a district rather than the city — right, and worth knowing.
+        let (place, distance) = g.nearest(40.71, -74.01).unwrap();
+        assert_eq!(place.admin, "New York");
+        assert!(distance < 5.0, "{distance} km from downtown New York");
     }
 
     #[test]
     fn geohash_matches_reference_point() {
         // The classic reference coordinate encodes to "u4pruydqqvj".
         assert!(geohash(57.64911, 10.40744, 11).starts_with("u4pru"));
+    }
+
+    #[test]
+    fn a_place_far_from_any_known_city_is_left_unnamed() {
+        let g = ReverseGeocoder::bundled();
+        // The middle of the South Atlantic. The nearest city in any finite
+        // list is thousands of kilometres away, and naming it would be a lie.
+        let mut middle_of_nowhere = Location {
+            lat: Some(-35.0),
+            lon: Some(-20.0),
+            ..Location::default()
+        };
+        g.enrich(&mut middle_of_nowhere);
+        assert!(middle_of_nowhere.geohash.is_some(), "coordinates are kept");
+        assert!(
+            middle_of_nowhere.place_name.is_none(),
+            "got {:?}",
+            middle_of_nowhere.place_name
+        );
+    }
+
+    #[test]
+    fn a_real_photo_location_is_named_correctly() {
+        // From the field library this was tested against: a utility pole on
+        // Buddie Avenue in St. Louis County, Missouri. The old 53-city dataset
+        // called it Springfield, Illinois — 150 km away, and confidently.
+        let g = ReverseGeocoder::bundled();
+        let (place, distance) = g.nearest(38.768438, -90.324278).unwrap();
+        assert_eq!(place.admin, "Missouri");
+        assert_eq!(place.country, "United States");
+        assert!(distance < 5.0, "{} is {distance} km away", place.name);
+        // Nearest *centre*, not the municipality the address belongs to: this
+        // returns neighbouring Florissant rather than Ferguson. A photo is
+        // said to be near a place, which is all a centroid can honestly say.
+        assert!(
+            ["Florissant", "Ferguson"].contains(&place.name.as_str()),
+            "unexpected place: {}",
+            place.name
+        );
     }
 
     #[test]

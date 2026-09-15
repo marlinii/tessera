@@ -1,6 +1,6 @@
 //! SQLite implementation of [`DecodeStore`] — the files we could not read.
 
-use rusqlite::{params, Row};
+use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{DecodeFailure, DecodeStore, Error, PhotoId, Result, Timestamp};
 
 use crate::sqlite::SqliteStore;
@@ -53,6 +53,47 @@ impl DecodeStore for SqliteStore {
         )
         .map(|n| n as u64)
         .map_err(Error::storage)
+    }
+
+    fn processed_decoder_version(&self) -> Result<i64> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT value FROM library_meta WHERE key = 'decoder_version'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(Error::storage)
+        .map(|v| v.and_then(|s| s.parse().ok()).unwrap_or(0))
+    }
+
+    fn reprocess_for_decoder(&self, decoder_version: i64) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        // Only the derived layers. Photos, albums, corrections, grants and
+        // everything the owner or an agent decided stay exactly as they are.
+        for statement in [
+            "DELETE FROM embedding",
+            "DELETE FROM ocr_text",
+            "DELETE FROM ocr_scan",
+            "DELETE FROM appearance",
+            "DELETE FROM photo_color",
+            "DELETE FROM tag WHERE source = 'ai'",
+            "DELETE FROM object_scan",
+            "DELETE FROM caption",
+            "DELETE FROM face",
+            "DELETE FROM face_scan",
+            "DELETE FROM decode_failure",
+        ] {
+            tx.execute(statement, []).map_err(Error::storage)?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO library_meta (key, value) VALUES ('decoder_version', ?1)",
+            [decoder_version.to_string()],
+        )
+        .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(())
     }
 
     fn unreadable(&self, limit: usize) -> Result<Vec<DecodeFailure>> {

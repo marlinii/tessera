@@ -1,0 +1,9 @@
+GeoNames geographical database — bundled as data/cities.tsv
+(the cities15000 export, flattened to name/admin/country/lat/lon)
+
+Source:  https://download.geonames.org/export/dump/
+License: Creative Commons Attribution 4.0 (CC BY 4.0)
+         https://creativecommons.org/licenses/by/4.0/
+
+Bundled so that naming the place a photo was taken never requires a network
+request: a photo's coordinates are the owner's business and nobody else's.

@@ -106,14 +106,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"));
 
-    // A build that can read more formats than the last one re-tries every
-    // file the last one gave up on — no re-import, nothing for the owner to do.
-    match tessera_core::DecodeStore::clear_stale_decode_failures(
-        state.store.as_ref(),
-        tessera_index::DECODER_VERSION,
-    ) {
-        Ok(n) if n > 0 => eprintln!("decoder improved: re-trying {n} file(s) it could not read"),
-        _ => {}
+    // When the decoder changes, everything derived from pixels was computed
+    // from the wrong pixels — a format it could not read before, or photos it
+    // was reading sideways. Redo the derived layers; originals and anything a
+    // person decided are untouched, and nothing is re-imported.
+    {
+        use tessera_core::DecodeStore;
+        let store = state.store.as_ref();
+        match store.processed_decoder_version() {
+            Ok(seen) if seen < tessera_index::DECODER_VERSION => {
+                if let Err(e) = store.reprocess_for_decoder(tessera_index::DECODER_VERSION) {
+                    eprintln!("could not schedule reprocessing: {e}");
+                } else if seen > 0 {
+                    eprintln!(
+                        "decoder v{seen} → v{}: re-reading the library's pixels",
+                        tessera_index::DECODER_VERSION
+                    );
+                }
+            }
+            _ => {}
+        }
     }
 
     // One worker owns every enrichment pass, so nothing an owner or an agent

@@ -126,3 +126,40 @@ fn a_better_decoder_picks_up_everything_the_old_one_could_not() {
         0
     );
 }
+
+#[test]
+fn a_decoder_change_makes_the_library_redo_what_it_derived_from_pixels() {
+    use tessera_core::{AppearanceStore, ContentHash as CH, MediaKind, NewAppearance, NewPhoto};
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    let id = store
+        .insert_photo(&NewPhoto::new(
+            CH::from_bytes([5; 32]),
+            "/x/a.jpg",
+            "image/jpeg",
+        ))
+        .unwrap();
+    // A fact derived from the pixels, computed by the old decoder.
+    store
+        .put_appearance(
+            id,
+            1,
+            &NewAppearance {
+                kind: MediaKind::Photo,
+                ..NewAppearance::default()
+            },
+        )
+        .unwrap();
+    assert!(store.appearance_for(id).unwrap().is_some());
+    assert_eq!(store.processed_decoder_version().unwrap(), 0);
+
+    // The decoder learns something — a new format, or which way is up.
+    store.reprocess_for_decoder(7).unwrap();
+
+    // What was derived from the wrong pixels is gone, and will be redone.
+    assert!(store.appearance_for(id).unwrap().is_none());
+    assert_eq!(store.processed_decoder_version().unwrap(), 7);
+    // The photo itself is untouched — nothing is re-imported.
+    assert_eq!(store.count().unwrap(), 1);
+    assert!(store.get_photo(id).unwrap().is_some());
+}

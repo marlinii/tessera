@@ -18,6 +18,16 @@
 //! The RAW itself is never rewritten — it stays the original, and the preview
 //! is only how we look at it.
 //!
+//! ## Which way is up
+//!
+//! Phones almost never rotate pixels — they leave the frame as the sensor
+//! read it and write an EXIF tag saying how to turn it. Ignoring that tag
+//! means the whole library is sideways: thumbnails, the grid, and every pass.
+//! It is not only cosmetic. A real field library turned up 28,595 lines of
+//! OCR gibberish, mean length two characters, because the text it was reading
+//! ran vertically down the frame. Orientation is applied here, once, so that
+//! nothing downstream has to think about it.
+//!
 //! ## When a file cannot be read at all
 //!
 //! [`DECODER_VERSION`] is what makes that recoverable. A file this version
@@ -28,13 +38,14 @@
 
 use std::path::Path;
 
+use image::metadata::Orientation;
 use image::DynamicImage;
 use tessera_core::{Error, Result};
 
 /// What this build can decode. **Bump it whenever a format is added or a
 /// decoder is fixed**: files previously recorded as unreadable are re-tried
 /// automatically, which is the whole reason the number exists.
-pub const DECODER_VERSION: i64 = 1;
+pub const DECODER_VERSION: i64 = 2;
 
 /// Extensions whose pixels live behind a RAW container.
 const RAW_EXTS: &[&str] = &[
@@ -64,6 +75,17 @@ pub fn open(path: &Path) -> Result<DynamicImage> {
 
 /// Decode bytes already in hand, using `path` only to recognize the format.
 pub fn from_bytes(path: &Path, bytes: &[u8]) -> Result<DynamicImage> {
+    let mut image = decode_pixels(path, bytes)?;
+    // The camera said which way is up; honour it here so nothing downstream
+    // has to. A rotated frame is not a display detail — it is the difference
+    // between reading a sign and reading noise.
+    if let Some(orientation) = exif_orientation(bytes) {
+        image.apply_orientation(orientation);
+    }
+    Ok(image)
+}
+
+fn decode_pixels(path: &Path, bytes: &[u8]) -> Result<DynamicImage> {
     // A RAW goes straight to its preview: the container is often TIFF, so an
     // ordinary decoder may "succeed" and hand back the sensor mosaic, which
     // looks nothing like the photograph.
@@ -84,6 +106,18 @@ pub fn from_bytes(path: &Path, bytes: &[u8]) -> Result<DynamicImage> {
     // JPEG preview, so it is worth one look before giving up.
     embedded_preview(bytes)
         .ok_or_else(|| Error::InvalidData(format!("{}: unsupported or corrupt image", name(path))))
+}
+
+/// The EXIF orientation of a file, if it has one.
+///
+/// Read straight from the bytes rather than from the parsed EXIF facts: decode
+/// runs in places that never look at metadata, and a photo being upright is
+/// not metadata.
+fn exif_orientation(bytes: &[u8]) -> Option<Orientation> {
+    let mut cursor = std::io::Cursor::new(bytes);
+    let exif = kexif::Reader::new().read_from_container(&mut cursor).ok()?;
+    let field = exif.get_field(kexif::Tag::Orientation, kexif::In::PRIMARY)?;
+    Orientation::from_exif(field.value.get_uint(0)? as u8)
 }
 
 fn name(path: &Path) -> String {
@@ -198,6 +232,56 @@ mod tests {
         assert!(is_raw(Path::new("/x/b.dng")));
         assert!(!is_raw(Path::new("/x/c.jpg")));
         assert!(!is_raw(Path::new("/x/d")));
+    }
+
+    /// A JPEG carrying `Orientation = 6` (rotate 90° clockwise), the way
+    /// every phone in the test library writes them.
+    fn rotated_jpeg(width: u32, height: u32) -> Vec<u8> {
+        let mut pixels = RgbImage::new(width, height);
+        // A gradient, so a rotation is visible in the pixel values and not
+        // only in the dimensions.
+        for (x, _y, px) in pixels.enumerate_pixels_mut() {
+            *px = Rgb([(x * 255 / width.max(1)) as u8, 10, 20]);
+        }
+        let mut jpeg = std::io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(pixels)
+            .write_to(&mut jpeg, image::ImageFormat::Jpeg)
+            .unwrap();
+        let jpeg = jpeg.into_inner();
+
+        // Splice a minimal EXIF APP1 segment carrying only Orientation = 6.
+        let mut exif = Vec::new();
+        exif.extend_from_slice(b"Exif\0\0");
+        exif.extend_from_slice(b"II*\0\x08\0\0\0"); // little-endian TIFF header
+        exif.extend_from_slice(&1u16.to_le_bytes()); // one entry
+        exif.extend_from_slice(&0x0112u16.to_le_bytes()); // Orientation
+        exif.extend_from_slice(&3u16.to_le_bytes()); // SHORT
+        exif.extend_from_slice(&1u32.to_le_bytes()); // count
+        exif.extend_from_slice(&6u16.to_le_bytes()); // value: rotate 90° CW
+        exif.extend_from_slice(&0u16.to_le_bytes()); // padding
+        exif.extend_from_slice(&0u32.to_le_bytes()); // no next IFD
+
+        let mut out = Vec::new();
+        out.extend_from_slice(&jpeg[..2]); // SOI
+        out.extend_from_slice(&[0xFF, 0xE1]);
+        out.extend_from_slice(&((exif.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(&exif);
+        out.extend_from_slice(&jpeg[2..]);
+        out
+    }
+
+    #[test]
+    fn a_photo_is_turned_the_way_the_camera_said_it_should_be() {
+        // Phones leave the frame as the sensor read it and write a tag saying
+        // which way is up. A library that ignores the tag is a library that is
+        // sideways — in the grid, and to every pass that reads pixels.
+        let landscape = rotated_jpeg(400, 200);
+        let decoded = from_bytes(Path::new("/x/IMG_0001.jpg"), &landscape).unwrap();
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (200, 400),
+            "a 90° orientation tag must be applied, not ignored"
+        );
     }
 
     #[test]
