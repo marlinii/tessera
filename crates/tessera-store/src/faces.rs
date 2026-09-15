@@ -71,6 +71,11 @@ impl FaceStore for SqliteStore {
             .prepare(
                 "SELECT p.id FROM photo p
                  WHERE p.status = 'active' AND p.vaulted = 0
+                   -- A file this build cannot decode is not work, it is a
+                   -- fact: leaving it in the queue means retrying it forever.
+                   AND NOT EXISTS (
+                       SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id
+                   )
                    AND NOT EXISTS (
                        SELECT 1 FROM face_scan s
                        WHERE s.photo_id = p.id AND s.pass_version >= ?1

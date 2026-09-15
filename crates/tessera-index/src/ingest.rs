@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use tessera_core::{JobStore, NewPhoto, PhotoId, PhotoStatus, PhotoStore, Result};
+use tessera_core::{DecodeStore, JobStore, NewPhoto, PhotoId, PhotoStatus, PhotoStore, Result};
 
 use crate::exif::read_exif;
 use crate::geocode::ReverseGeocoder;
@@ -23,6 +23,10 @@ pub enum Outcome {
     /// These bytes were already in the library, under a path that no longer
     /// exists: the file moved, and the photo followed it.
     Moved(PhotoId),
+    /// Imported, but its pixels could not be read by this build — a HEIC, a
+    /// RAW without a preview, a half-copied file. It keeps its place in the
+    /// library and will be picked up when the decoder can read it.
+    Unreadable(PhotoId),
 }
 
 /// Aggregate results of a scan or drain.
@@ -32,6 +36,8 @@ pub struct ScanStats {
     pub imported: u64,
     /// Photos whose file moved and was followed to its new path.
     pub moved: u64,
+    /// Imported, but not readable by this build (HEIC, RAW with no preview…).
+    pub unreadable: u64,
     /// Files skipped as exact duplicates.
     pub skipped: u64,
     /// Files that errored during ingestion.
@@ -41,6 +47,13 @@ pub struct ScanStats {
 /// A per-file progress event emitted during ingestion (for live UIs / event streams).
 #[derive(Clone, Debug)]
 pub enum Progress {
+    /// A file was imported but its pixels could not be read.
+    Unreadable {
+        /// The photo row it still occupies.
+        id: PhotoId,
+        /// The file's path.
+        path: String,
+    },
     /// A photo's file moved, and the library followed it.
     Moved {
         /// The photo that moved.
@@ -79,7 +92,7 @@ pub struct Indexer<'a, S> {
 
 impl<'a, S> Indexer<'a, S>
 where
-    S: PhotoStore + JobStore,
+    S: PhotoStore + JobStore + DecodeStore,
 {
     /// Create an indexer over `store`, using the bundled reverse geocoder.
     pub fn new(store: &'a S) -> Self {
@@ -145,6 +158,15 @@ where
                     });
                     self.store.complete(job.id)?;
                 }
+                Ok(Outcome::Unreadable(id)) => {
+                    stats.imported += 1;
+                    stats.unreadable += 1;
+                    on_progress(Progress::Unreadable {
+                        id,
+                        path: job.payload.clone(),
+                    });
+                    self.store.complete(job.id)?;
+                }
                 Ok(Outcome::Moved(id)) => {
                     stats.moved += 1;
                     on_progress(Progress::Moved {
@@ -197,21 +219,33 @@ where
 
         let mut new = NewPhoto::new(content_hash, path.to_string_lossy(), mime_for(path));
         new.taken_at = exif.taken_at;
-        // Decode for dimensions + perceptual hash; tolerate undecodable/unsupported files.
-        if let Ok(img) = image::load_from_memory(&bytes) {
+        // One decode, through the seam that knows about RAW previews.
+        let decoded = crate::decode::from_bytes(path, &bytes);
+        if let Ok(img) = &decoded {
             new.width = Some(img.width());
             new.height = Some(img.height());
-            new.phash = Some(perceptual_hash(&img));
+            new.phash = Some(perceptual_hash(img));
             // The image is already decoded here, so quality (spec §6 Pass 1)
             // costs one more pass over pixels rather than another decode.
-            new.quality = Some(crate::quality::measure(&img));
+            new.quality = Some(crate::quality::measure(img));
             if let Some(cache) = &self.thumbnails {
                 // Best-effort: a thumbnail failure must not fail ingestion.
-                let _ = cache.ensure_from_image(&content_hash, &img);
+                let _ = cache.ensure_from_image(&content_hash, img);
             }
         }
 
         let id = self.store.insert_photo(&new)?;
+        if let Err(why) = &decoded {
+            // The file is in the library — the owner has it, and saying
+            // otherwise would be a lie. What it is not is *work*: recording the
+            // failure takes it out of every pass's queue until a decoder that
+            // can read it arrives (spec §5.1).
+            self.store.record_decode_failure(
+                id,
+                crate::decode::DECODER_VERSION,
+                &why.to_string(),
+            )?;
+        }
         if let Some(mut location) = exif.location {
             self.geocoder.enrich(&mut location);
             self.store.set_location(id, &location)?;
@@ -219,7 +253,10 @@ where
         if !exif.entries.is_empty() {
             self.store.add_exif(id, &exif.entries)?;
         }
-        Ok(Outcome::Imported(id))
+        Ok(match decoded {
+            Ok(_) => Outcome::Imported(id),
+            Err(_) => Outcome::Unreadable(id),
+        })
     }
 }
 
@@ -238,6 +275,17 @@ fn mime_for(path: &Path) -> &'static str {
         Some("tif" | "tiff") => "image/tiff",
         Some("webp") => "image/webp",
         Some("heic" | "heif") => "image/heic",
+        Some("cr2") => "image/x-canon-cr2",
+        Some("cr3") => "image/x-canon-cr3",
+        Some("nef" | "nrw") => "image/x-nikon-nef",
+        Some("arw" | "srf" | "sr2") => "image/x-sony-arw",
+        Some("dng") => "image/x-adobe-dng",
+        Some("raf") => "image/x-fuji-raf",
+        Some("orf") => "image/x-olympus-orf",
+        Some("rw2") => "image/x-panasonic-rw2",
+        Some("pef") => "image/x-pentax-pef",
+        Some("srw") => "image/x-samsung-srw",
+        Some("rwl" | "3fr" | "iiq") => "image/x-raw",
         _ => "application/octet-stream",
     }
 }

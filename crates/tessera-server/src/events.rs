@@ -18,6 +18,13 @@ pub enum ServerEvent {
         /// The source file path.
         path: String,
     },
+    /// A file was imported but its pixels could not be read by this build.
+    PhotoUnreadable {
+        /// The photo row it occupies.
+        id: i64,
+        /// The file's path.
+        path: String,
+    },
     /// A photo's file moved on disk and the library followed it.
     PhotoMoved {
         /// The photo that moved.
@@ -50,6 +57,8 @@ pub enum ServerEvent {
         imported: u64,
         /// Photos followed to a new path.
         moved: u64,
+        /// Imported but unreadable by this build.
+        unreadable: u64,
         /// Files skipped as duplicates.
         skipped: u64,
         /// Files that errored.

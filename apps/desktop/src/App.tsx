@@ -67,6 +67,7 @@ export default function App() {
   // How much enrichment is still outstanding. Slow work is honest work: the
   // owner should be able to see it rather than wonder.
   const [pending, setPending] = useState(0);
+  const [unreadable, setUnreadable] = useState(0);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -98,7 +99,10 @@ export default function App() {
   const loadPending = useCallback((): void => {
     api
       .enrichment()
-      .then((s) => setPending(s.total_pending))
+      .then((s) => {
+        setPending(s.total_pending);
+        setUnreadable(s.unreadable);
+      })
       .catch(() => undefined);
   }, []);
 
@@ -330,6 +334,12 @@ export default function App() {
         setScan({ active: true, text: `Imported ${basename(e.path)}` });
       } else if (e.type === 'photo_moved') {
         setScan({ active: true, text: `Followed ${basename(e.path)} to its new home` });
+      } else if (e.type === 'photo_unreadable') {
+        setScan({
+          active: true,
+          text: `Kept ${basename(e.path)} — its format cannot be read yet`,
+        });
+        loadPending();
       } else if (e.type === 'photo_missing') {
         setScan({
           active: false,
@@ -342,6 +352,7 @@ export default function App() {
           text:
             `Imported ${e.imported}` +
             (e.moved > 0 ? `, ${e.moved} moved` : '') +
+            (e.unreadable > 0 ? `, ${e.unreadable} unreadable` : '') +
             (e.skipped > 0 ? `, ${e.skipped} already known` : '') +
             (e.failed > 0 ? `, ${e.failed} failed` : ''),
         });
@@ -521,6 +532,7 @@ export default function App() {
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
           {pending > 0 ? ` · ${pending} to enrich` : ''}
+          {unreadable > 0 ? ` · ${unreadable} unreadable` : ''}
           {screenshots > 0 ? ` · ${screenshots} screenshots` : ''}
           {documents > 0 ? ` · ${documents} documents` : ''}
         </div>

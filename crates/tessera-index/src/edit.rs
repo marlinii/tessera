@@ -127,7 +127,7 @@ impl EditWorkshop {
         if ops.is_empty() {
             return Err(Error::InvalidData("an edit needs at least one op".into()));
         }
-        let image = image::open(source)
+        let image = crate::decode::open(source)
             .map_err(|e| Error::InvalidData(format!("cannot read {}: {e}", source.display())))?;
         let mut canvas = image.to_rgba8();
         for op in ops {

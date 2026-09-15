@@ -93,6 +93,7 @@ pub struct ObjectReport {
 pub struct ObjectIndex<'a, D: ?Sized, S> {
     detector: &'a D,
     store: &'a S,
+    thumbnails: Option<&'a tessera_index::ThumbnailCache>,
 }
 
 impl<'a, D, S> ObjectIndex<'a, D, S>
@@ -102,7 +103,21 @@ where
 {
     /// Create the object pass over `detector` and `store`.
     pub fn new(detector: &'a D, store: &'a S) -> Self {
-        Self { detector, store }
+        Self {
+            detector,
+            store,
+            thumbnails: None,
+        }
+    }
+
+    /// Read from thumbnails where they exist.
+    ///
+    /// Sound for a detector that works from a resized copy anyway — which the
+    /// embedding tagger does. A detector that needs full resolution to find
+    /// small objects should not be given this.
+    pub fn with_thumbnails(mut self, cache: &'a tessera_index::ThumbnailCache) -> Self {
+        self.thumbnails = Some(cache);
+        self
     }
 
     /// Photos still needing a scan at the current pass version.
@@ -121,8 +136,15 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            let Ok(image) = image::open(&photo.file_path) else {
-                continue;
+            let small = self
+                .thumbnails
+                .and_then(|cache| cache.load(&photo.content_hash));
+            let image = match small {
+                Some(image) => image,
+                None => match tessera_index::decode::open(Path::new(&photo.file_path)) {
+                    Ok(image) => image,
+                    Err(_) => continue,
+                },
             };
             let mut tags = self.detector.detect(Path::new(&photo.file_path), &image)?;
             tags.retain(|t| t.confidence >= MIN_CONFIDENCE);

@@ -105,8 +105,10 @@ fn documents_are_auto_tiered_sensitive() {
     let scene = add_photo(&store, dir.path(), 2, "pole.png", [90, 140, 70]);
 
     // The OCR pass ran first: a page of text on one, a tag number on the other.
-    let lines: Vec<NewOcrRegion> = (0..14)
-        .map(|i| NewOcrRegion::text(format!("line {i}")))
+    // A page's worth of text, which is what makes something a document: a
+    // handful of short lines is a sign, or a caption burnt into a photo.
+    let lines: Vec<NewOcrRegion> = (0..24)
+        .map(|i| NewOcrRegion::text(format!("line {i} of a printed page of text")))
         .collect();
     store.put_ocr(statement, 1, &lines).unwrap();
     store
@@ -146,8 +148,10 @@ fn a_tier_the_owner_chose_is_never_overwritten() {
     let analyzer = PixelAnalyzer::new();
 
     let doc = add_paper(&store, dir.path(), 1, "form.png");
-    let lines: Vec<NewOcrRegion> = (0..14)
-        .map(|i| NewOcrRegion::text(format!("line {i}")))
+    // A page's worth of text, which is what makes something a document: a
+    // handful of short lines is a sign, or a caption burnt into a photo.
+    let lines: Vec<NewOcrRegion> = (0..24)
+        .map(|i| NewOcrRegion::text(format!("line {i} of a printed page of text")))
         .collect();
     store.put_ocr(doc, 1, &lines).unwrap();
     // The owner already decided this one is shareable.

@@ -44,6 +44,15 @@ const MAX_COLORS: usize = 3;
 /// Text regions needed before an image is considered a page of text.
 const DOCUMENT_REGION_COUNT: usize = 8;
 
+/// …and this many characters with them.
+///
+/// Region count alone is not density. Measured against a real field library,
+/// photos carrying a burnt-in overlay — address, timestamp, coordinates, and a
+/// map inset full of street labels — cleared eight regions easily, and a
+/// bright sky cleared the paper test, so ordinary outdoor photographs were
+/// being called documents and tiered `sensitive` for it.
+const DOCUMENT_CHARS: usize = 400;
+
 /// Share of near-white pixels that makes a text-dense image a document
 /// (paper, or a document-shaped screen) rather than a photo with signage.
 const PAPER_FRACTION: f32 = 0.5;
@@ -90,6 +99,9 @@ const SCREEN_SIZES: &[(u32, u32)] = &[
 pub struct PhotoSignals {
     /// How many text regions the OCR pass found.
     pub ocr_regions: usize,
+    /// How many characters those regions hold — the difference between a page
+    /// of text and a photograph with a caption burnt into the corner.
+    pub ocr_chars: usize,
     /// Whether EXIF carries camera fields (make, model, exposure, lens).
     pub has_camera_exif: bool,
 }
@@ -168,7 +180,8 @@ impl AppearanceAnalyzer for PixelAnalyzer {
 /// Document wins over screenshot: a screenshotted bank statement is a
 /// document, and tiering it as one is the privacy-safe direction.
 fn classify(width: u32, height: u32, color: &ColorStats, signals: PhotoSignals) -> MediaKind {
-    let text_dense = signals.ocr_regions >= DOCUMENT_REGION_COUNT;
+    let text_dense =
+        signals.ocr_regions >= DOCUMENT_REGION_COUNT && signals.ocr_chars >= DOCUMENT_CHARS;
     if text_dense && color.paper >= PAPER_FRACTION {
         return MediaKind::Document;
     }
@@ -447,16 +460,19 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            let Ok(image) = image::open(&photo.file_path) else {
+            let Ok(image) = tessera_index::decode::open(Path::new(&photo.file_path)) else {
                 continue;
             };
-            let ocr_regions = self.store.ocr_for(id)?.len();
+            let text = self.store.ocr_for(id)?;
+            let ocr_regions = text.len();
+            let ocr_chars: usize = text.iter().map(|r| r.text.chars().count()).sum();
             let has_camera_exif = self.store.list_exif(id)?.iter().any(|e| {
                 let key = e.key.to_lowercase().replace(' ', "");
                 CAMERA_EXIF_KEYS.contains(&key.as_str())
             });
             let signals = PhotoSignals {
                 ocr_regions,
+                ocr_chars,
                 has_camera_exif,
             };
             let appearance = self
@@ -572,6 +588,7 @@ mod tests {
             &flat,
             PhotoSignals {
                 ocr_regions: 0,
+                ocr_chars: 0,
                 has_camera_exif: true,
             },
         );
@@ -627,6 +644,7 @@ mod tests {
         let paper = solid(1200, 1600, [250, 249, 246]);
         let signals = PhotoSignals {
             ocr_regions: 20,
+            ocr_chars: 900,
             has_camera_exif: true,
         };
         assert_eq!(analyze(&paper, signals).kind, MediaKind::Document);
@@ -635,9 +653,33 @@ mod tests {
         let scene = noisy(1200, 1600);
         let signs = PhotoSignals {
             ocr_regions: 3,
+            ocr_chars: 30,
             has_camera_exif: true,
         };
         assert_eq!(analyze(&scene, signs).kind, MediaKind::Photo);
+    }
+
+    #[test]
+    fn a_photo_with_an_overlay_is_not_a_document() {
+        // A field photo: bright sky (so the paper test passes) with an
+        // address-and-timestamp overlay and a map inset (so the region count
+        // passes). Against a real library this combination was calling
+        // ordinary outdoor photographs documents, and tiering them sensitive.
+        let bright = solid(3000, 4000, [235, 238, 242]);
+        let overlay = PhotoSignals {
+            ocr_regions: 21,
+            ocr_chars: 260,
+            has_camera_exif: true,
+        };
+        assert_eq!(analyze(&bright, overlay).kind, MediaKind::Photo);
+
+        // A page of the same brightness, carrying a page's worth of text, is.
+        let page = PhotoSignals {
+            ocr_regions: 40,
+            ocr_chars: 1800,
+            has_camera_exif: true,
+        };
+        assert_eq!(analyze(&bright, page).kind, MediaKind::Document);
     }
 
     #[test]

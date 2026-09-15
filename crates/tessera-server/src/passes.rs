@@ -37,6 +37,7 @@ fn count(pending: tessera_core::Result<Vec<tessera_core::PhotoId>>) -> u64 {
 /// the first thing anyone tries on a fresh library.
 pub(crate) fn embed(st: &AppState, batch: usize) -> u64 {
     SemanticIndex::new(st.embedder.as_ref(), st.store.as_ref())
+        .with_thumbnails(&st.thumbs)
         .index_pending(batch)
         .unwrap_or(0) as u64
 }
@@ -93,6 +94,7 @@ pub(crate) fn appearance_pending(st: &AppState) -> u64 {
 /// What is in the frame, as searchable tags.
 pub(crate) fn objects(st: &AppState, batch: usize) -> ObjectReport {
     ObjectIndex::new(st.objects.as_ref(), st.store.as_ref())
+        .with_thumbnails(&st.thumbs)
         .index_pending(batch)
         .unwrap_or_default()
 }

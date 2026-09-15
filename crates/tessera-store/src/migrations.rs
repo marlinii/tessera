@@ -46,6 +46,12 @@ const MIGRATIONS: &[&str] = &[
     // v14 — the timeline index (spec §16 Phase 1: browsing 50k smoothly):
     //       keyset paging over capture-or-import time, newest first.
     include_str!("sql/0014_timeline_index.sql"),
+    // v15 — files we could not read (spec §5.1): recorded with the decoder
+    //       version that failed, so a better decoder picks them all up again.
+    include_str!("sql/0015_decode_failures.sql"),
+    // v16 — library-level facts, starting with the decoder build that made
+    //       the pixel-derived layers (spec §5.1).
+    include_str!("sql/0016_library_meta.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

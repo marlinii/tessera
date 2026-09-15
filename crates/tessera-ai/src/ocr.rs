@@ -16,9 +16,13 @@ use tessera_core::{NewOcrRegion, OcrStore, PhotoId, PhotoStore, Result, Sensitiv
 /// (ocrs-class, pure Rust on CPU); providers are swappable per spec §12.
 pub trait OcrReader {
     /// The OCR-pass revision. Bumping it marks previous scans stale, so a
-    /// stronger model re-reads the whole library with no re-ingest.
+    /// stronger model — or a stricter filter on what counts as text — re-reads
+    /// the whole library with no re-ingest.
+    ///
+    /// v2: implausibly short fragments are no longer stored, and a photo is
+    /// only a "document" when it carries a page's worth of text.
     fn pass_version(&self) -> i64 {
-        1
+        2
     }
 
     /// Recognize text regions in an image, in reading order.
@@ -82,24 +86,54 @@ const SENSITIVE_MARKERS: &[&str] = &[
     "confidential",
 ];
 
-/// A page-of-text photo (screenshot, scanned document) is document-like even
-/// without a marker keyword.
-const DOCUMENT_REGION_COUNT: usize = 12;
+/// A page of text is a page of text: many lines *and* a lot of characters.
+///
+/// Both numbers are measured, not guessed. Run against a real library of 831
+/// outdoor field photos — each carrying a burnt-in overlay of address, date
+/// and coordinates — the densest photo held 30 lines and 328 characters. The
+/// old rule (12 regions, counted before any filtering) marked **every single
+/// photo sensitive**, which does not protect anything; it teaches the owner
+/// that the tier means nothing.
+const DOCUMENT_LINES: usize = 20;
+
+/// …and this much text with it. Comfortably above a photographed sign or an
+/// overlay, comfortably below any real page.
+const DOCUMENT_CHARS: usize = 400;
+
+/// Shorter than this, a "line" of recognized text is noise. A detector run
+/// over foliage, wood grain and sky finds text-like texture everywhere: on
+/// that same real library, 69% of everything it read was one or two
+/// characters, and none of it meant anything.
+const MIN_TEXT_LEN: usize = 3;
+
+/// Whether a line of recognized text is worth keeping.
+///
+/// Text detectors hallucinate on natural texture, and what they hallucinate is
+/// short: single letters, stray punctuation, two-character fragments. Dropping
+/// those before they are stored keeps them out of full-text search, out of the
+/// sensitivity heuristic, and out of what an agent reads back.
+pub fn plausible(text: &str) -> bool {
+    let text = text.trim();
+    text.chars().count() >= MIN_TEXT_LEN && text.chars().any(char::is_alphanumeric)
+}
 
 /// Whether recognized text marks the photo as `sensitive` (spec §9.1):
-/// an ID/document keyword, or enough dense text to be a document page.
-/// Conservative on purpose — false negatives are recoverable (the user can
-/// tier manually); silent misclassification into shareable is not.
+/// an ID/document keyword, or a genuine page of text.
+///
+/// Conservative on purpose — false negatives are recoverable (the owner can
+/// tier manually); marking a whole library sensitive is not, because a tier
+/// that applies to everything protects nothing.
 pub fn looks_sensitive(regions: &[NewOcrRegion]) -> bool {
-    if regions.len() >= DOCUMENT_REGION_COUNT {
+    let lines: Vec<&str> = regions
+        .iter()
+        .map(|r| r.text.trim())
+        .filter(|t| plausible(t))
+        .collect();
+    let characters: usize = lines.iter().map(|t| t.chars().count()).sum();
+    if lines.len() >= DOCUMENT_LINES && characters >= DOCUMENT_CHARS {
         return true;
     }
-    let joined = regions
-        .iter()
-        .map(|r| r.text.as_str())
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase();
+    let joined = lines.join(" ").to_lowercase();
     SENSITIVE_MARKERS.iter().any(|m| joined.contains(m))
 }
 
@@ -159,10 +193,13 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            let Ok(image) = image::open(&photo.file_path) else {
+            let Ok(image) = tessera_index::decode::open(Path::new(&photo.file_path)) else {
                 continue;
             };
-            let regions = self.reader.read_text(Path::new(&photo.file_path), &image)?;
+            let mut regions = self.reader.read_text(Path::new(&photo.file_path), &image)?;
+            // Filter before storing: junk that reaches the store reaches
+            // full-text search, and there is no taking it back out.
+            regions.retain(|r| plausible(&r.text));
             self.store.put_ocr(id, version, &regions)?;
             report.scanned += 1;
             if regions.is_empty() {
@@ -205,16 +242,83 @@ mod tests {
     }
 
     #[test]
+    fn implausibly_short_fragments_are_not_text() {
+        // What a detector reads off foliage, wood grain and sky.
+        for junk in ["", " ", "O", "?s", "  ", "!!"] {
+            assert!(!plausible(junk), "{junk:?} should not count as text");
+        }
+        // What a person would actually search for.
+        for real in ["TX-4471", "POLE 12", "299 Buddie Avenue", "AT&T"] {
+            assert!(plausible(real), "{real:?} should count as text");
+        }
+    }
+
+    #[test]
     fn sensitivity_heuristic() {
-        // Marker keywords promote…
+        // Marker keywords promote, however little text there is…
         assert!(looks_sensitive(&regions(&["PASSPORT", "No. 12345"])));
         assert!(looks_sensitive(&regions(&["Bank Statement March"])));
-        // …dense pages of text promote…
-        let page: Vec<String> = (0..12).map(|i| format!("line {i}")).collect();
+
+        // …a real page of text promotes…
+        let page: Vec<String> = (0..24)
+            .map(|i| format!("this is line {i} of a printed page of text"))
+            .collect();
         let page: Vec<NewOcrRegion> = page.iter().map(NewOcrRegion::text).collect();
         assert!(looks_sensitive(&page));
-        // …ordinary field text does not.
+
+        // …ordinary field text does not…
         assert!(!looks_sensitive(&regions(&["TX-4471", "POLE 12"])));
         assert!(!looks_sensitive(&[]));
+
+        // …and neither does the burnt-in overlay a field-capture app writes
+        // across a photo. This is the case that mattered: measured against a
+        // real library, the densest such overlay ran to 30 lines and 328
+        // characters, and the old rule marked all 831 photos sensitive.
+        let mut overlay: Vec<String> = vec![
+            "MAW".into(),
+            "Index number 333".into(),
+            "Jul 1, 2026 12:23:03 PM".into(),
+            "38.768438202 -90.324278790".into(),
+            "299 Buddie Avenue".into(),
+            "St. Louis County, Missouri".into(),
+        ];
+        // …plus the street labels read out of the map inset the app draws in
+        // the corner, which is how these photos reach twenty-odd lines while
+        // carrying only a couple of hundred characters.
+        overlay.extend(
+            [
+                "Goll Ave",
+                "Moran Dr",
+                "Willams",
+                "Brac Dr",
+                "Beck",
+                "Kellner",
+                "First",
+                "Assembly",
+                "Church",
+                "Ferguson",
+                "Google",
+                "Dunbar",
+                "Partridge",
+                "Lake Dr",
+                "Route 157",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
+        );
+        let overlay: Vec<NewOcrRegion> = overlay.iter().map(NewOcrRegion::text).collect();
+        assert!(
+            overlay.len() >= DOCUMENT_LINES,
+            "the overlay has plenty of lines…"
+        );
+        let characters: usize = overlay.iter().map(|r| r.text.chars().count()).sum();
+        assert!(
+            characters < DOCUMENT_CHARS,
+            "…but not a page's worth of text"
+        );
+        assert!(
+            !looks_sensitive(&overlay),
+            "…but a photo with an overlay is not a document"
+        );
     }
 }

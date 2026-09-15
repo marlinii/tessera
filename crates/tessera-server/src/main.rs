@@ -106,6 +106,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"));
 
+    // When the decoder changes, everything derived from pixels was computed
+    // from the wrong pixels — a format it could not read before, or photos it
+    // was reading sideways. Redo the derived layers; originals and anything a
+    // person decided are untouched, and nothing is re-imported.
+    {
+        use tessera_core::DecodeStore;
+        let store = state.store.as_ref();
+        match store.processed_decoder_version() {
+            Ok(seen) if seen < tessera_index::DECODER_VERSION => {
+                if let Err(e) = store.reprocess_for_decoder(tessera_index::DECODER_VERSION) {
+                    eprintln!("could not schedule reprocessing: {e}");
+                } else if seen > 0 {
+                    eprintln!(
+                        "decoder v{seen} → v{}: re-reading the library's pixels",
+                        tessera_index::DECODER_VERSION
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
     // One worker owns every enrichment pass, so nothing an owner or an agent
     // asks for ever queues behind it (spec §6: rate-limited to keep the
     // desktop usable).

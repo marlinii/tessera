@@ -11,6 +11,7 @@ use crate::embedder::Embedder;
 pub struct SemanticIndex<'a, E: ?Sized, S> {
     embedder: &'a E,
     store: &'a S,
+    thumbnails: Option<&'a tessera_index::ThumbnailCache>,
 }
 
 impl<'a, E, S> SemanticIndex<'a, E, S>
@@ -20,7 +21,22 @@ where
 {
     /// Create an index over `embedder` and `store`.
     pub fn new(embedder: &'a E, store: &'a S) -> Self {
-        Self { embedder, store }
+        Self {
+            embedder,
+            store,
+            thumbnails: None,
+        }
+    }
+
+    /// Read from thumbnails where they exist.
+    ///
+    /// A CLIP-class model resizes its input to 224² regardless, so a 384-pixel
+    /// thumbnail carries exactly the same information as the original — at a
+    /// fiftieth of the decode cost, which on a real 12-megapixel library is
+    /// almost all of the cost.
+    pub fn with_thumbnails(mut self, cache: &'a tessera_index::ThumbnailCache) -> Self {
+        self.thumbnails = Some(cache);
+        self
     }
 
     /// Embed up to `batch` photos that lack this model's embedding; returns how
@@ -33,7 +49,14 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            if let Ok(image) = image::open(&photo.file_path) {
+            let small = self
+                .thumbnails
+                .and_then(|cache| cache.load(&photo.content_hash));
+            let decoded = match small {
+                Some(image) => Ok(image),
+                None => tessera_index::decode::open(std::path::Path::new(&photo.file_path)),
+            };
+            if let Ok(image) = decoded {
                 let vector = self.embedder.embed_image(&image)?;
                 self.store.put_embedding(id, model, &vector)?;
                 embedded += 1;
