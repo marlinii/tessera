@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tessera_core::{
     BrainStore, CaptionStore, EntityId, EntityKind, EventKind, PhotoId, PhotoStore, Result,
-    RollupScope, Timestamp,
+    RollupScope, TagStore, Timestamp,
 };
 use time::OffsetDateTime;
 
@@ -23,6 +23,14 @@ const TRIP_MERGE_GAP_MS: i64 = 48 * 60 * 60 * 1000;
 const MIN_TRIP_PHOTOS: usize = 3;
 /// A single-day cluster needs at least this many photos to be a gathering.
 const MIN_GATHERING_PHOTOS: usize = 8;
+
+/// Share of a cluster's photos that must show field work before the cluster is
+/// called a job rather than a gathering.
+///
+/// Measured against a real job log of 831 utility-pole photos: every one of
+/// its 25 clusters ran between 75% and 100%, most at 96% or above. Sixty
+/// percent sits clear of that and nowhere near a birthday party.
+const JOB_FIELDWORK_SHARE: f64 = 0.6;
 /// A place becomes an entity at this many photos…
 const MIN_PLACE_PHOTOS: usize = 5;
 /// …spread over at least this many distinct days.
@@ -98,6 +106,8 @@ struct Facts {
     taken: Option<i64>,
     place: Option<String>,
     words: Vec<String>,
+    /// Whether anything in this frame says "someone was working here".
+    fieldwork: bool,
 }
 
 /// A cluster of photos contiguous in time (and, for trips, place).
@@ -129,7 +139,7 @@ pub struct RollupEngine<'a, S> {
 
 impl<'a, S> RollupEngine<'a, S>
 where
-    S: PhotoStore + CaptionStore + BrainStore,
+    S: PhotoStore + CaptionStore + TagStore + BrainStore,
 {
     /// Create the pass over `store`.
     pub fn new(store: &'a S) -> Self {
@@ -175,17 +185,27 @@ where
                 .get_location(photo.id)?
                 .and_then(|l| l.place_name)
                 .map(|name| renames.get(&name).cloned().unwrap_or(name));
-            let words = self
-                .store
-                .captions_for(photo.id)?
-                .first()
-                .map(|c| caption_words(&c.text))
-                .unwrap_or_default();
+            // Tags first: they are structured, high-precision labels, where a
+            // caption is prose to mine for nouns. On a real library this is
+            // the difference between "often in frame: utility pole, power
+            // lines" and "often in frame: solid, gray".
+            let tags = self.store.tags_for(photo.id)?;
+            let fieldwork = tags.iter().any(|t| crate::tagger::is_fieldwork(&t.tag));
+            let mut words: Vec<String> = tags.into_iter().map(|t| t.tag).collect();
+            if let Some(caption) = self.store.captions_for(photo.id)?.first() {
+                // A placeholder captioner describes colours, not content.
+                // Letting that into a summary would dress up a stand-in as an
+                // observation about the owner's life.
+                if !caption.model.starts_with("mock") {
+                    words.extend(caption_words(&caption.text));
+                }
+            }
             out.push(Facts {
                 id: photo.id,
                 taken: photo.taken_at.map(|t| t.0),
                 place,
                 words,
+                fieldwork,
             });
         }
         out.sort_by_key(|f| (f.taken.is_none(), f.taken));
@@ -284,6 +304,10 @@ where
                 Some(t) => t.clone(),
                 None => match (kind, cluster.place.as_deref()) {
                     (EventKind::Trip, Some(place)) => format!("Trip to {place}"),
+                    (EventKind::Job, Some(place)) => {
+                        format!("Work in {place} — {}", fmt_date(start))
+                    }
+                    (EventKind::Job, None) => format!("Work — {}", fmt_date(start)),
                     (_, Some(place)) => format!("{} — {place}", fmt_date(start)),
                     (_, None) => fmt_date(start),
                 },
@@ -517,6 +541,19 @@ fn majority_place(photos: &[&Facts]) -> Option<String> {
 fn classify(cluster: &Cluster<'_>, home: Option<&str>) -> Option<EventKind> {
     let days = cluster.distinct_days();
     let away = cluster.place.is_some() && cluster.place.as_deref() != home;
+
+    // What the photos are of decides what the day was. A cluster full of
+    // poles, transformers and bucket trucks is work, whether it ran for an
+    // afternoon or a week — calling it a "gathering" describes the owner's
+    // job as a social occasion.
+    let working = cluster.photos.iter().filter(|f| f.fieldwork).count();
+    if !cluster.photos.is_empty()
+        && working as f64 / cluster.photos.len() as f64 >= JOB_FIELDWORK_SHARE
+        && cluster.photos.len() >= MIN_TRIP_PHOTOS
+    {
+        return Some(EventKind::Job);
+    }
+
     if days >= 2 && away && cluster.photos.len() >= MIN_TRIP_PHOTOS {
         Some(EventKind::Trip)
     } else if days == 1 && cluster.photos.len() >= MIN_GATHERING_PHOTOS {

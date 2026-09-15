@@ -200,6 +200,35 @@ pub const DEFAULT_VOCABULARY: &[&str] = &[
     "a diagram",
 ];
 
+/// Labels that mean someone was working, not visiting.
+///
+/// A library of these is a job log, and saying so is the difference between
+/// "Jul 3 — O'Fallon" and "Work in O'Fallon". Drawn from the vocabulary's
+/// utility and field-work block (spec §17: the launch vertical).
+pub fn is_fieldwork(label: &str) -> bool {
+    matches!(
+        label,
+        "utility pole"
+            | "power lines"
+            | "electrical transformer"
+            | "bucket truck"
+            | "ladder"
+            | "cable spool"
+            | "trench in the ground"
+            | "manhole"
+            | "electricity meter"
+            | "telecom cabinet"
+            | "antenna tower"
+            | "hard hat"
+            | "tool box"
+            | "generator"
+            | "excavator"
+            | "traffic cone"
+            | "scaffolding"
+            | "construction site"
+    )
+}
+
 /// One vocabulary entry: the word the owner searches for, and the phrase's
 /// embedding.
 struct Label {

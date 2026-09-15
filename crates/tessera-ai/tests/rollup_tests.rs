@@ -5,7 +5,7 @@
 use tessera_ai::RollupEngine;
 use tessera_core::{
     BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoStore,
-    RollupScope, Timestamp,
+    RollupScope, TagStore, Timestamp,
 };
 use tessera_store::SqliteStore;
 
@@ -48,7 +48,10 @@ impl Lib {
             self.store.set_location(id, &loc).unwrap();
         }
         if let Some(text) = caption {
-            self.store.put_caption(id, "mock", 1, text).unwrap();
+            // A real captioner's model id. The engine ignores captions from a
+            // placeholder model, so a fixture named "mock" would be silently
+            // testing nothing.
+            self.store.put_caption(id, "moondream2", 1, text).unwrap();
         }
     }
 
@@ -303,4 +306,81 @@ fn corrections_rename_places_and_retitle_events_across_rebuilds() {
 
     // Corrections survive every wipe-and-rebuild.
     assert_eq!(store.list_corrections(10).unwrap().len(), 3);
+}
+
+#[test]
+fn a_placeholder_captioner_does_not_get_to_describe_someones_life() {
+    // Without a real VLM loaded, captions are stand-ins — the mock one names
+    // the dominant colour. Summarising a month as "often in frame: solid,
+    // gray" dresses a placeholder up as an observation, which is exactly what
+    // a real library produced before this rule existed.
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    for i in 0..10 {
+        lib.add(Some(day + i * 600_000), Some("Fenton"), None);
+    }
+    for (i, photo) in lib.store.list_active().unwrap().iter().enumerate() {
+        lib.store
+            .put_caption(photo.id, "mock-caption-v1", 1, "a solid gray image")
+            .unwrap();
+        if i % 2 == 0 {
+            lib.store.add_user_tag(photo.id, "utility pole").unwrap();
+        }
+    }
+
+    RollupEngine::new(&lib.store).run().unwrap();
+    let month = lib
+        .store
+        .get_rollup(RollupScope::Month, "2025-03")
+        .unwrap()
+        .unwrap();
+    assert!(
+        !month.summary_text.contains("solid") && !month.summary_text.contains("gray"),
+        "placeholder caption words leaked into a summary: {}",
+        month.summary_text
+    );
+    // What the library actually knows about these photos does get through.
+    assert!(
+        month.summary_text.contains("utility pole"),
+        "tags should feed the summary: {}",
+        month.summary_text
+    );
+}
+
+#[test]
+fn a_day_of_field_work_is_a_job_not_a_gathering() {
+    // What the photos are of decides what the day was. Telling the owner of a
+    // utility company that their Tuesday was a "gathering in O'Fallon"
+    // describes their job as a social occasion.
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    for i in 0..12 {
+        lib.add(Some(day + i * 900_000), Some("O'Fallon"), None);
+    }
+    for photo in lib.store.list_active().unwrap() {
+        lib.store.add_user_tag(photo.id, "utility pole").unwrap();
+    }
+    RollupEngine::new(&lib.store).run().unwrap();
+    let events = lib.store.list_events().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, EventKind::Job);
+    assert!(
+        events[0].title.starts_with("Work in O'Fallon"),
+        "got {:?}",
+        events[0].title
+    );
+
+    // The same day without work in frame is still a gathering.
+    let mut party = Lib::new();
+    for i in 0..12 {
+        party.add(Some(day + i * 900_000), Some("Fenton"), None);
+    }
+    for photo in party.store.list_active().unwrap() {
+        party.store.add_user_tag(photo.id, "birthday cake").unwrap();
+    }
+    RollupEngine::new(&party.store).run().unwrap();
+    assert_eq!(
+        party.store.list_events().unwrap()[0].kind,
+        EventKind::Gathering
+    );
 }

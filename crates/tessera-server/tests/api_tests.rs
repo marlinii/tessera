@@ -555,7 +555,9 @@ async fn brain_rebuild_exposes_events_and_rollups() {
         };
         store.set_location(id, &loc).unwrap();
         store
-            .put_caption(id, "mock", 1, "a dog by a truck")
+            // A real captioner's id: the brain ignores placeholder models, so
+            // a caption from "mock" would never reach a summary.
+            .put_caption(id, "moondream2", 1, "a dog by a truck")
             .unwrap();
         id
     };
