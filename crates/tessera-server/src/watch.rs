@@ -214,8 +214,11 @@ fn handle(state: &AppState, paths: Vec<PathBuf>) {
             failed,
         });
     }
-    // Only new pixels need enriching; a batch of nothing but removals does not.
+    // Only new pixels need enriching, and the watcher does not do the
+    // enriching: it hands the work to the scheduler and goes back to watching.
+    // This thread staying free is what keeps the next photo from waiting
+    // behind a week of captioning.
     if imported + moved > 0 {
-        crate::passes::run_all(state);
+        state.nudge_enrichment();
     }
 }

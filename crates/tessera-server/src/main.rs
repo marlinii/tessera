@@ -106,6 +106,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"));
 
+    // One worker owns every enrichment pass, so nothing an owner or an agent
+    // asks for ever queues behind it (spec §6: rate-limited to keep the
+    // desktop usable).
+    state.start_enrichment();
+
     // Watch the folders the owner registered, so the library keeps itself
     // current (spec §5.1). Held for the process's lifetime: dropping the
     // handle stops watching.

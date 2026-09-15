@@ -304,6 +304,9 @@ async fn semantic_search_over_scanned_photos() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -321,13 +324,14 @@ async fn semantic_search_over_scanned_photos() {
         .await
         .unwrap();
 
-    // The embed pass runs as part of the scan task, before ScanComplete fires.
+    // ScanComplete means the files are in — not that they are enriched. The
+    // embed pass belongs to the scheduler now, and says when it has caught up.
     loop {
-        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+        let ev = tokio::time::timeout(Duration::from_secs(20), rx.recv())
             .await
-            .expect("event within 10s")
+            .expect("event within 20s")
             .expect("channel open");
-        if matches!(ev, ServerEvent::ScanComplete { .. }) {
+        if matches!(ev, ServerEvent::EmbedComplete { .. }) {
             break;
         }
     }
@@ -362,6 +366,9 @@ async fn caption_pass_after_scan_makes_photos_describable_and_searchable() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -446,6 +453,9 @@ async fn ocr_pass_after_scan_finds_tags_and_tiers_documents() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -794,6 +804,9 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects())
         .with_faces(Arc::new(tessera_server::MockFaceDetector::new()));
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -1003,6 +1016,9 @@ async fn object_pass_tags_photos_and_user_tags_join() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(
@@ -1124,6 +1140,9 @@ async fn appearance_pass_scores_colors_and_classifies_screenshots() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let state = AppState::new(store, thumbs(), embedder(), captioner(), ocr(), objects());
     let mut rx = state.events.subscribe();
+    // The daemon starts the enrichment worker; a test that waits on a pass
+    // has to start it too.
+    state.start_enrichment();
     let router = app(state);
 
     let body = format!(

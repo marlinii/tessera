@@ -6,6 +6,7 @@ import type {
   BrainEventDetails,
   ColorCount,
   Correction,
+  EnrichmentStatus,
   GrantInfo,
   Overview,
   Person,
@@ -75,6 +76,7 @@ export const api = {
   startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
   // Watched folders: the library keeps itself current from these (spec §5.1).
   sources: (): Promise<{ sources: SourceFolder[] }> => getJson('/api/sources'),
+  enrichment: (): Promise<EnrichmentStatus> => getJson('/api/enrichment'),
   watchFolder: (path: string): Promise<{ status: string; path: string }> =>
     postJson('/api/sources', { path }),
   unwatchFolder: (path: string): Promise<unknown> =>

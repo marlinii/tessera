@@ -61,6 +61,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
         .route("/api/scan", post(scan))
+        .route("/api/enrichment", get(enrichment_status))
         .route("/api/sources", get(list_sources).post(add_source))
         .route("/api/sources/:path", delete(remove_source))
         .route("/api/brain/events", get(list_brain_events))
@@ -1003,6 +1004,15 @@ async fn remove_source(
     Ok(Json(json!({ "status": "stopped" })))
 }
 
+/// What the library is still waiting on, pass by pass.
+///
+/// The honest answer to "is it done yet" for a pass that can take days: how
+/// many photos are left, rather than a spinner that says "working".
+async fn enrichment_status(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let status = blocking(move || Ok(crate::enrich::status(&st))).await?;
+    Ok(Json(status))
+}
+
 #[derive(Deserialize)]
 struct ScanRequest {
     path: String,
@@ -1019,7 +1029,6 @@ fn scan_folder(st: AppState, root: String) {
     let store = st.store.clone();
     let events = st.events.clone();
     let thumbs = st.thumbs.clone();
-    let embedder = st.embedder.clone();
     let root_for_mark = root.clone();
     tokio::spawn(async move {
         let _ = events.send(ServerEvent::ScanStarted { root: root.clone() });
@@ -1031,8 +1040,6 @@ fn scan_folder(st: AppState, root: String) {
             let stats = indexer.scan_with(&root_for_task, |p| {
                 let _ = ev.send(progress_to_event(p));
             })?;
-            // Embed newly ingested photos for semantic search (best-effort).
-            let _ = SemanticIndex::new(embedder.as_ref(), store.as_ref()).index_pending(usize::MAX);
             Ok::<_, tessera_core::Error>(stats)
         })
         .await;
@@ -1055,15 +1062,11 @@ fn scan_folder(st: AppState, root: String) {
         };
         let _ = events.send(final_event);
 
-        // Everything that happens to a photo after it lands is the same
-        // whether the owner asked for this scan or a watched folder changed
-        // on its own (spec §6).
-        let enrich = st.clone();
-        let _ = tokio::task::spawn_blocking(move || {
-            let _ = enrich.store.mark_scanned(&root_for_mark);
-            crate::passes::run_all(&enrich)
-        })
-        .await;
+        // The files are in. Enrichment is the worker's job from here — this
+        // request does not wait on it, and neither does the next one.
+        let done = st.clone();
+        let _ = tokio::task::spawn_blocking(move || done.store.mark_scanned(&root_for_mark)).await;
+        st.nudge_enrichment();
     });
 }
 

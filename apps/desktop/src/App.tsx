@@ -64,6 +64,9 @@ export default function App() {
   // Where the timeline has read up to, and whether there is more behind it.
   const [more, setMore] = useState<{ before_ts: number; before_id: number } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  // How much enrichment is still outstanding. Slow work is honest work: the
+  // owner should be able to see it rather than wonder.
+  const [pending, setPending] = useState(0);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
   const [selected, setSelected] = useState<number | null>(null);
@@ -89,6 +92,13 @@ export default function App() {
     api
       .people()
       .then((r) => setPeople(r.people))
+      .catch(() => undefined);
+  }, []);
+
+  const loadPending = useCallback((): void => {
+    api
+      .enrichment()
+      .then((s) => setPending(s.total_pending))
       .catch(() => undefined);
   }, []);
 
@@ -244,6 +254,7 @@ export default function App() {
     loadPeople();
     loadColors();
     loadSources();
+    loadPending();
     showTimeline();
   }, [
     refreshOverview,
@@ -252,6 +263,7 @@ export default function App() {
     loadPeople,
     loadColors,
     loadSources,
+    loadPending,
     showTimeline,
   ]);
 
@@ -392,6 +404,8 @@ export default function App() {
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'present') {
         followAgent(e.agent, e.view);
+      } else if (e.type === 'embed_complete' || e.type === 'bursts_grouped') {
+        loadPending();
       } else if (e.type === 'brain_updated') {
         setScan({
           active: false,
@@ -409,6 +423,7 @@ export default function App() {
     loadEvents,
     loadPeople,
     loadColors,
+    loadPending,
     showTimeline,
     followAgent,
   ]);
@@ -505,6 +520,7 @@ export default function App() {
         </form>
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
+          {pending > 0 ? ` · ${pending} to enrich` : ''}
           {screenshots > 0 ? ` · ${screenshots} screenshots` : ''}
           {documents > 0 ? ` · ${documents} documents` : ''}
         </div>
