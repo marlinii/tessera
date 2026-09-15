@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tessera_core::{
-    BrainStore, CaptionStore, EntityId, EntityKind, EventKind, PhotoId, PhotoStore, Result,
-    RollupScope, TagStore, Timestamp,
+    BrainStore, CaptionStore, EntityId, EntityKind, EventKind, OcrStore, PhotoId, PhotoStore,
+    Result, RollupScope, TagStore, Timestamp,
 };
 use time::OffsetDateTime;
 
@@ -108,6 +108,9 @@ struct Facts {
     words: Vec<String>,
     /// Whether anything in this frame says "someone was working here".
     fieldwork: bool,
+    /// Identifiers read off the photo: the pole tag, the stencilled index
+    /// number, the serial plate (spec §6).
+    assets: Vec<crate::assets::AssetId>,
 }
 
 /// A cluster of photos contiguous in time (and, for trips, place).
@@ -139,7 +142,7 @@ pub struct RollupEngine<'a, S> {
 
 impl<'a, S> RollupEngine<'a, S>
 where
-    S: PhotoStore + CaptionStore + TagStore + BrainStore,
+    S: PhotoStore + CaptionStore + TagStore + OcrStore + BrainStore,
 {
     /// Create the pass over `store`.
     pub fn new(store: &'a S) -> Self {
@@ -152,6 +155,7 @@ where
         self.store.clear_brain()?;
 
         let entities = self.resolve_place_entities(&facts)?;
+        let assets = self.resolve_asset_entities(&facts)?;
         let home = home_place(&facts);
         let clusters = cluster_events(&facts, home.as_deref());
         let events = self.write_events(&clusters, home.as_deref(), &entities)?;
@@ -159,7 +163,7 @@ where
             self.write_rollups(&facts, &events)? + self.write_place_rollups(&facts, &entities)?;
 
         Ok(BrainReport {
-            entities: entities.len() as u64,
+            entities: (entities.len() + assets) as u64,
             events: events.len() as u64,
             rollups,
         })
@@ -200,12 +204,23 @@ where
                     words.extend(caption_words(&caption.text));
                 }
             }
+            // What this photo is a photo *of*, when the thing wrote its name
+            // down: read from the text the OCR pass already stored.
+            let text: Vec<String> = self
+                .store
+                .ocr_for(photo.id)?
+                .into_iter()
+                .map(|r| r.text)
+                .collect();
+            let assets = crate::assets::identifiers(&text);
+
             out.push(Facts {
                 id: photo.id,
                 taken: photo.taken_at.map(|t| t.0),
                 place,
                 words,
                 fieldwork,
+                assets,
             });
         }
         out.sort_by_key(|f| (f.taken.is_none(), f.taken));
@@ -281,6 +296,31 @@ where
             entities.insert(place.to_string(), id);
         }
         Ok(entities)
+    }
+
+    /// Identified equipment becomes an `object` entity: one asset, however
+    /// many times it was photographed.
+    ///
+    /// Unlike a place, a single sighting counts. A pole photographed once is
+    /// still that pole, and "show me pole 4471" should find the one photo of
+    /// it — the identifier is evidence in a way that proximity to a city is
+    /// not. What protects this from OCR noise is the parser (§`assets`), not a
+    /// threshold here.
+    fn resolve_asset_entities(&self, facts: &[Facts]) -> Result<usize> {
+        let mut by_asset: BTreeMap<String, Vec<&Facts>> = BTreeMap::new();
+        for f in facts {
+            for asset in &f.assets {
+                by_asset.entry(asset.label()).or_default().push(f);
+            }
+        }
+        let count = by_asset.len();
+        for (label, photos) in by_asset {
+            let id = self.store.put_entity(EntityKind::Object, &label)?;
+            for f in photos {
+                self.store.add_appearance(id, f.id, 1.0)?;
+            }
+        }
+        Ok(count)
     }
 
     /// Write detected clusters as events; returns `(event title, photo ids,

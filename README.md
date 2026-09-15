@@ -75,7 +75,7 @@ Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
 ## Development
 
 ```sh
-cargo test --workspace          # 176 tests
+cargo test --workspace          # 187 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cd apps/desktop && npm run dev  # UI with hot reload, proxying to the daemon
 ```

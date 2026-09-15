@@ -4,8 +4,8 @@
 
 use tessera_ai::RollupEngine;
 use tessera_core::{
-    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoStore,
-    RollupScope, TagStore, Timestamp,
+    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoId,
+    PhotoStore, RollupScope, TagStore, Timestamp,
 };
 use tessera_store::SqliteStore;
 
@@ -30,7 +30,7 @@ impl Lib {
         }
     }
 
-    fn add(&mut self, taken: Option<i64>, place: Option<&str>, caption: Option<&str>) {
+    fn add(&mut self, taken: Option<i64>, place: Option<&str>, caption: Option<&str>) -> PhotoId {
         let seed = self.next_seed;
         self.next_seed += 1;
         let mut p = NewPhoto::new(
@@ -53,6 +53,7 @@ impl Lib {
             // testing nothing.
             self.store.put_caption(id, "moondream2", 1, text).unwrap();
         }
+        id
     }
 
     fn add_vaulted(&mut self, taken: i64, place: &str) {
@@ -383,4 +384,60 @@ fn a_day_of_field_work_is_a_job_not_a_gathering() {
         party.store.list_events().unwrap()[0].kind,
         EventKind::Gathering
     );
+}
+
+#[test]
+fn a_pole_photographed_on_three_visits_is_one_asset() {
+    // The point of reading an identifier off a photo: the thing in the frame
+    // gets an identity, so "every photo of pole 4471" is something the library
+    // knows rather than a search over prose.
+    use tessera_core::{NewOcrRegion, OcrStore};
+
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    // Three visits to the same pole, weeks apart, plus a different pole.
+    for (offset, text) in [
+        (0, "Index number 4471"),
+        (14 * 86_400_000, "Index number 4471"),
+        (30 * 86_400_000, "index number: 4471"),
+        (2 * 86_400_000, "Index number 118"),
+    ] {
+        let id = lib.add(Some(day + offset), Some("O'Fallon"), None);
+        lib.store
+            .put_ocr(id, 1, &[NewOcrRegion::text(text)])
+            .unwrap();
+    }
+
+    RollupEngine::new(&lib.store).run().unwrap();
+
+    let assets = lib.store.list_entities(Some(EntityKind::Object)).unwrap();
+    let labels: Vec<&str> = assets.iter().map(|e| e.label.as_str()).collect();
+    assert_eq!(labels, vec!["index 118", "index 4471"]);
+
+    // Three visits, one asset, three photos — however it was spelled.
+    let pole = assets.iter().find(|e| e.label == "index 4471").unwrap();
+    assert_eq!(lib.store.entity_photos(pole.id).unwrap().len(), 3);
+    let other = assets.iter().find(|e| e.label == "index 118").unwrap();
+    assert_eq!(lib.store.entity_photos(other.id).unwrap().len(), 1);
+}
+
+#[test]
+fn a_library_with_no_identifiers_grows_no_assets() {
+    // Most photo libraries are not job logs. Nothing here should invent
+    // equipment out of a birthday party.
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    for i in 0..10 {
+        lib.add(
+            Some(day + i * 600_000),
+            Some("Fenton"),
+            Some("a dog in the yard"),
+        );
+    }
+    RollupEngine::new(&lib.store).run().unwrap();
+    assert!(lib
+        .store
+        .list_entities(Some(EntityKind::Object))
+        .unwrap()
+        .is_empty());
 }
