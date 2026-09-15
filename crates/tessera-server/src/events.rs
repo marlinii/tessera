@@ -55,6 +55,11 @@ pub enum ServerEvent {
         /// Files that errored.
         failed: u64,
     },
+    /// Frames taken moments apart were grouped into bursts.
+    BurstsGrouped {
+        /// How many groups exist after this pass.
+        groups: u64,
+    },
     /// The OCR pass has begun over photos lacking an up-to-date scan.
     OcrStarted {
         /// How many photos will be scanned.

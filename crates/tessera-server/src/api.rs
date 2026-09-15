@@ -323,6 +323,28 @@ async fn timeline(
     })))
 }
 
+/// One photo's facts, gathered in a single blocking hop.
+struct Details {
+    photo: Photo,
+    location: Option<tessera_core::Location>,
+    exif: Vec<tessera_core::ExifEntry>,
+    captions: Vec<tessera_core::Caption>,
+    ocr: Vec<tessera_core::OcrRegion>,
+    tags: Vec<tessera_core::Tag>,
+    appearance: Option<tessera_core::Appearance>,
+    derived_from: Option<tessera_core::Derivation>,
+    group: Option<Burst>,
+}
+
+/// The burst or Live Photo a frame belongs to, and which frame is the keeper
+/// (spec §6 Pass 1 quality).
+#[derive(Serialize)]
+struct Burst {
+    id: String,
+    size: usize,
+    best_id: Option<i64>,
+}
+
 async fn photo_details(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -333,40 +355,51 @@ async fn photo_details(
         let Some(photo) = store.get_photo(pid)? else {
             return Ok(None);
         };
-        Ok(Some((
+        // What this photo is one frame of, if it is one of several.
+        let group = match photo.live_photo_pair_id.as_deref() {
+            Some(group) => Some(Burst {
+                id: group.to_string(),
+                size: store.photos_in_group(group)?.len(),
+                best_id: store.best_in_group(group)?.map(|b| b.0),
+            }),
+            None => None,
+        };
+        Ok(Some(Details {
+            location: store.get_location(pid)?,
+            exif: store.list_exif(pid)?,
+            captions: store.captions_for(pid)?,
+            ocr: store.ocr_for(pid)?,
+            tags: store.tags_for(pid)?,
+            appearance: store.appearance_for(pid)?,
+            derived_from: store.derivation_of(pid)?,
+            group,
             photo,
-            store.get_location(pid)?,
-            store.list_exif(pid)?,
-            store.captions_for(pid)?,
-            store.ocr_for(pid)?,
-            store.tags_for(pid)?,
-            store.appearance_for(pid)?,
-            store.derivation_of(pid)?,
-        )))
+        }))
     })
     .await?;
 
-    match detail {
-        None => Err(ApiError::NotFound(format!("photo {id}"))),
-        Some((photo, location, exif, captions, ocr, tags, appearance, derivation)) => {
-            Ok(Json(json!({
-                "photo": PhotoSummary::from(photo),
-                "location": location,
-                "exif": exif,
-                "captions": captions
-                    .into_iter()
-                    .map(|c| json!({ "model": c.model, "pass_version": c.pass_version, "text": c.text }))
-                    .collect::<Vec<_>>(),
-                "ocr": ocr
-                    .into_iter()
-                    .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
-                    .collect::<Vec<_>>(),
-                "tags": tags,
-                "appearance": appearance,
-                "derived_from": derivation,
-            })))
-        }
-    }
+    let Some(d) = detail else {
+        return Err(ApiError::NotFound(format!("photo {id}")));
+    };
+    let quality = d.photo.quality;
+    Ok(Json(json!({
+        "photo": PhotoSummary::from(d.photo),
+        "quality": quality,
+        "location": d.location,
+        "exif": d.exif,
+        "captions": d.captions
+            .into_iter()
+            .map(|c| json!({ "model": c.model, "pass_version": c.pass_version, "text": c.text }))
+            .collect::<Vec<_>>(),
+        "ocr": d.ocr
+            .into_iter()
+            .map(|r| json!({ "text": r.text, "confidence": r.confidence }))
+            .collect::<Vec<_>>(),
+        "tags": d.tags,
+        "appearance": d.appearance,
+        "derived_from": d.derived_from,
+        "group": d.group,
+    })))
 }
 
 /// Serve a draft edit's bytes, so the owner can see what is being proposed

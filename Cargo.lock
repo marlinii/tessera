@@ -2717,6 +2717,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tessera-core",
+ "tessera-index",
  "tessera-store",
  "time",
  "tokenizers 0.23.1",

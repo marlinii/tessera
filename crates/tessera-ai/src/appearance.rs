@@ -24,10 +24,11 @@ use tessera_core::{
     AppearanceStore, MediaKind, NewAppearance, OcrStore, PhotoId, PhotoStore, Result,
     SensitivityTier, Swatch,
 };
-
-/// Longest side of the working copy used for sharpness. Fixed so scores are
-/// comparable across a library of mixed resolutions.
-const DETAIL_SIDE: u32 = 512;
+// The free tier already knows how to measure focus and exposure (spec §6
+// Pass 1). Pass 2's aesthetic judgement is built on those same numbers rather
+// than a second opinion, so the two tiers can never disagree about whether a
+// photo is sharp.
+use tessera_index::quality::{exposure, sharpness};
 
 /// Side of the square working copy used for color statistics. Small on
 /// purpose: dominant colors are a coarse question and this keeps the pass
@@ -190,50 +191,6 @@ pub fn looks_sensitive(kind: MediaKind, ocr_regions: usize) -> bool {
         MediaKind::Screenshot => ocr_regions >= DOCUMENT_REGION_COUNT,
         MediaKind::Photo => false,
     }
-}
-
-/// Focus measure in `0.0..=1.0`: the variance of a Laplacian over the
-/// grayscale working copy, squashed into a score. Blur removes the
-/// high-frequency energy this responds to.
-fn sharpness(image: &DynamicImage) -> f32 {
-    let work = if image.width().max(image.height()) > DETAIL_SIDE {
-        image.resize(DETAIL_SIDE, DETAIL_SIDE, FilterType::Triangle)
-    } else {
-        image.clone()
-    };
-    let gray = work.to_luma8();
-    let (w, h) = (gray.width() as usize, gray.height() as usize);
-    if w < 3 || h < 3 {
-        return 0.0;
-    }
-    let px = gray.as_raw();
-    let mut sum = 0.0f64;
-    let mut sum_sq = 0.0f64;
-    let mut n = 0u32;
-    for y in 1..h - 1 {
-        for x in 1..w - 1 {
-            let at = |dx: usize, dy: usize| px[(y + dy - 1) * w + (x + dx - 1)] as f64;
-            let lap = 4.0 * at(1, 1) - at(0, 1) - at(2, 1) - at(1, 0) - at(1, 2);
-            sum += lap;
-            sum_sq += lap * lap;
-            n += 1;
-        }
-    }
-    if n == 0 {
-        return 0.0;
-    }
-    let mean = sum / n as f64;
-    let variance = (sum_sq / n as f64) - mean * mean;
-    // Saturating curve: ~0.5 at variance 300, approaching 1 for crisp detail.
-    (variance / (variance + 300.0)).clamp(0.0, 1.0) as f32
-}
-
-/// Exposure quality in `0.0..=1.0` from mean luma and how much of the frame
-/// is crushed or blown. Both a black frame and a white one score 0.
-fn exposure(mean_luma: f32, clipped: f32) -> f32 {
-    let balance = 1.0 - (2.0 * (mean_luma - 0.5).abs()).min(1.0);
-    let penalty = (clipped - 0.05).max(0.0) * 2.0;
-    (balance - penalty).clamp(0.0, 1.0)
 }
 
 /// Color-derived statistics, all from one pass over a small working copy.

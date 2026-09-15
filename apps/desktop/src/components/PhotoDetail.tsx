@@ -54,6 +54,13 @@ export function PhotoDetail({
           {details ? (
             <>
               <div className="detail-path">{details.photo.file_path}</div>
+              {details.group && details.group.size > 1 ? (
+                <span className={`kindbadge ${details.group.best_id === id ? 'best' : ''}`}>
+                  {details.group.best_id === id
+                    ? `sharpest of ${details.group.size}`
+                    : `1 of ${details.group.size} in this burst`}
+                </span>
+              ) : null}
               {details.derived_from ? (
                 <p className="derived">
                   Made from photo #{details.derived_from.source_id} by{' '}
@@ -127,14 +134,19 @@ export function PhotoDetail({
                 ) : null}
                 <dt>Type</dt>
                 <dd>{details.photo.mime}</dd>
+                {details.quality ? (
+                  <>
+                    <dt>Sharpness</dt>
+                    <dd title="measured at import — focus, exposure, resolution">
+                      {Math.round(details.quality.sharpness * 100)} · exposure{' '}
+                      {Math.round(details.quality.exposure * 100)}
+                    </dd>
+                  </>
+                ) : null}
                 {details.appearance ? (
                   <>
-                    <dt>Quality</dt>
-                    <dd title="aesthetic · sharpness · exposure">
-                      {Math.round(details.appearance.aesthetic * 100)} ·{' '}
-                      {Math.round(details.appearance.sharpness * 100)} ·{' '}
-                      {Math.round(details.appearance.exposure * 100)}
-                    </dd>
+                    <dt>Aesthetic</dt>
+                    <dd>{Math.round(details.appearance.aesthetic * 100)}</dd>
                   </>
                 ) : null}
               </dl>

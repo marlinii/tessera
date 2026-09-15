@@ -384,6 +384,7 @@ fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore + Appear
     let Some(photo) = visible(store, id)? else {
         return Err(ToolError::Failed(format!("photo {} not found", id.0)));
     };
+    let photo_quality = photo.quality;
     let captions: Vec<Value> = store
         .captions_for(id)?
         .into_iter()
@@ -401,6 +402,7 @@ fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore + Appear
         "captions": captions,
         "ocr": ocr,
         "tags": store.tags_for(id)?,
+        "quality": photo_quality,
         "appearance": store.appearance_for(id)?,
     }))
 }
