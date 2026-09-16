@@ -72,6 +72,11 @@ Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
 - **Reachability is not authority.** The daemon binds loopback and refuses
   requests carrying a non-local origin.
 
+## Known gaps
+
+What real use has shown is missing, with what was measured rather than
+guessed: [`docs/backlog.md`](docs/backlog.md).
+
 ## Development
 
 ```sh
