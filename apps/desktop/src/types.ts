@@ -57,6 +57,15 @@ export interface EnrichmentStatus {
   unreadable: number;
 }
 
+/** A file the library holds but this build's decoder could not read. */
+export interface UnreadableFile {
+  photo_id: number;
+  file_path: string;
+  reason: string;
+  decoder_version: number;
+  failed_at: number;
+}
+
 export interface Overview {
   photos: number;
   albums: number;

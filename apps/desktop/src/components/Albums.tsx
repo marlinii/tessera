@@ -168,8 +168,12 @@ export function AlbumsPanel({
           {sources.map((s) => (
             <div className="watched" key={s.path} title={s.path}>
               {/* The whole path, ellipsised at the front: two folders both
-                  called "photos" are otherwise indistinguishable. */}
-              <span className="watched-path">{s.path}</span>
+                  called "photos" are otherwise indistinguishable. The <bdi>
+                  keeps the leading slash where it belongs — without it the
+                  right-to-left trick moves it to the end of the line. */}
+              <span className="watched-path">
+                <bdi>{s.path}</bdi>
+              </span>
               <button
                 className="unwatch"
                 onClick={() => onUnwatch(s.path)}

@@ -63,6 +63,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums/:id/photos", post(add_to_album))
         .route("/api/scan", post(scan))
         .route("/api/enrichment", get(enrichment_status))
+        .route("/api/unreadable", get(unreadable_files))
         .route("/api/sources", get(list_sources).post(add_source))
         .route("/api/sources/:path", delete(remove_source))
         .route("/api/brain/events", get(list_brain_events))
@@ -1205,6 +1206,45 @@ async fn remove_source(
 async fn enrichment_status(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let status = blocking(move || Ok(crate::enrich::status(&st))).await?;
     Ok(Json(status))
+}
+
+/// Which files are in the library that this build could not read, and why.
+///
+/// A count on its own — "12 unreadable" — is a mystery the owner cannot act
+/// on. The names and the reasons turn it into a fact: these twelve are HEICs,
+/// this one is truncated. Nothing here is lost; each will be picked up by the
+/// first build whose decoder can read it (spec §5.1).
+async fn unreadable_files(
+    State(st): State<AppState>,
+    Query(query): Query<LimitQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(200).min(2000);
+    let out = blocking(move || {
+        use tessera_core::DecodeStore;
+        let mut rows = Vec::new();
+        for failure in store.unreadable(limit)? {
+            let path = store
+                .get_photo(failure.photo_id)?
+                .map(|p| p.file_path)
+                .unwrap_or_default();
+            rows.push(json!({
+                "photo_id": failure.photo_id.0,
+                "file_path": path,
+                "reason": failure.reason,
+                "decoder_version": failure.decoder_version,
+                "failed_at": failure.failed_at.0,
+            }));
+        }
+        Ok(rows)
+    })
+    .await?;
+    Ok(Json(json!({
+        "files": out,
+        // The build that gave up on them: when this number goes up, they are
+        // all retried without the owner doing anything.
+        "decoder_version": tessera_index::DECODER_VERSION,
+    })))
 }
 
 #[derive(Deserialize)]

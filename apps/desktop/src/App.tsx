@@ -6,6 +6,7 @@ import type {
   BrainEvent,
   ColorCount,
   EditDraft as Draft,
+  EnrichmentStatus,
   GraphEdge,
   GraphNode,
   Overview,
@@ -20,6 +21,9 @@ import type {
 import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
+import { Enrichment } from './components/Enrichment';
+import { Unreadable } from './components/Unreadable';
+import { Link } from './components/Link';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
 import { Agents } from './components/Agents';
@@ -37,6 +41,8 @@ type View =
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
+  // What the library holds and cannot read (spec §5.1).
+  | { kind: 'unreadable' }
   // The owner's control room over connected agents (spec §8.7).
   | { kind: 'agents' }
   // Views an agent can put up (spec §8.3).
@@ -74,6 +80,10 @@ export default function App() {
   // owner should be able to see it rather than wonder.
   const [pending, setPending] = useState(0);
   const [unreadable, setUnreadable] = useState(0);
+  const [enrichment, setEnrichment] = useState<EnrichmentStatus | null>(null);
+  // Which pass the scheduler last announced. Slow work should look like work.
+  const [runningPass, setRunningPass] = useState<keyof EnrichmentStatus['pending'] | null>(null);
+  const [showEnrichment, setShowEnrichment] = useState(false);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [entities, setEntities] = useState<Entity[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
@@ -110,6 +120,7 @@ export default function App() {
       .then((s) => {
         setPending(s.total_pending);
         setUnreadable(s.unreadable);
+        setEnrichment(s);
       })
       .catch(() => undefined);
   }, []);
@@ -292,6 +303,12 @@ export default function App() {
           setView({ kind: 'assets' });
           loadEntities();
           break;
+        case 'unreadable':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'unreadable' });
+          loadPending();
+          break;
         case 'search':
           setQueryInput(route.query);
           setSemantic(route.semantic);
@@ -315,6 +332,7 @@ export default function App() {
       showTimeline,
       showHighlights,
       loadEntities,
+      loadPending,
       runSearch,
       openAlbumById,
       openEventById,
@@ -430,10 +448,13 @@ export default function App() {
         showTimeline();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'ocr_started') {
+        setRunningPass('text');
         setScan({ active: true, text: `Reading text in ${e.pending} photos…` });
       } else if (e.type === 'photo_text_found') {
         setScan({ active: true, text: `Found text — “${e.text}”` });
       } else if (e.type === 'ocr_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text:
@@ -442,8 +463,11 @@ export default function App() {
         });
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'appearance_started') {
+        setRunningPass('appearance');
         setScan({ active: true, text: `Looking at ${e.pending} photos…` });
       } else if (e.type === 'appearance_complete') {
+        setRunningPass(null);
+        loadPending();
         const strays = e.screenshots + e.documents;
         setScan({
           active: false,
@@ -456,16 +480,22 @@ export default function App() {
         loadColors();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'objects_started') {
+        setRunningPass('objects');
         setScan({ active: true, text: `Detecting objects in ${e.pending} photos…` });
       } else if (e.type === 'objects_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text: `Objects done — ${e.labels} labels across ${e.tagged} photos`,
         });
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'faces_started') {
+        setRunningPass('faces');
         setScan({ active: true, text: `Looking for faces in ${e.pending} photos…` });
       } else if (e.type === 'faces_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text: `Faces done — ${e.faces} faces across ${e.clusters} people`,
@@ -473,10 +503,13 @@ export default function App() {
         loadPeople();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'caption_started') {
+        setRunningPass('captions');
         setScan({ active: true, text: `Describing ${e.pending} photos…` });
       } else if (e.type === 'photo_captioned') {
         setScan({ active: true, text: `Described — “${e.caption}”` });
       } else if (e.type === 'caption_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text: `Descriptions ready — ${e.captioned} photos captioned`,
@@ -571,6 +604,8 @@ export default function App() {
         return view.album.name;
       case 'assets':
         return 'Assets';
+      case 'unreadable':
+        return 'Could not be read';
       case 'asset':
         return view.entity.label;
     }
@@ -609,12 +644,34 @@ export default function App() {
         </form>
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
-          {pending > 0 ? ` · ${pending} to enrich` : ''}
-          {unreadable > 0 ? ` · ${unreadable} unreadable` : ''}
+          {pending > 0 ? (
+            <>
+              {' · '}
+              <button
+                className="statlink"
+                onClick={() => setShowEnrichment(!showEnrichment)}
+                title="What the library is working on"
+              >
+                {pending} to enrich
+              </button>
+            </>
+          ) : null}
+          {unreadable > 0 ? (
+            <>
+              {' · '}
+              <Link to={href({ kind: 'unreadable' })} className="statlink">
+                {unreadable} unreadable
+              </Link>
+            </>
+          ) : null}
           {screenshots > 0 ? ` · ${screenshots} screenshots` : ''}
           {documents > 0 ? ` · ${documents} documents` : ''}
         </div>
       </header>
+
+      {showEnrichment && enrichment ? (
+        <Enrichment status={enrichment} running={runningPass} photos={overview.photos} />
+      ) : null}
 
       {scan ? (
         <div className={`activity ${scan.active ? 'busy' : ''}`}>
@@ -666,7 +723,9 @@ export default function App() {
               {view.entity.kind === 'place' ? 'place' : 'thing'}, newest first.
             </p>
           ) : null}
-          {view.kind === 'assets' ? (
+          {view.kind === 'unreadable' ? (
+            <Unreadable />
+          ) : view.kind === 'assets' ? (
             <Assets entities={entities} />
           ) : view.kind === 'agents' ? (
             <Agents />

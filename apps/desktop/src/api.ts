@@ -18,6 +18,7 @@ import type {
   SourceFolder,
   TimelinePage,
   ToolInfo,
+  UnreadableFile,
 } from './types';
 
 // Same origin by default: the daemon serves this app, so the API is wherever
@@ -78,6 +79,9 @@ export const api = {
   // Watched folders: the library keeps itself current from these (spec §5.1).
   sources: (): Promise<{ sources: SourceFolder[] }> => getJson('/api/sources'),
   enrichment: (): Promise<EnrichmentStatus> => getJson('/api/enrichment'),
+  /** What is in the library that this build cannot read, and why. */
+  unreadable: (limit = 200): Promise<{ files: UnreadableFile[]; decoder_version: number }> =>
+    getJson(`/api/unreadable?limit=${limit}`),
   watchFolder: (path: string): Promise<{ status: string; path: string }> =>
     postJson('/api/sources', { path }),
   unwatchFolder: (path: string): Promise<unknown> =>

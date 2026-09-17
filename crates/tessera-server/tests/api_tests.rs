@@ -1340,6 +1340,56 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
 }
 
 #[tokio::test]
+async fn what_could_not_be_read_is_listed_with_a_reason() {
+    use tessera_core::DecodeStore;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let readable = store.insert_photo(&photo(1, "/lib/ok.jpg")).unwrap();
+    let heic = store
+        .insert_photo(&photo(2, "/lib/from_a_phone.heic"))
+        .unwrap();
+    store
+        .record_decode_failure(heic, 2, "from_a_phone.heic: unsupported or corrupt image")
+        .unwrap();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let out = body_json(
+        router
+            .oneshot(Request::get("/api/unreadable").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    let files = out["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{files:?}");
+    // The name, so the owner knows which file, and the reason, so they know
+    // whether it is a format gap or a broken download.
+    assert_eq!(files[0]["photo_id"], heic.0);
+    assert_eq!(files[0]["file_path"], "/lib/from_a_phone.heic");
+    assert!(
+        files[0]["reason"].as_str().unwrap().contains("unsupported"),
+        "{}",
+        files[0]["reason"]
+    );
+    // And which build gave up, because a later one retries them all.
+    assert_eq!(files[0]["decoder_version"], 2);
+    assert_eq!(out["decoder_version"], tessera_index::DECODER_VERSION);
+    assert!(
+        !files.iter().any(|f| f["photo_id"] == readable.0),
+        "a readable photo was listed as unreadable"
+    );
+}
+
+#[tokio::test]
 async fn the_owner_can_see_the_things_the_library_learned_it_has_photos_of() {
     use tessera_core::{BrainStore, EntityKind};
 

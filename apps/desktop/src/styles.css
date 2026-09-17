@@ -783,7 +783,8 @@ button:disabled {
   white-space: nowrap;
   /* Ellipsise the front, not the tail: two watched folders both called
      "photos" are told apart by what comes before the name, and the tail is
-     what a path ends with. */
+     what a path ends with. The path itself is wrapped in <bdi> so its leading
+     slash is not carried to the end of the line. */
   direction: rtl;
   text-align: left;
 }
@@ -875,4 +876,114 @@ button:disabled {
   background: transparent;
   border: 1px dashed var(--line);
   border-radius: 6px;
+}
+
+/* A stat in the header that is also a way in. */
+.statlink {
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.statlink:hover {
+  text-decoration: underline;
+}
+
+/* What the library is working on, pass by pass. */
+.enrichment {
+  padding: 8px 14px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.enrich-row {
+  display: grid;
+  grid-template-columns: 1fr 200px 110px;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.enrich-row.note,
+.enrich-row.done {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.enrich-row.running .enrich-label {
+  color: var(--accent);
+}
+
+.enrich-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.enrich-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.enrich-bar {
+  height: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.enrich-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.enrich-count {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Files the library holds and cannot read. */
+.failures {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 900px;
+}
+
+.failure {
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.failure-name {
+  font-weight: 600;
+}
+
+.failure-why {
+  color: var(--accent-2);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.failure-path {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
 }
