@@ -2,7 +2,13 @@
 export interface TilePhoto {
   id: number;
   file_path?: string;
+  width?: number | null;
+  height?: number | null;
   group?: string | null;
+  /** Frames in this photo's burst, counted by the library, not by the page. */
+  group_size?: number;
+  /** True on the frame the library would keep out of that burst. */
+  group_best?: boolean;
 }
 
 /** A photo summary as returned by search/timeline. */
@@ -16,6 +22,8 @@ export interface PhotoSummary extends TilePhoto {
   sensitivity_tier: string;
   vaulted: boolean;
   group: string | null;
+  group_size?: number;
+  group_best?: boolean;
 }
 
 /** A page of the timeline, with the cursor for the next one. */

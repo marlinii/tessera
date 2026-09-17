@@ -625,8 +625,13 @@ impl PhotoStore for SqliteStore {
         // an ORDER BY would be both slower and harder to read.
         let mut stmt = conn
             .prepare(&format!(
+                // Ordered, because the tie-break below depends on it: without
+                // an ORDER BY, SQLite may hand back the frames in any order,
+                // and a burst of equally good frames would get an arbitrary —
+                // and unstable — keeper.
                 "SELECT {PHOTO_COLS} FROM photo
-                 WHERE live_photo_pair_id = ?1 AND status = 'active'"
+                 WHERE live_photo_pair_id = ?1 AND status = 'active'
+                 ORDER BY taken_at, id"
             ))
             .map_err(Error::storage)?;
         let rows = stmt.query_map([group], map_raw).map_err(Error::storage)?;

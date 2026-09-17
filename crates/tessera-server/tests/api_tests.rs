@@ -1340,6 +1340,108 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
 }
 
 #[tokio::test]
+async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
+    use tessera_core::Quality;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    // Five frames of one pole, two seconds apart, and one unrelated photo.
+    let base = 1_740_787_200_000i64;
+    let mut frames = Vec::new();
+    for i in 0..5u8 {
+        let mut p = photo(i + 1, &format!("/lib/burst_{i}.jpg"));
+        p.taken_at = Some(Timestamp(base + i64::from(i) * 2_000));
+        // The third frame is the sharp one — the keeper is a measurement,
+        // not the first or last frame.
+        p.quality = Some(Quality::new(if i == 2 { 0.9 } else { 0.2 }, 0.5, 1.0));
+        frames.push(store.insert_photo(&p).unwrap());
+    }
+    let mut alone = photo(99, "/lib/alone.jpg");
+    alone.taken_at = Some(Timestamp(base - 60_000));
+    let alone = store.insert_photo(&alone).unwrap();
+    for id in &frames {
+        store.set_live_photo_pair(*id, "burst:1").unwrap();
+    }
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let page = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/timeline?limit=10")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    // Every frame knows how big its burst is — five, not "however many of them
+    // happen to be on this page" — and exactly one is the keeper.
+    let photos = page["photos"].as_array().unwrap();
+    let in_burst: Vec<&serde_json::Value> =
+        photos.iter().filter(|p| p["group"] == "burst:1").collect();
+    assert_eq!(in_burst.len(), 5);
+    assert!(in_burst.iter().all(|p| p["group_size"] == 5));
+    let keepers: Vec<i64> = in_burst
+        .iter()
+        .filter(|p| p["group_best"] == true)
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        keepers,
+        vec![frames[2].0],
+        "the sharpest frame is the keeper"
+    );
+
+    // A photo that is not part of a burst says nothing about bursts, rather
+    // than claiming to be a group of one.
+    let solo = photos.iter().find(|p| p["id"] == alone.0).unwrap();
+    assert!(solo["group"].is_null());
+    assert!(solo.get("group_size").is_none(), "{solo}");
+
+    // And the frames a collapsed tile stands for can be asked for by name —
+    // nothing is hidden, it is one click away.
+    let group = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/groups/burst:1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let ids: Vec<i64> = group["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, frames.iter().map(|f| f.0).collect::<Vec<_>>());
+
+    let missing = router
+        .oneshot(
+            Request::get("/api/groups/burst:nothing")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn the_daemon_serves_the_app_and_the_api_on_one_port() {
     // A built GUI, as `npm run build` would leave it.
     let dir = tempfile::tempdir().unwrap();

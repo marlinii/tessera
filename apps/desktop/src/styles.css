@@ -222,15 +222,26 @@ button:disabled {
 
 /* Photo grid */
 .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Rows of near-equal height, each photo at its own shape. A grid of equal
+   cells has to crop to fill them; a grid of equal rows does not. */
+.grid-row {
+  display: flex;
   gap: 8px;
 }
 
 .tile {
   position: relative;
   padding: 0;
-  aspect-ratio: 1;
+  /* Width is set per photo from its own aspect ratio, so nothing is cropped:
+     on field photos the burnt-in index number and address live at the edges
+     that a square tile would cut away. */
+  flex: 0 0 auto;
+  height: 100%;
   overflow: hidden;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -240,6 +251,7 @@ button:disabled {
 .tile img {
   width: 100%;
   height: 100%;
+  /* The tile is already the photo's shape, so filling it crops nothing. */
   object-fit: cover;
   display: block;
 }
@@ -248,6 +260,7 @@ button:disabled {
   position: absolute;
   bottom: 6px;
   left: 6px;
+  cursor: pointer;
   padding: 1px 6px;
   font-size: 11px;
   border-radius: 6px;
@@ -732,6 +745,21 @@ button:disabled {
 /* The timeline reads further back when this scrolls into view. */
 .more {
   height: 1px;
+}
+
+.tile .badge.burst {
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tile .badge.frame {
+  opacity: 0.75;
+}
+
+.tile .badge.frame.keeper {
+  opacity: 1;
+  color: var(--accent-2);
 }
 
 /* The frame worth keeping, out of a burst (spec §6 Pass 1). */

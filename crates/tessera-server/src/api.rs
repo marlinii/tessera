@@ -54,6 +54,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/timeline", get(timeline))
         .route("/api/highlights", get(highlights))
         .route("/api/colors", get(colors))
+        .route("/api/groups/:group", get(group_photos))
         .route("/api/photos/:id", get(photo_details))
         .route("/api/photos/:id/file", get(photo_file))
         .route("/api/photos/:id/thumb", get(photo_thumb))
@@ -161,6 +162,12 @@ struct PhotoSummary {
     sensitivity_tier: String,
     vaulted: bool,
     group: Option<String>,
+    /// How many frames the burst has in total — not how many are on this page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group_size: Option<usize>,
+    /// Whether this is the frame the library would keep out of that burst.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group_best: Option<bool>,
 }
 
 impl From<Photo> for PhotoSummary {
@@ -176,8 +183,37 @@ impl From<Photo> for PhotoSummary {
             sensitivity_tier: p.sensitivity_tier.as_str().to_string(),
             vaulted: p.vaulted,
             group: p.live_photo_pair_id,
+            group_size: None,
+            group_best: None,
         }
     }
+}
+
+/// Tell each summary what burst it belongs to, so a client can show one frame
+/// for five shots of the same pole instead of five tiles.
+///
+/// The size comes from the store rather than from the page, because a burst
+/// straddles a page boundary often enough that counting the frames in hand
+/// would quietly under-report it. One query per distinct burst, so a page with
+/// no bursts costs nothing.
+fn resolve_groups(
+    store: &impl PhotoStore,
+    summaries: &mut [PhotoSummary],
+) -> tessera_core::Result<()> {
+    let groups: std::collections::BTreeSet<String> =
+        summaries.iter().filter_map(|s| s.group.clone()).collect();
+    for group in groups {
+        let size = store.photos_in_group(&group)?.len();
+        let best = store.best_in_group(&group)?.map(|b| b.0);
+        for s in summaries
+            .iter_mut()
+            .filter(|s| s.group.as_deref() == Some(group.as_str()))
+        {
+            s.group_size = Some(size);
+            s.group_best = Some(Some(s.id) == best);
+        }
+    }
+    Ok(())
 }
 
 /// A compact album record.
@@ -254,6 +290,33 @@ async fn highlights(
     Ok(Json(out))
 }
 
+/// Every frame of one burst, in capture order, with the keeper marked.
+///
+/// The timeline shows a burst as a single tile; this is what it opens into.
+/// Nothing was hidden — the frames were always there, and this is the route
+/// back to them.
+async fn group_photos(
+    State(st): State<AppState>,
+    Path(group): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let out = blocking(move || {
+        let mut v = Vec::new();
+        for id in store.photos_in_group(&group)? {
+            if let Some(p) = store.get_photo(id)? {
+                v.push(PhotoSummary::from(p));
+            }
+        }
+        resolve_groups(&*store, &mut v)?;
+        Ok(v)
+    })
+    .await?;
+    if out.is_empty() {
+        return Err(ApiError::NotFound("burst".to_string()));
+    }
+    Ok(Json(json!({ "photos": out })))
+}
+
 /// The library's dominant colors with photo counts — the palette browser.
 /// Each name is also a plain keyword search.
 async fn colors(
@@ -324,21 +387,24 @@ async fn timeline(
         (Some(ts), Some(id)) => Some((Timestamp(ts), PhotoId(id))),
         _ => None,
     };
-    let (photos, total) = blocking(move || {
+    let (summaries, next, total) = blocking(move || {
         let page = store.timeline_page(cursor, limit)?;
-        Ok((page, store.count_active()?))
+        // The cursor for the next page travels with this one, so a client
+        // never has to know how the ordering works. A short page is the end of
+        // the timeline: offering a cursor there just makes clients chase an
+        // empty read.
+        let next = (page.len() == limit)
+            .then(|| page.last())
+            .flatten()
+            .map(|p| json!({ "before_ts": p.sort_key().0, "before_id": p.id.0 }));
+        let mut summaries: Vec<PhotoSummary> = page.into_iter().map(PhotoSummary::from).collect();
+        resolve_groups(&*store, &mut summaries)?;
+        Ok((summaries, next, store.count_active()?))
     })
     .await?;
 
-    // The cursor for the next page travels with this one, so a client never
-    // has to know how the ordering works. A short page is the end of the
-    // timeline: offering a cursor there just makes clients chase an empty read.
-    let next = (photos.len() == limit)
-        .then(|| photos.last())
-        .flatten()
-        .map(|p| json!({ "before_ts": p.sort_key().0, "before_id": p.id.0 }));
     Ok(Json(json!({
-        "photos": photos.into_iter().map(PhotoSummary::from).collect::<Vec<_>>(),
+        "photos": summaries,
         "next": next,
         "total": total,
     })))
