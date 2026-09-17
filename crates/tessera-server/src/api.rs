@@ -77,6 +77,8 @@ pub fn app(state: AppState) -> Router {
             "/api/corrections",
             get(list_corrections).post(record_correction),
         )
+        .route("/api/entities", get(list_entities))
+        .route("/api/entities/:id", get(get_entity))
         .route("/api/people", get(list_people))
         .route("/api/people/:id", get(get_person))
         .route("/api/people/:id/name", post(name_person))
@@ -698,6 +700,132 @@ async fn rebuild_brain(State(st): State<AppState>) -> Result<Json<Value>, ApiErr
         "events": report.events,
         "rollups": report.rollups,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// Entities (spec §6 Pass 4): the things the library learned it has photos of
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct EntityQuery {
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// Everything the library knows it has photos of, most-photographed first.
+///
+/// Agents have been able to ask this since the brain existed (`find_entity`);
+/// until now the owner could not. An entity with no visible photos is left
+/// out: it is a thing the library cannot show, and listing it would be a
+/// promise it cannot keep.
+async fn list_entities(
+    State(st): State<AppState>,
+    Query(query): Query<EntityQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(200).min(2000);
+    let needle = query.q.map(|q| q.trim().to_lowercase());
+    let kind = query.kind.as_deref().and_then(entity_kind);
+    let out = blocking(move || {
+        let mut rows = Vec::new();
+        for entity in store.list_entities(kind)? {
+            if let Some(needle) = &needle {
+                if !entity.label.to_lowercase().contains(needle.as_str()) {
+                    continue;
+                }
+            }
+            let photos = store.entity_photos(entity.id)?;
+            let visible = photos
+                .iter()
+                .filter(|id| {
+                    store
+                        .get_photo(**id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|p| !p.vaulted)
+                })
+                .count();
+            if visible == 0 {
+                continue;
+            }
+            rows.push(json!({
+                "id": entity.id.0,
+                "kind": entity.kind.as_str(),
+                "label": entity.label,
+                "photos": visible,
+            }));
+        }
+        // Most photographed first: on a field library that is the pole visited
+        // most often, which is the one worth looking at.
+        rows.sort_by(|a, b| {
+            b["photos"]
+                .as_u64()
+                .cmp(&a["photos"].as_u64())
+                .then_with(|| a["label"].as_str().cmp(&b["label"].as_str()))
+        });
+        rows.truncate(limit);
+        Ok(rows)
+    })
+    .await?;
+    Ok(Json(json!({ "entities": out })))
+}
+
+/// One thing, and every photo of it.
+async fn get_entity(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let entity_id = tessera_core::EntityId(id);
+    let out = blocking(move || {
+        let Some(entity) = store
+            .list_entities(None)?
+            .into_iter()
+            .find(|e| e.id == entity_id)
+        else {
+            return Ok(None);
+        };
+        let mut photos = Vec::new();
+        for photo_id in store.entity_photos(entity_id)? {
+            match store.get_photo(photo_id)? {
+                // The vault is invisible, here as everywhere (Design Law 6).
+                Some(p) if !p.vaulted => photos.push(PhotoSummary::from(p)),
+                _ => {}
+            }
+        }
+        resolve_groups(&*store, &mut photos)?;
+        Ok(Some((entity, photos)))
+    })
+    .await?;
+    match out {
+        None => Err(ApiError::NotFound(format!("entity {id}"))),
+        Some((entity, photos)) => Ok(Json(json!({
+            "entity": {
+                "id": entity.id.0,
+                "kind": entity.kind.as_str(),
+                "label": entity.label,
+            },
+            "photos": photos,
+        }))),
+    }
+}
+
+/// Parse a `kind=` filter, ignoring one that names no kind.
+fn entity_kind(name: &str) -> Option<tessera_core::EntityKind> {
+    use tessera_core::EntityKind::*;
+    match name {
+        "person" => Some(Person),
+        "pet" => Some(Pet),
+        "vehicle" => Some(Vehicle),
+        "place" => Some(Place),
+        "object" => Some(Object),
+        "org" => Some(Org),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------

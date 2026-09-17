@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 
-import type { Album, BrainEvent, ColorCount, Person, SourceFolder } from '../types';
+import type { Album, BrainEvent, ColorCount, Entity, Person, SourceFolder } from '../types';
+import { href, same, type Route } from '../route';
+import { Link } from './Link';
 
 const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
   trip: '🧳',
@@ -9,48 +11,38 @@ const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
   milestone: '⭐',
 };
 
+/** How many things fit in the sidebar before it becomes a list to scroll. */
+const SIDEBAR_ENTITIES = 6;
+
 export function AlbumsPanel({
   albums,
   events,
   people,
   colors,
   sources,
+  assets,
+  places,
+  assetCount,
+  route,
   onUnwatch,
-  activeId,
-  activeEventId,
-  activePersonId,
-  isTimeline,
-  isHighlights,
-  isAgents,
-  onTimeline,
-  onHighlights,
-  onAgents,
-  onOpen,
-  onOpenEvent,
-  onOpenPerson,
-  onOpenColor,
   onCreate,
+  onSearch,
 }: {
   albums: Album[];
   events: BrainEvent[];
   people: Person[];
   colors: ColorCount[];
   sources: SourceFolder[];
+  /** The most-photographed things — poles, equipment, whatever recurs. */
+  assets: Entity[];
+  places: Entity[];
+  assetCount: number;
+  /** Where the app is now, so the sidebar can show what is open. */
+  route: Route;
   onUnwatch: (path: string) => void;
-  activeId: number | null;
-  activeEventId: number | null;
-  activePersonId: number | null;
-  isTimeline: boolean;
-  isHighlights: boolean;
-  isAgents: boolean;
-  onTimeline: () => void;
-  onHighlights: () => void;
-  onAgents: () => void;
-  onOpen: (a: Album) => void;
-  onOpenEvent: (e: BrainEvent) => void;
-  onOpenPerson: (p: Person) => void;
-  onOpenColor: (name: string) => void;
   onCreate: (name: string) => void;
+  /** Clicking a colour searches for it; the search box should say so. */
+  onSearch: (query: string) => void;
 }) {
   const [name, setName] = useState('');
 
@@ -63,30 +55,35 @@ export function AlbumsPanel({
     }
   };
 
+  const nav = (to: Route, label: string): string =>
+    `navitem ${same(route, to) ? 'active' : ''} ${label}`.trim();
+
   return (
     <aside className="sidebar">
-      <button className={`navitem ${isTimeline ? 'active' : ''}`} onClick={onTimeline}>
+      <Link to={href({ kind: 'timeline' })} className={nav({ kind: 'timeline' }, '')}>
         📸 Timeline
-      </button>
-      <button className={`navitem ${isHighlights ? 'active' : ''}`} onClick={onHighlights}>
+      </Link>
+      <Link to={href({ kind: 'highlights' })} className={nav({ kind: 'highlights' }, '')}>
         ✨ Highlights
-      </button>
-      <button className={`navitem ${isAgents ? 'active' : ''}`} onClick={onAgents}>
+      </Link>
+      <Link to={href({ kind: 'agents' })} className={nav({ kind: 'agents' }, '')}>
         🔑 Agents
-      </button>
+      </Link>
       {colors.length > 0 ? (
         <>
           <div className="side-h">Colors</div>
           <div className="palette">
             {colors.map((c) => (
-              <button
+              <Link
                 key={c.name}
-                className="swatch"
-                style={{ background: c.hex }}
-                title={`${c.name} — ${c.photos} photos`}
-                aria-label={`${c.name}, ${c.photos} photos`}
-                onClick={() => onOpenColor(c.name)}
-              />
+                to={href({ kind: 'search', query: c.name, semantic: false })}
+                className="swatch-link"
+                title={`Search for ${c.name} — ${c.photos} photos`}
+                onNavigate={() => onSearch(c.name)}
+              >
+                <span className="swatch" style={{ background: c.hex }} aria-hidden="true" />
+                <span className="swatch-name">{c.name}</span>
+              </Link>
             ))}
           </div>
         </>
@@ -95,39 +92,72 @@ export function AlbumsPanel({
         <>
           <div className="side-h">Events</div>
           {events.map((e) => (
-            <button
+            <Link
               key={e.id}
-              className={`navitem ${activeEventId === e.id ? 'active' : ''}`}
-              onClick={() => onOpenEvent(e)}
+              to={href({ kind: 'event', id: e.id })}
+              className={nav({ kind: 'event', id: e.id }, '')}
             >
               {EVENT_ICONS[e.kind] ?? '📅'} {e.title}
-            </button>
+            </Link>
           ))}
+        </>
+      ) : null}
+      {places.length > 0 ? (
+        <>
+          <div className="side-h">Places</div>
+          {places.slice(0, SIDEBAR_ENTITIES).map((p) => (
+            <Link
+              key={p.id}
+              to={href({ kind: 'asset', id: p.id })}
+              className={nav({ kind: 'asset', id: p.id }, '')}
+              title={`${p.photos} photos`}
+            >
+              📍 {p.label} <span className="count">{p.photos}</span>
+            </Link>
+          ))}
+        </>
+      ) : null}
+      {assets.length > 0 ? (
+        <>
+          <div className="side-h">Assets</div>
+          {assets.slice(0, SIDEBAR_ENTITIES).map((a) => (
+            <Link
+              key={a.id}
+              to={href({ kind: 'asset', id: a.id })}
+              className={nav({ kind: 'asset', id: a.id }, '')}
+              title={`${a.photos} photos`}
+            >
+              🏷 {a.label} <span className="count">{a.photos}</span>
+            </Link>
+          ))}
+          <Link to={href({ kind: 'assets' })} className={nav({ kind: 'assets' }, 'all')}>
+            All {assetCount} assets →
+          </Link>
         </>
       ) : null}
       {people.length > 0 ? (
         <>
           <div className="side-h">People</div>
           {people.map((p) => (
-            <button
+            <Link
               key={p.cluster_id}
-              className={`navitem ${activePersonId === p.cluster_id ? 'active' : ''}`}
-              onClick={() => onOpenPerson(p)}
+              to={href({ kind: 'person', id: p.cluster_id })}
+              className={nav({ kind: 'person', id: p.cluster_id }, '')}
             >
               👤 {p.display_name ?? `Person ${p.cluster_id}`}
-            </button>
+            </Link>
           ))}
         </>
       ) : null}
       <div className="side-h">Albums</div>
       {albums.map((a) => (
-        <button
+        <Link
           key={a.id}
-          className={`navitem ${activeId === a.id ? 'active' : ''}`}
-          onClick={() => onOpen(a)}
+          to={href({ kind: 'album', id: a.id })}
+          className={nav({ kind: 'album', id: a.id }, '')}
         >
           {a.name}
-        </button>
+        </Link>
       ))}
       <form className="newalbum" onSubmit={submit}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New album…" />
@@ -137,7 +167,9 @@ export function AlbumsPanel({
           <div className="side-h">Watched folders</div>
           {sources.map((s) => (
             <div className="watched" key={s.path} title={s.path}>
-              <span className="watched-path">{s.path.split('/').filter(Boolean).pop() ?? s.path}</span>
+              {/* The whole path, ellipsised at the front: two folders both
+                  called "photos" are otherwise indistinguishable. */}
+              <span className="watched-path">{s.path}</span>
               <button
                 className="unwatch"
                 onClick={() => onUnwatch(s.path)}

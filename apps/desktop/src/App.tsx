@@ -9,6 +9,7 @@ import type {
   GraphEdge,
   GraphNode,
   Overview,
+  Entity,
   Person,
   PresentView,
   Rollup,
@@ -16,7 +17,9 @@ import type {
   SourceFolder,
   TilePhoto,
 } from './types';
+import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
 import { PhotoGrid } from './components/PhotoGrid';
+import { Assets } from './components/Assets';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
 import { Agents } from './components/Agents';
@@ -31,6 +34,9 @@ type View =
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
   | { kind: 'person'; person: Person }
+  // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
+  | { kind: 'asset'; entity: Entity }
+  | { kind: 'assets' }
   // The owner's control room over connected agents (spec §8.7).
   | { kind: 'agents' }
   // Views an agent can put up (spec §8.3).
@@ -69,8 +75,10 @@ export default function App() {
   const [pending, setPending] = useState(0);
   const [unreadable, setUnreadable] = useState(0);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
-  const [selected, setSelected] = useState<number | null>(null);
+  // Where the app is, according to the URL — the one source of truth for it.
+  const [place, setPlace] = useState<Place>(() => parse());
   const [scan, setScan] = useState<ScanState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [queryInput, setQueryInput] = useState('');
@@ -108,6 +116,13 @@ export default function App() {
 
   const loadSources = useCallback((): void => {
     api.sources().then((r) => setSources(r.sources)).catch(() => undefined);
+  }, []);
+
+  const loadEntities = useCallback((): void => {
+    api
+      .entities()
+      .then((r) => setEntities(r.entities))
+      .catch(() => undefined);
   }, []);
 
   const loadColors = useCallback((): void => {
@@ -162,16 +177,6 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  const openAlbum = useCallback((album: Album): void => {
-    api
-      .album(album.id)
-      .then((res) => {
-        setPhotos(res.photo_ids.map((id) => ({ id })));
-        setMore(null);
-        setView({ kind: 'album', album });
-      })
-      .catch(() => undefined);
-  }, []);
 
   const openAlbumById = useCallback((id: number): void => {
     api
@@ -206,16 +211,17 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  const openPerson = useCallback((person: Person): void => {
+  const openAssetById = useCallback((id: number): void => {
     api
-      .person(person.cluster_id)
+      .entity(id)
       .then((res) => {
-        setPhotos(res.photo_ids.map((id) => ({ id })));
+        setPhotos(res.photos);
         setMore(null);
-        setView({ kind: 'person', person: res.person });
+        setView({ kind: 'asset', entity: res.entity });
       })
       .catch(() => undefined);
   }, []);
+
 
   const renamePerson = useCallback(
     (person: Person, name: string): void => {
@@ -230,16 +236,6 @@ export default function App() {
     [loadPeople],
   );
 
-  const openEvent = useCallback((event: BrainEvent): void => {
-    api
-      .brainEvent(event.id)
-      .then((res) => {
-        setPhotos(res.photo_ids.map((id) => ({ id })));
-        setMore(null);
-        setView({ kind: 'event', event: res.event, rollup: res.rollup });
-      })
-      .catch(() => undefined);
-  }, []);
 
   const createAlbum = useCallback(
     (name: string): void => {
@@ -256,20 +252,93 @@ export default function App() {
     loadAlbums();
     loadEvents();
     loadPeople();
+    loadEntities();
     loadColors();
     loadSources();
     loadPending();
-    showTimeline();
   }, [
     refreshOverview,
     loadAlbums,
     loadEvents,
     loadPeople,
+    loadEntities,
     loadColors,
     loadSources,
     loadPending,
-    showTimeline,
   ]);
+
+  // Back, Forward, a pasted link, a link from an agent: all of them arrive
+  // here, and all of them are the same thing — a URL to open.
+  useEffect(() => onPlaceChange(() => setPlace(parse())), []);
+
+  /** Open what a URL asks for. */
+  const openRoute = useCallback(
+    (route: Route): void => {
+      switch (route.kind) {
+        case 'timeline':
+          showTimeline();
+          break;
+        case 'highlights':
+          showHighlights();
+          break;
+        case 'agents':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'agents' });
+          break;
+        case 'assets':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'assets' });
+          loadEntities();
+          break;
+        case 'search':
+          setQueryInput(route.query);
+          setSemantic(route.semantic);
+          runSearch(route.query, route.semantic);
+          break;
+        case 'album':
+          openAlbumById(route.id);
+          break;
+        case 'event':
+          openEventById(route.id);
+          break;
+        case 'person':
+          openPersonById(route.id);
+          break;
+        case 'asset':
+          openAssetById(route.id);
+          break;
+      }
+    },
+    [
+      showTimeline,
+      showHighlights,
+      loadEntities,
+      runSearch,
+      openAlbumById,
+      openEventById,
+      openPersonById,
+      openAssetById,
+    ],
+  );
+
+  // Keyed by the route's own URL, so opening a photo over a view — which only
+  // changes the query string — does not reload the view behind it.
+  const routeKey = href(place.route);
+  useEffect(() => {
+    openRoute(parse(routeKey).route);
+  }, [routeKey, openRoute]);
+
+  /** Open a photo over whatever is showing, as a place that can be linked. */
+  const select = useCallback(
+    (id: number | null): void => {
+      if (id === null) go(href(place.route), true);
+      else go(href(place.route, id));
+    },
+    [place.route],
+  );
+  const selected = place.photo;
 
   /** An agent took the wheel (spec §8.3): follow it to whatever it opened. */
   const followAgent = useCallback(
@@ -278,7 +347,7 @@ export default function App() {
         setScan({ active: false, text: `${agent} ${what}` });
       switch (v.view) {
         case 'photo':
-          setSelected(v.photo_id);
+          select(v.photo_id);
           say(`opened photo ${v.photo_id}`);
           break;
         case 'results':
@@ -323,7 +392,7 @@ export default function App() {
       }
       window.setTimeout(() => setScan(null), 6000);
     },
-    [openAlbumById, openEventById, openPersonById, showHighlights, showTimeline],
+    [openAlbumById, openEventById, openPersonById, select, showHighlights, showTimeline],
   );
 
   useEffect(() => {
@@ -439,6 +508,11 @@ export default function App() {
     followAgent,
   ]);
 
+  // Places and things are both entities; the owner thinks of them as two
+  // lists, so the sidebar shows them as two.
+  const places = entities.filter((e) => e.kind === 'place');
+  const assets = entities.filter((e) => e.kind !== 'place');
+
   const kindCount = (kind: string): number =>
     overview.kinds.find((k) => k.kind === kind)?.photos ?? 0;
   const screenshots = kindCount('screenshot');
@@ -495,6 +569,10 @@ export default function App() {
         return view.person.display_name ?? `Person ${view.person.cluster_id}`;
       case 'album':
         return view.album.name;
+      case 'assets':
+        return 'Assets';
+      case 'asset':
+        return view.entity.label;
     }
   })();
 
@@ -551,24 +629,13 @@ export default function App() {
           people={people}
           colors={colors}
           sources={sources}
+          assets={assets}
+          places={places}
+          assetCount={assets.length}
+          route={place.route}
           onUnwatch={stopWatching}
-          activeId={view.kind === 'album' ? view.album.id : null}
-          activeEventId={view.kind === 'event' ? view.event.id : null}
-          activePersonId={view.kind === 'person' ? view.person.cluster_id : null}
-          isTimeline={view.kind === 'timeline' || view.kind === 'search'}
-          isHighlights={view.kind === 'highlights'}
-          isAgents={view.kind === 'agents'}
-          onTimeline={showTimeline}
-          onHighlights={showHighlights}
-          onAgents={() => setView({ kind: 'agents' })}
-          onOpen={openAlbum}
-          onOpenEvent={openEvent}
-          onOpenPerson={openPerson}
-          onOpenColor={(name) => {
-            setQueryInput(name);
-            runSearch(name, false);
-          }}
           onCreate={createAlbum}
+          onSearch={setQueryInput}
         />
         <main className="content">
           <h2 className="viewtitle">{heading}</h2>
@@ -593,16 +660,24 @@ export default function App() {
               <button type="submit">Save</button>
             </form>
           ) : null}
-          {view.kind === 'agents' ? (
+          {view.kind === 'asset' ? (
+            <p className="event-summary">
+              {photos.length} {photos.length === 1 ? 'photo' : 'photos'} of this{' '}
+              {view.entity.kind === 'place' ? 'place' : 'thing'}, newest first.
+            </p>
+          ) : null}
+          {view.kind === 'assets' ? (
+            <Assets entities={entities} />
+          ) : view.kind === 'agents' ? (
             <Agents />
           ) : view.kind === 'comparison' ? (
-            <Comparison photoIds={view.photoIds} onSelect={setSelected} />
+            <Comparison photoIds={view.photoIds} onSelect={select} />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (
             <PhotoGrid
               photos={photos}
-              onSelect={setSelected}
+              onSelect={select}
               onReachEnd={view.kind === 'timeline' && more ? loadMore : undefined}
             />
           )}
@@ -620,7 +695,7 @@ export default function App() {
                 setDraft(null);
                 refreshOverview();
                 showTimeline();
-                setSelected(kept.photo_id);
+                select(kept.photo_id);
               })
               .catch(() => undefined);
           }}
@@ -636,7 +711,7 @@ export default function App() {
         <PhotoDetail
           id={selected}
           albums={albums}
-          onClose={() => setSelected(null)}
+          onClose={() => select(null)}
           onChanged={() => {
             refreshOverview();
             loadAlbums();

@@ -162,16 +162,41 @@ button:disabled {
   overflow-y: auto;
 }
 
+/* Sidebar entries are links — copyable, openable in a new tab — that look
+   and behave exactly like the buttons they replaced. */
 .navitem {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.navitem:hover {
+  border-color: var(--accent);
 }
 
 .navitem.active {
   background: var(--panel-2);
   border-color: var(--line);
   color: var(--accent);
+}
+
+.navitem.all {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* How many photos there are of a thing, kept out of the way of its name. */
+.count {
+  float: right;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .side-h {
@@ -427,9 +452,31 @@ button:disabled {
 /* Appearance pass: palette browse, color chips, and the kind badge. */
 .palette {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 2px 4px 4px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px;
+}
+
+/* A colour is a search. Saying so — with the name next to the swatch — is the
+   difference between a control and a decoration. */
+.swatch-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.swatch-link:hover {
+  border-color: var(--accent);
+}
+
+.swatch-name {
+  color: var(--muted);
 }
 
 .swatch {
@@ -734,6 +781,11 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Ellipsise the front, not the tail: two watched folders both called
+     "photos" are told apart by what comes before the name, and the tail is
+     what a path ends with. */
+  direction: rtl;
+  text-align: left;
 }
 
 .unwatch {
@@ -766,4 +818,61 @@ button:disabled {
 .kindbadge.best {
   border-color: var(--accent-2);
   color: var(--accent-2);
+}
+
+/* Assets — everything the library learned it has photos of. */
+.assetfilter {
+  width: 100%;
+  max-width: 360px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}
+
+.assetlist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.assetrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.assetrow:hover {
+  border-color: var(--accent);
+}
+
+.assetlabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetkind {
+  opacity: 0.8;
+}
+
+/* "+18 unreadable fragments" — the noise is collapsed, never discarded. */
+.ocr-more {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
 }

@@ -7,6 +7,7 @@ import type {
   ColorCount,
   Correction,
   EnrichmentStatus,
+  Entity,
   GrantInfo,
   Overview,
   Person,
@@ -89,6 +90,16 @@ export const api = {
     getJson(`/api/brain/rollups/${encodeURIComponent(scope)}`),
   rebuildBrain: (): Promise<{ entities: number; events: number; rollups: number }> =>
     postJson('/api/brain/rebuild', {}),
+  // The things the library learned it has photos of (spec §6 Pass 4). Agents
+  // have been able to ask for these since the brain existed; so can the owner.
+  entities: (kind?: string, q?: string, limit = 400): Promise<{ entities: Entity[] }> =>
+    getJson(
+      `/api/entities?limit=${limit}` +
+        (kind ? `&kind=${encodeURIComponent(kind)}` : '') +
+        (q ? `&q=${encodeURIComponent(q)}` : ''),
+    ),
+  entity: (id: number): Promise<{ entity: Entity; photos: PhotoSummary[] }> =>
+    getJson(`/api/entities/${id}`),
   people: (): Promise<{ people: Person[] }> => getJson('/api/people'),
   person: (id: number): Promise<{ person: Person; photo_ids: number[] }> =>
     getJson(`/api/people/${id}`),

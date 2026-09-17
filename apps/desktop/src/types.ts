@@ -26,6 +26,15 @@ export interface PhotoSummary extends TilePhoto {
   group_best?: boolean;
 }
 
+/** Something the library knows it has photos of: a pole, a place, a person. */
+export interface Entity {
+  id: number;
+  kind: 'person' | 'pet' | 'vehicle' | 'place' | 'object' | 'org';
+  label: string;
+  /** How many photos of it the owner can see — the vault is not counted. */
+  photos: number;
+}
+
 /** A page of the timeline, with the cursor for the next one. */
 export interface TimelinePage {
   photos: PhotoSummary[];

@@ -1340,6 +1340,130 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
 }
 
 #[tokio::test]
+async fn the_owner_can_see_the_things_the_library_learned_it_has_photos_of() {
+    use tessera_core::{BrainStore, EntityKind};
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let pole = store.put_entity(EntityKind::Object, "index 4471").unwrap();
+    let town = store.put_entity(EntityKind::Place, "Edwardsville").unwrap();
+    let secret = store.put_entity(EntityKind::Object, "index 9999").unwrap();
+
+    // Three visits to one pole, one photo of the town, and a pole whose only
+    // photo is vaulted.
+    for i in 0..3u8 {
+        let id = store
+            .insert_photo(&photo(i + 1, &format!("/lib/p{i}.jpg")))
+            .unwrap();
+        store.add_appearance(pole, id, 1.0).unwrap();
+    }
+    let town_photo = store.insert_photo(&photo(50, "/lib/town.jpg")).unwrap();
+    store.add_appearance(town, town_photo, 1.0).unwrap();
+    let mut hidden = photo(60, "/lib/private.jpg");
+    hidden.vaulted = true;
+    let hidden = store.insert_photo(&hidden).unwrap();
+    store.add_appearance(secret, hidden, 1.0).unwrap();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let listed = body_json(
+        router
+            .clone()
+            .oneshot(Request::get("/api/entities").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+    let entities = listed["entities"].as_array().unwrap();
+    // Most photographed first, and the entity whose every photo is vaulted is
+    // not listed at all: the vault is invisible, not greyed out (Design Law 6).
+    assert_eq!(entities.len(), 2, "{entities:?}");
+    assert_eq!(entities[0]["label"], "index 4471");
+    assert_eq!(entities[0]["photos"], 3);
+    assert_eq!(entities[1]["label"], "Edwardsville");
+    assert!(
+        !entities.iter().any(|e| e["label"] == "index 9999"),
+        "a vaulted-only entity was listed: {entities:?}"
+    );
+
+    // Filters: by kind, and by what the owner typed.
+    let places = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/entities?kind=place")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(places["entities"].as_array().unwrap().len(), 1);
+    let matched = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/entities?q=4471")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(matched["entities"].as_array().unwrap().len(), 1);
+
+    // And one thing, with its photos — the view behind /asset/:id.
+    let one = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/entities/{}", pole.0))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(one["entity"]["label"], "index 4471");
+    assert_eq!(one["entity"]["kind"], "object");
+    assert_eq!(one["photos"].as_array().unwrap().len(), 3);
+
+    // A vaulted photo does not appear even when its entity is asked for by id.
+    let vaulted = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/entities/{}", secret.0))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(vaulted["photos"].as_array().unwrap().is_empty());
+
+    let missing = router
+        .oneshot(
+            Request::get("/api/entities/9999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
     use tessera_core::Quality;
 
