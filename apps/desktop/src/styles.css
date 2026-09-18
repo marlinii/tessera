@@ -987,3 +987,52 @@ button:disabled {
   direction: rtl;
   text-align: left;
 }
+
+/* What a photo is of, and how the owner says otherwise. */
+.assetchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 6px 6px 0;
+  padding: 2px 4px 2px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.assetchip a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.assetchip a:hover {
+  text-decoration: underline;
+}
+
+.assetdrop {
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.assetdrop:hover {
+  color: var(--text);
+}
+
+.assetadd {
+  display: inline-block;
+}
+
+.assetadd input {
+  width: 130px;
+  padding: 3px 8px;
+  background: var(--panel-2);
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+}

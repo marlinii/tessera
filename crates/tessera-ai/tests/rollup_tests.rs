@@ -422,6 +422,129 @@ fn a_pole_photographed_on_three_visits_is_one_asset() {
 }
 
 #[test]
+fn the_owner_can_say_what_a_photo_is_of_and_recognition_does_not_argue() {
+    // The case this exists for: a 213 stencilled on a pole, read as a 273.
+    // The photo is filed under a pole that does not exist, and the only thing
+    // that can fix it is the person who was standing there.
+    use tessera_core::{NewOcrRegion, OcrStore};
+
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    let misread = lib.add(Some(day), Some("Edwardsville"), None);
+    lib.store
+        .put_ocr(misread, 1, &[NewOcrRegion::text("Index number 273")])
+        .unwrap();
+    let right = lib.add(Some(day + 600_000), Some("Edwardsville"), None);
+    lib.store
+        .put_ocr(right, 1, &[NewOcrRegion::text("Index number 213")])
+        .unwrap();
+
+    RollupEngine::new(&lib.store).run().unwrap();
+    let labels = |lib: &Lib| -> Vec<String> {
+        lib.store
+            .list_entities(Some(EntityKind::Object))
+            .unwrap()
+            .into_iter()
+            .map(|e| e.label)
+            .collect()
+    };
+    assert_eq!(labels(&lib), vec!["index 213", "index 273"]);
+
+    // "This one is 213 as well."
+    lib.store
+        .record_correction(
+            &format!("asset-photo:{}", misread.0),
+            None,
+            Some(r#"{"assets":["index 213"]}"#),
+            Some("owner"),
+        )
+        .unwrap();
+    RollupEngine::new(&lib.store).run().unwrap();
+
+    // The pole that never existed is gone, and the real one has both visits.
+    assert_eq!(labels(&lib), vec!["index 213"]);
+    let pole = lib
+        .store
+        .list_entities(Some(EntityKind::Object))
+        .unwrap()
+        .remove(0);
+    let photos = lib.store.entity_photos(pole.id).unwrap();
+    assert_eq!(photos.len(), 2);
+    assert!(photos.contains(&misread) && photos.contains(&right));
+
+    // The other direction of the same fact: from the photo, what it is of.
+    let of = lib.store.photo_entities(misread).unwrap();
+    assert!(
+        of.iter().any(|e| e.label == "index 213"),
+        "the photo does not know what it is of: {of:?}"
+    );
+
+    // And it holds: a rebuild re-reads "273" off the pixels every time, and
+    // the owner's sentence wins every time (Design Law 10's second leg).
+    RollupEngine::new(&lib.store).run().unwrap();
+    assert_eq!(labels(&lib), vec!["index 213"]);
+
+    // "Actually that photo is not of a pole at all."
+    lib.store
+        .record_correction(
+            &format!("asset-photo:{}", misread.0),
+            None,
+            Some(r#"{"assets":[]}"#),
+            Some("owner"),
+        )
+        .unwrap();
+    RollupEngine::new(&lib.store).run().unwrap();
+    let pole = lib
+        .store
+        .list_entities(Some(EntityKind::Object))
+        .unwrap()
+        .remove(0);
+    assert_eq!(lib.store.entity_photos(pole.id).unwrap(), vec![right]);
+}
+
+#[test]
+fn renaming_an_asset_pours_it_into_the_one_it_should_have_been() {
+    use tessera_core::{NewOcrRegion, OcrStore};
+
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    for (offset, text) in [
+        (0, "Index number 4471"),
+        (86_400_000, "Index number 4471"),
+        (2 * 86_400_000, "Index number 4477"),
+    ] {
+        let id = lib.add(Some(day + offset), Some("Clayton"), None);
+        lib.store
+            .put_ocr(id, 1, &[NewOcrRegion::text(text)])
+            .unwrap();
+    }
+    RollupEngine::new(&lib.store).run().unwrap();
+    assert_eq!(
+        lib.store
+            .list_entities(Some(EntityKind::Object))
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // One sentence — "that one is 4471 too" — is a rename and a merge at once.
+    lib.store
+        .record_correction(
+            "asset:index 4477",
+            Some(r#"{"label":"index 4477"}"#),
+            Some(r#"{"label":"index 4471"}"#),
+            Some("owner"),
+        )
+        .unwrap();
+    RollupEngine::new(&lib.store).run().unwrap();
+
+    let assets = lib.store.list_entities(Some(EntityKind::Object)).unwrap();
+    assert_eq!(assets.len(), 1, "{assets:?}");
+    assert_eq!(assets[0].label, "index 4471");
+    assert_eq!(lib.store.entity_photos(assets[0].id).unwrap().len(), 3);
+}
+
+#[test]
 fn a_library_with_no_identifiers_grows_no_assets() {
     // Most photo libraries are not job logs. Nothing here should invent
     // equipment out of a birthday party.

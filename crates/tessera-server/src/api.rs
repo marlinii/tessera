@@ -424,6 +424,8 @@ struct Details {
     appearance: Option<tessera_core::Appearance>,
     derived_from: Option<tessera_core::Derivation>,
     group: Option<Burst>,
+    /// What the library thinks this photo is a photo of.
+    entities: Vec<tessera_core::Entity>,
 }
 
 /// The burst or Live Photo a frame belongs to, and which frame is the keeper
@@ -455,6 +457,7 @@ async fn photo_details(
             None => None,
         };
         Ok(Some(Details {
+            entities: store.photo_entities(pid)?,
             location: store.get_location(pid)?,
             exif: store.list_exif(pid)?,
             captions: store.captions_for(pid)?,
@@ -475,6 +478,10 @@ async fn photo_details(
     Ok(Json(json!({
         "photo": PhotoSummary::from(d.photo),
         "quality": quality,
+        "entities": d.entities
+            .into_iter()
+            .map(|e| json!({ "id": e.id.0, "kind": e.kind.as_str(), "label": e.label }))
+            .collect::<Vec<_>>(),
         "location": d.location,
         "exif": d.exif,
         "captions": d.captions

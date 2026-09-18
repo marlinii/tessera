@@ -129,6 +129,26 @@ export const api = {
     getJson(`/api/mcp/audit?limit=${limit}${agent ? `&agent=${encodeURIComponent(agent)}` : ''}`),
   corrections: (limit = 50): Promise<{ corrections: Correction[] }> =>
     getJson(`/api/corrections?limit=${limit}`),
+  /**
+   * Put the owner's word on the record and rebuild so it takes effect at
+   * once. Corrections are durable: every later rebuild re-applies them
+   * (Design Law 10).
+   */
+  correct: (target: string, after: unknown, before?: unknown): Promise<{ status: string }> =>
+    postJson('/api/corrections', { target, after, before }),
+  /** "This photo is of these things" — replaces what was read off it. */
+  correctPhotoAssets: (photoId: number, labels: string[]): Promise<{ status: string }> =>
+    postJson('/api/corrections', {
+      target: `asset-photo:${photoId}`,
+      after: { assets: labels },
+    }),
+  /** "This thing is called that" — and merges it into that thing if it exists. */
+  renameAsset: (label: string, to: string): Promise<{ status: string }> =>
+    postJson('/api/corrections', {
+      target: `asset:${label}`,
+      before: { label },
+      after: { label: to },
+    }),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

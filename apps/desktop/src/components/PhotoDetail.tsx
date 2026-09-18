@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { api } from '../api';
 import type { Album, PhotoDetails } from '../types';
+import { href } from '../route';
+import { Link } from './Link';
 
 function formatTime(ms: number | null): string {
   if (ms === null) return 'Unknown date';
@@ -39,12 +41,20 @@ export function PhotoDetail({
   const [details, setDetails] = useState<PhotoDetails | null>(null);
   const [addTo, setAddTo] = useState<number | ''>('');
   const [allText, setAllText] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [newAsset, setNewAsset] = useState('');
 
   // A caption from the stand-in captioner describes nothing — it is what the
   // library says when no describer is installed, and showing it as a
   // description would be the library claiming to have looked.
   const caption = useMemo(
     () => details?.captions.find((c) => !c.model.startsWith('mock')) ?? null,
+    [details],
+  );
+  // Places come from coordinates and are corrected by renaming the place;
+  // what is correctable here is what was read off the photograph.
+  const assets = useMemo(
+    () => (details?.entities ?? []).filter((e) => e.kind !== 'place'),
     [details],
   );
   const unreadableLines = useMemo(
@@ -71,6 +81,28 @@ export function PhotoDetail({
       .addToAlbum(addTo, id)
       .then(() => onChanged())
       .catch(() => undefined);
+  };
+
+  /**
+   * Say what this photo is actually of.
+   *
+   * An index number is read off a photograph, and about one in sixteen is
+   * read wrong — a 213 seen as a 273 — which files the photo under a pole
+   * that does not exist. This is the sentence that fixes it, and it outlives
+   * every later rebuild: recognition does not get to overrule the owner.
+   */
+  const setAssets = (labels: string[]): void => {
+    if (!details) return;
+    setSaving(true);
+    api
+      .correctPhotoAssets(id, labels)
+      .then(() => api.photo(id))
+      .then((d) => {
+        setDetails(d);
+        onChanged();
+      })
+      .catch(() => undefined)
+      .finally(() => setSaving(false));
   };
 
   return (
@@ -121,6 +153,42 @@ export function PhotoDetail({
                   ))}
                 </div>
               ) : null}
+              <div className="ocr">
+                <div className="ocr-h">This photo is of</div>
+                {assets.map((e) => (
+                  <span className="assetchip" key={e.id}>
+                    <Link to={href({ kind: 'asset', id: e.id })}>{e.label}</Link>
+                    <button
+                      className="assetdrop"
+                      disabled={saving}
+                      title={`Not ${e.label} — remove it from this photo`}
+                      aria-label={`Remove ${e.label}`}
+                      onClick={() =>
+                        setAssets(assets.filter((a) => a.id !== e.id).map((a) => a.label))
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <form
+                  className="assetadd"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const label = newAsset.trim();
+                    if (!label) return;
+                    setAssets([...assets.map((a) => a.label), label]);
+                    setNewAsset('');
+                  }}
+                >
+                  <input
+                    value={newAsset}
+                    onChange={(e) => setNewAsset(e.target.value)}
+                    placeholder={assets.length > 0 ? 'and also…' : 'pole 4471…'}
+                    disabled={saving}
+                  />
+                </form>
+              </div>
               {details.appearance && details.appearance.colors.length > 0 ? (
                 <div className="ocr">
                   <div className="ocr-h">Colors</div>

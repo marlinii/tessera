@@ -181,6 +181,8 @@ export interface PhotoDetails {
   appearance: Appearance | null;
   derived_from: Derivation | null;
   group: Burst | null;
+  /** What the library thinks this photo is a photo of (spec §6 Pass 4). */
+  entities: Entity[];
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */

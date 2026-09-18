@@ -222,6 +222,30 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
+  /**
+   * Put the owner's name on a thing — and, when that name is another thing's
+   * name, pour this one's photos into it.
+   *
+   * A misread index number makes a pole that does not exist. Renaming it to
+   * the pole it should have been is the same act as merging them, so it is
+   * the same control: one sentence, and the library stops believing in the
+   * pole it invented.
+   */
+  const renameAsset = useCallback((label: string, to: string): void => {
+    api
+      .renameAsset(label, to)
+      .then(() => api.entities())
+      .then((r) => {
+        setEntities(r.entities);
+        const renamed = r.entities.find((e) => e.label === to);
+        // Follow the thing to whatever it is now called — including into the
+        // asset it was merged with.
+        if (renamed) go(href({ kind: 'asset', id: renamed.id }), true);
+        else go(href({ kind: 'assets' }), true);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const openAssetById = useCallback((id: number): void => {
     api
       .entity(id)
@@ -718,10 +742,30 @@ export default function App() {
             </form>
           ) : null}
           {view.kind === 'asset' ? (
-            <p className="event-summary">
-              {photos.length} {photos.length === 1 ? 'photo' : 'photos'} of this{' '}
-              {view.entity.kind === 'place' ? 'place' : 'thing'}, newest first.
-            </p>
+            <>
+              <p className="event-summary">
+                {photos.length} {photos.length === 1 ? 'photo' : 'photos'} of this{' '}
+                {view.entity.kind === 'place' ? 'place' : 'thing'}, newest first.
+              </p>
+              {view.entity.kind !== 'place' ? (
+                <form
+                  className="personname"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const to = String(new FormData(e.currentTarget).get('label') ?? '').trim();
+                    if (to && to !== view.entity.label) renameAsset(view.entity.label, to);
+                  }}
+                >
+                  <input
+                    name="label"
+                    defaultValue={view.entity.label}
+                    placeholder="What is this really called?"
+                    key={view.entity.id}
+                  />
+                  <button type="submit">Rename</button>
+                </form>
+              ) : null}
+            </>
           ) : null}
           {view.kind === 'unreadable' ? (
             <Unreadable />

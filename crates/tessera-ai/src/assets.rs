@@ -70,6 +70,31 @@ impl AssetId {
     pub fn label(&self) -> String {
         format!("{} {}", self.kind, self.value)
     }
+
+    /// Read a label back into an identifier — the inverse of [`label`].
+    ///
+    /// This is how the owner's word gets in. A correction names an asset the
+    /// way the interface shows it ("pole 4471"), and a bare name with no kind
+    /// in front of it is taken as an `asset`, because someone typing "4471"
+    /// means the thing called 4471, not nothing.
+    ///
+    /// [`label`]: AssetId::label
+    pub fn parse(label: &str) -> Option<Self> {
+        let label = label.trim();
+        if label.is_empty() {
+            return None;
+        }
+        match label.split_once(char::is_whitespace) {
+            Some((kind, value)) if !value.trim().is_empty() => Some(Self {
+                kind: kind.to_lowercase(),
+                value: value.trim().to_uppercase(),
+            }),
+            _ => Some(Self {
+                kind: "asset".to_string(),
+                value: label.to_uppercase(),
+            }),
+        }
+    }
 }
 
 /// Read every identifier out of a photo's recognized text.
@@ -233,6 +258,30 @@ mod tests {
     fn numbers_that_are_too_long_or_too_short_are_not_names() {
         assert!(labels(&["index number 1"]).is_empty());
         assert!(labels(&["index number 123456789012"]).is_empty());
+    }
+
+    #[test]
+    fn a_label_reads_back_into_the_identifier_it_came_from() {
+        // The owner's correction arrives as the label the interface showed
+        // them, and has to become the same fact it displaced.
+        let id = &identifiers(&lines(&["Index number 333"]))[0];
+        assert_eq!(AssetId::parse(&id.label()).as_ref(), Some(id));
+        assert_eq!(
+            AssetId::parse("pole 4471"),
+            Some(AssetId {
+                kind: "pole".into(),
+                value: "4471".into()
+            })
+        );
+        // Typed by hand, without a kind: they mean the thing called 4471.
+        assert_eq!(
+            AssetId::parse("  4471 "),
+            Some(AssetId {
+                kind: "asset".into(),
+                value: "4471".into()
+            })
+        );
+        assert_eq!(AssetId::parse("   "), None);
     }
 
     #[test]

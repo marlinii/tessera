@@ -207,7 +207,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "record_correction",
-            "description": "WRITE — record a correction the brain folds in on rebuild: target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event. Denied unless the owner granted it.",
+            "description": "WRITE — record a correction the brain folds in on rebuild: target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event; \"asset:{label}\" with {\"label\": ...} renames a thing, merging it into that name if it already exists; \"asset-photo:{photo_id}\" with {\"assets\": [labels]} says what a photo is of, replacing what was read off it. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

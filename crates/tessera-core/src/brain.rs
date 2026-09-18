@@ -236,6 +236,13 @@ pub trait BrainStore {
     /// Photos an entity appears in, newest capture first.
     fn entity_photos(&self, entity: EntityId) -> Result<Vec<PhotoId>>;
 
+    /// The things a photo was found to be a photo of.
+    ///
+    /// The other direction of the same fact, and the one the owner needs in
+    /// front of a photo: "this is pole 273" is only correctable if it is
+    /// visible next to the photo it was read from.
+    fn photo_entities(&self, photo: PhotoId) -> Result<Vec<Entity>>;
+
     /// All events, most recent first.
     fn list_events(&self) -> Result<Vec<Event>>;
 
