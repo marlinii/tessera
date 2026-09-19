@@ -156,11 +156,27 @@ export function PhotoGrid({
                 onClick={() => onSelect(tile.photo.id)}
                 title={tile.photo.file_path ?? String(tile.photo.id)}
               >
-                <img
-                  loading="lazy"
-                  src={api.thumbUrl(tile.photo.id)}
-                  alt={tile.photo.file_path ? basename(tile.photo.file_path) : String(tile.photo.id)}
-                />
+                {tile.photo.width && tile.photo.height ? (
+                  <img
+                    loading="lazy"
+                    src={api.thumbUrl(tile.photo.id)}
+                    alt={
+                      tile.photo.file_path ? basename(tile.photo.file_path) : String(tile.photo.id)
+                    }
+                  />
+                ) : (
+                  // No pixels were ever read from this file, so there is no
+                  // thumbnail to show and a broken image icon would be the
+                  // interface guessing. It is still the owner's photo, and it
+                  // still takes its place in the timeline.
+                  <span className="unreadable-tile">
+                    <span className="unreadable-mark">?</span>
+                    <span className="unreadable-name">
+                      {tile.photo.file_path ? basename(tile.photo.file_path) : tile.photo.id}
+                    </span>
+                    <span className="unreadable-why">could not be read</span>
+                  </span>
+                )}
                 {tile.count > 1 && tile.group ? (
                   <span
                     className="badge burst"

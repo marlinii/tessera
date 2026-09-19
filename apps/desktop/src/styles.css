@@ -1036,3 +1036,36 @@ button:disabled {
   color: var(--text);
   font-size: 12px;
 }
+
+/* A file in the library whose pixels this build cannot read. */
+.unreadable-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  background: var(--panel-2);
+  text-align: center;
+}
+
+.unreadable-mark {
+  font-size: 22px;
+  color: var(--muted);
+}
+
+.unreadable-name {
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.unreadable-why {
+  font-size: 10px;
+  color: var(--muted);
+}
