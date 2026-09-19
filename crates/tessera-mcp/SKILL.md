@@ -36,11 +36,17 @@ Climb only as far as the question requires:
    ranked. When the owner asks for "good" or "best" photos, call this
    instead of judging search results yourself; screenshots and documents
    are excluded for you.
-7. **`get_photo_details(id)`** — everything about one photo (EXIF,
+7. **`find_entity(query)`** / **`get_entity(id)`** — the things the library
+   knows by name: places, and equipment identified from a photo ("index 273",
+   "pole 12"). When the owner names a specific thing, use these rather than
+   `search_photos`: keyword search matches any photo whose text happens to
+   contain those characters, while an entity is the thing itself, with every
+   photo of it.
+8. **`get_photo_details(id)`** — everything about one photo (EXIF,
    location, captions, OCR text, tags, and appearance: what kind of image
    it is, its dominant colors, its aesthetic score). Per-photo; don't loop
    it over big sets — search first, then detail the few that matter.
-8. **`find_similar(id, limit)`** — visual nearest neighbors, for "more
+9. **`find_similar(id, limit)`** — visual nearest neighbors, for "more
    like this one".
 
 Color and image kind are ordinary keyword search: `search_photos("red")`

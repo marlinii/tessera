@@ -7,6 +7,7 @@ import type {
   ColorCount,
   Correction,
   EnrichmentStatus,
+  Entity,
   GrantInfo,
   Overview,
   Person,
@@ -17,6 +18,7 @@ import type {
   SourceFolder,
   TimelinePage,
   ToolInfo,
+  UnreadableFile,
 } from './types';
 
 // Same origin by default: the daemon serves this app, so the API is wherever
@@ -77,6 +79,9 @@ export const api = {
   // Watched folders: the library keeps itself current from these (spec §5.1).
   sources: (): Promise<{ sources: SourceFolder[] }> => getJson('/api/sources'),
   enrichment: (): Promise<EnrichmentStatus> => getJson('/api/enrichment'),
+  /** What is in the library that this build cannot read, and why. */
+  unreadable: (limit = 200): Promise<{ files: UnreadableFile[]; decoder_version: number }> =>
+    getJson(`/api/unreadable?limit=${limit}`),
   watchFolder: (path: string): Promise<{ status: string; path: string }> =>
     postJson('/api/sources', { path }),
   unwatchFolder: (path: string): Promise<unknown> =>
@@ -89,6 +94,16 @@ export const api = {
     getJson(`/api/brain/rollups/${encodeURIComponent(scope)}`),
   rebuildBrain: (): Promise<{ entities: number; events: number; rollups: number }> =>
     postJson('/api/brain/rebuild', {}),
+  // The things the library learned it has photos of (spec §6 Pass 4). Agents
+  // have been able to ask for these since the brain existed; so can the owner.
+  entities: (kind?: string, q?: string, limit = 400): Promise<{ entities: Entity[] }> =>
+    getJson(
+      `/api/entities?limit=${limit}` +
+        (kind ? `&kind=${encodeURIComponent(kind)}` : '') +
+        (q ? `&q=${encodeURIComponent(q)}` : ''),
+    ),
+  entity: (id: number): Promise<{ entity: Entity; photos: PhotoSummary[] }> =>
+    getJson(`/api/entities/${id}`),
   people: (): Promise<{ people: Person[] }> => getJson('/api/people'),
   person: (id: number): Promise<{ person: Person; photo_ids: number[] }> =>
     getJson(`/api/people/${id}`),
@@ -114,6 +129,26 @@ export const api = {
     getJson(`/api/mcp/audit?limit=${limit}${agent ? `&agent=${encodeURIComponent(agent)}` : ''}`),
   corrections: (limit = 50): Promise<{ corrections: Correction[] }> =>
     getJson(`/api/corrections?limit=${limit}`),
+  /**
+   * Put the owner's word on the record and rebuild so it takes effect at
+   * once. Corrections are durable: every later rebuild re-applies them
+   * (Design Law 10).
+   */
+  correct: (target: string, after: unknown, before?: unknown): Promise<{ status: string }> =>
+    postJson('/api/corrections', { target, after, before }),
+  /** "This photo is of these things" — replaces what was read off it. */
+  correctPhotoAssets: (photoId: number, labels: string[]): Promise<{ status: string }> =>
+    postJson('/api/corrections', {
+      target: `asset-photo:${photoId}`,
+      after: { assets: labels },
+    }),
+  /** "This thing is called that" — and merges it into that thing if it exists. */
+  renameAsset: (label: string, to: string): Promise<{ status: string }> =>
+    postJson('/api/corrections', {
+      target: `asset:${label}`,
+      before: { label },
+      after: { label: to },
+    }),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

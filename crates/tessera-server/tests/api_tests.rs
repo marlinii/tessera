@@ -1340,6 +1340,282 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
 }
 
 #[tokio::test]
+async fn what_could_not_be_read_is_listed_with_a_reason() {
+    use tessera_core::DecodeStore;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let readable = store.insert_photo(&photo(1, "/lib/ok.jpg")).unwrap();
+    let heic = store
+        .insert_photo(&photo(2, "/lib/from_a_phone.heic"))
+        .unwrap();
+    store
+        .record_decode_failure(heic, 2, "from_a_phone.heic: unsupported or corrupt image")
+        .unwrap();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let out = body_json(
+        router
+            .oneshot(Request::get("/api/unreadable").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    let files = out["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{files:?}");
+    // The name, so the owner knows which file, and the reason, so they know
+    // whether it is a format gap or a broken download.
+    assert_eq!(files[0]["photo_id"], heic.0);
+    assert_eq!(files[0]["file_path"], "/lib/from_a_phone.heic");
+    assert!(
+        files[0]["reason"].as_str().unwrap().contains("unsupported"),
+        "{}",
+        files[0]["reason"]
+    );
+    // And which build gave up, because a later one retries them all.
+    assert_eq!(files[0]["decoder_version"], 2);
+    assert_eq!(out["decoder_version"], tessera_index::DECODER_VERSION);
+    assert!(
+        !files.iter().any(|f| f["photo_id"] == readable.0),
+        "a readable photo was listed as unreadable"
+    );
+}
+
+#[tokio::test]
+async fn the_owner_can_see_the_things_the_library_learned_it_has_photos_of() {
+    use tessera_core::{BrainStore, EntityKind};
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let pole = store.put_entity(EntityKind::Object, "index 4471").unwrap();
+    let town = store.put_entity(EntityKind::Place, "Edwardsville").unwrap();
+    let secret = store.put_entity(EntityKind::Object, "index 9999").unwrap();
+
+    // Three visits to one pole, one photo of the town, and a pole whose only
+    // photo is vaulted.
+    for i in 0..3u8 {
+        let id = store
+            .insert_photo(&photo(i + 1, &format!("/lib/p{i}.jpg")))
+            .unwrap();
+        store.add_appearance(pole, id, 1.0).unwrap();
+    }
+    let town_photo = store.insert_photo(&photo(50, "/lib/town.jpg")).unwrap();
+    store.add_appearance(town, town_photo, 1.0).unwrap();
+    let mut hidden = photo(60, "/lib/private.jpg");
+    hidden.vaulted = true;
+    let hidden = store.insert_photo(&hidden).unwrap();
+    store.add_appearance(secret, hidden, 1.0).unwrap();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let listed = body_json(
+        router
+            .clone()
+            .oneshot(Request::get("/api/entities").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+    let entities = listed["entities"].as_array().unwrap();
+    // Most photographed first, and the entity whose every photo is vaulted is
+    // not listed at all: the vault is invisible, not greyed out (Design Law 6).
+    assert_eq!(entities.len(), 2, "{entities:?}");
+    assert_eq!(entities[0]["label"], "index 4471");
+    assert_eq!(entities[0]["photos"], 3);
+    assert_eq!(entities[1]["label"], "Edwardsville");
+    assert!(
+        !entities.iter().any(|e| e["label"] == "index 9999"),
+        "a vaulted-only entity was listed: {entities:?}"
+    );
+
+    // Filters: by kind, and by what the owner typed.
+    let places = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/entities?kind=place")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(places["entities"].as_array().unwrap().len(), 1);
+    let matched = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/entities?q=4471")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(matched["entities"].as_array().unwrap().len(), 1);
+
+    // And one thing, with its photos — the view behind /asset/:id.
+    let one = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/entities/{}", pole.0))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(one["entity"]["label"], "index 4471");
+    assert_eq!(one["entity"]["kind"], "object");
+    assert_eq!(one["photos"].as_array().unwrap().len(), 3);
+
+    // A vaulted photo does not appear even when its entity is asked for by id.
+    let vaulted = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/entities/{}", secret.0))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert!(vaulted["photos"].as_array().unwrap().is_empty());
+
+    let missing = router
+        .oneshot(
+            Request::get("/api/entities/9999")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
+    use tessera_core::Quality;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    // Five frames of one pole, two seconds apart, and one unrelated photo.
+    let base = 1_740_787_200_000i64;
+    let mut frames = Vec::new();
+    for i in 0..5u8 {
+        let mut p = photo(i + 1, &format!("/lib/burst_{i}.jpg"));
+        p.taken_at = Some(Timestamp(base + i64::from(i) * 2_000));
+        // The third frame is the sharp one — the keeper is a measurement,
+        // not the first or last frame.
+        p.quality = Some(Quality::new(if i == 2 { 0.9 } else { 0.2 }, 0.5, 1.0));
+        frames.push(store.insert_photo(&p).unwrap());
+    }
+    let mut alone = photo(99, "/lib/alone.jpg");
+    alone.taken_at = Some(Timestamp(base - 60_000));
+    let alone = store.insert_photo(&alone).unwrap();
+    for id in &frames {
+        store.set_live_photo_pair(*id, "burst:1").unwrap();
+    }
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let page = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/timeline?limit=10")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    // Every frame knows how big its burst is — five, not "however many of them
+    // happen to be on this page" — and exactly one is the keeper.
+    let photos = page["photos"].as_array().unwrap();
+    let in_burst: Vec<&serde_json::Value> =
+        photos.iter().filter(|p| p["group"] == "burst:1").collect();
+    assert_eq!(in_burst.len(), 5);
+    assert!(in_burst.iter().all(|p| p["group_size"] == 5));
+    let keepers: Vec<i64> = in_burst
+        .iter()
+        .filter(|p| p["group_best"] == true)
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        keepers,
+        vec![frames[2].0],
+        "the sharpest frame is the keeper"
+    );
+
+    // A photo that is not part of a burst says nothing about bursts, rather
+    // than claiming to be a group of one.
+    let solo = photos.iter().find(|p| p["id"] == alone.0).unwrap();
+    assert!(solo["group"].is_null());
+    assert!(solo.get("group_size").is_none(), "{solo}");
+
+    // And the frames a collapsed tile stands for can be asked for by name —
+    // nothing is hidden, it is one click away.
+    let group = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/groups/burst:1")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let ids: Vec<i64> = group["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, frames.iter().map(|f| f.0).collect::<Vec<_>>());
+
+    let missing = router
+        .oneshot(
+            Request::get("/api/groups/burst:nothing")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn the_daemon_serves_the_app_and_the_api_on_one_port() {
     // A built GUI, as `npm run build` would leave it.
     let dir = tempfile::tempdir().unwrap();

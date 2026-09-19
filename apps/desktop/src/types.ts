@@ -2,7 +2,13 @@
 export interface TilePhoto {
   id: number;
   file_path?: string;
+  width?: number | null;
+  height?: number | null;
   group?: string | null;
+  /** Frames in this photo's burst, counted by the library, not by the page. */
+  group_size?: number;
+  /** True on the frame the library would keep out of that burst. */
+  group_best?: boolean;
 }
 
 /** A photo summary as returned by search/timeline. */
@@ -16,6 +22,17 @@ export interface PhotoSummary extends TilePhoto {
   sensitivity_tier: string;
   vaulted: boolean;
   group: string | null;
+  group_size?: number;
+  group_best?: boolean;
+}
+
+/** Something the library knows it has photos of: a pole, a place, a person. */
+export interface Entity {
+  id: number;
+  kind: 'person' | 'pet' | 'vehicle' | 'place' | 'object' | 'org';
+  label: string;
+  /** How many photos of it the owner can see — the vault is not counted. */
+  photos: number;
 }
 
 /** A page of the timeline, with the cursor for the next one. */
@@ -38,6 +55,15 @@ export interface EnrichmentStatus {
   total_pending: number;
   /** In the library, but this build cannot read their pixels. */
   unreadable: number;
+}
+
+/** A file the library holds but this build's decoder could not read. */
+export interface UnreadableFile {
+  photo_id: number;
+  file_path: string;
+  reason: string;
+  decoder_version: number;
+  failed_at: number;
 }
 
 export interface Overview {
@@ -155,6 +181,8 @@ export interface PhotoDetails {
   appearance: Appearance | null;
   derived_from: Derivation | null;
   group: Burst | null;
+  /** What the library thinks this photo is a photo of (spec §6 Pass 4). */
+  entities: Entity[];
 }
 
 /** A detected happening from the brain layer (trip, gathering, …). */

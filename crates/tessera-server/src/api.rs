@@ -54,6 +54,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/timeline", get(timeline))
         .route("/api/highlights", get(highlights))
         .route("/api/colors", get(colors))
+        .route("/api/groups/:group", get(group_photos))
         .route("/api/photos/:id", get(photo_details))
         .route("/api/photos/:id/file", get(photo_file))
         .route("/api/photos/:id/thumb", get(photo_thumb))
@@ -62,6 +63,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums/:id/photos", post(add_to_album))
         .route("/api/scan", post(scan))
         .route("/api/enrichment", get(enrichment_status))
+        .route("/api/unreadable", get(unreadable_files))
         .route("/api/sources", get(list_sources).post(add_source))
         .route("/api/sources/:path", delete(remove_source))
         .route("/api/brain/events", get(list_brain_events))
@@ -76,6 +78,8 @@ pub fn app(state: AppState) -> Router {
             "/api/corrections",
             get(list_corrections).post(record_correction),
         )
+        .route("/api/entities", get(list_entities))
+        .route("/api/entities/:id", get(get_entity))
         .route("/api/people", get(list_people))
         .route("/api/people/:id", get(get_person))
         .route("/api/people/:id/name", post(name_person))
@@ -161,6 +165,12 @@ struct PhotoSummary {
     sensitivity_tier: String,
     vaulted: bool,
     group: Option<String>,
+    /// How many frames the burst has in total — not how many are on this page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group_size: Option<usize>,
+    /// Whether this is the frame the library would keep out of that burst.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group_best: Option<bool>,
 }
 
 impl From<Photo> for PhotoSummary {
@@ -176,8 +186,37 @@ impl From<Photo> for PhotoSummary {
             sensitivity_tier: p.sensitivity_tier.as_str().to_string(),
             vaulted: p.vaulted,
             group: p.live_photo_pair_id,
+            group_size: None,
+            group_best: None,
         }
     }
+}
+
+/// Tell each summary what burst it belongs to, so a client can show one frame
+/// for five shots of the same pole instead of five tiles.
+///
+/// The size comes from the store rather than from the page, because a burst
+/// straddles a page boundary often enough that counting the frames in hand
+/// would quietly under-report it. One query per distinct burst, so a page with
+/// no bursts costs nothing.
+fn resolve_groups(
+    store: &impl PhotoStore,
+    summaries: &mut [PhotoSummary],
+) -> tessera_core::Result<()> {
+    let groups: std::collections::BTreeSet<String> =
+        summaries.iter().filter_map(|s| s.group.clone()).collect();
+    for group in groups {
+        let size = store.photos_in_group(&group)?.len();
+        let best = store.best_in_group(&group)?.map(|b| b.0);
+        for s in summaries
+            .iter_mut()
+            .filter(|s| s.group.as_deref() == Some(group.as_str()))
+        {
+            s.group_size = Some(size);
+            s.group_best = Some(Some(s.id) == best);
+        }
+    }
+    Ok(())
 }
 
 /// A compact album record.
@@ -254,6 +293,33 @@ async fn highlights(
     Ok(Json(out))
 }
 
+/// Every frame of one burst, in capture order, with the keeper marked.
+///
+/// The timeline shows a burst as a single tile; this is what it opens into.
+/// Nothing was hidden — the frames were always there, and this is the route
+/// back to them.
+async fn group_photos(
+    State(st): State<AppState>,
+    Path(group): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let out = blocking(move || {
+        let mut v = Vec::new();
+        for id in store.photos_in_group(&group)? {
+            if let Some(p) = store.get_photo(id)? {
+                v.push(PhotoSummary::from(p));
+            }
+        }
+        resolve_groups(&*store, &mut v)?;
+        Ok(v)
+    })
+    .await?;
+    if out.is_empty() {
+        return Err(ApiError::NotFound("burst".to_string()));
+    }
+    Ok(Json(json!({ "photos": out })))
+}
+
 /// The library's dominant colors with photo counts — the palette browser.
 /// Each name is also a plain keyword search.
 async fn colors(
@@ -324,21 +390,24 @@ async fn timeline(
         (Some(ts), Some(id)) => Some((Timestamp(ts), PhotoId(id))),
         _ => None,
     };
-    let (photos, total) = blocking(move || {
+    let (summaries, next, total) = blocking(move || {
         let page = store.timeline_page(cursor, limit)?;
-        Ok((page, store.count_active()?))
+        // The cursor for the next page travels with this one, so a client
+        // never has to know how the ordering works. A short page is the end of
+        // the timeline: offering a cursor there just makes clients chase an
+        // empty read.
+        let next = (page.len() == limit)
+            .then(|| page.last())
+            .flatten()
+            .map(|p| json!({ "before_ts": p.sort_key().0, "before_id": p.id.0 }));
+        let mut summaries: Vec<PhotoSummary> = page.into_iter().map(PhotoSummary::from).collect();
+        resolve_groups(&*store, &mut summaries)?;
+        Ok((summaries, next, store.count_active()?))
     })
     .await?;
 
-    // The cursor for the next page travels with this one, so a client never
-    // has to know how the ordering works. A short page is the end of the
-    // timeline: offering a cursor there just makes clients chase an empty read.
-    let next = (photos.len() == limit)
-        .then(|| photos.last())
-        .flatten()
-        .map(|p| json!({ "before_ts": p.sort_key().0, "before_id": p.id.0 }));
     Ok(Json(json!({
-        "photos": photos.into_iter().map(PhotoSummary::from).collect::<Vec<_>>(),
+        "photos": summaries,
         "next": next,
         "total": total,
     })))
@@ -355,6 +424,8 @@ struct Details {
     appearance: Option<tessera_core::Appearance>,
     derived_from: Option<tessera_core::Derivation>,
     group: Option<Burst>,
+    /// What the library thinks this photo is a photo of.
+    entities: Vec<tessera_core::Entity>,
 }
 
 /// The burst or Live Photo a frame belongs to, and which frame is the keeper
@@ -386,6 +457,7 @@ async fn photo_details(
             None => None,
         };
         Ok(Some(Details {
+            entities: store.photo_entities(pid)?,
             location: store.get_location(pid)?,
             exif: store.list_exif(pid)?,
             captions: store.captions_for(pid)?,
@@ -406,6 +478,10 @@ async fn photo_details(
     Ok(Json(json!({
         "photo": PhotoSummary::from(d.photo),
         "quality": quality,
+        "entities": d.entities
+            .into_iter()
+            .map(|e| json!({ "id": e.id.0, "kind": e.kind.as_str(), "label": e.label }))
+            .collect::<Vec<_>>(),
         "location": d.location,
         "exif": d.exif,
         "captions": d.captions
@@ -632,6 +708,132 @@ async fn rebuild_brain(State(st): State<AppState>) -> Result<Json<Value>, ApiErr
         "events": report.events,
         "rollups": report.rollups,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// Entities (spec §6 Pass 4): the things the library learned it has photos of
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct EntityQuery {
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// Everything the library knows it has photos of, most-photographed first.
+///
+/// Agents have been able to ask this since the brain existed (`find_entity`);
+/// until now the owner could not. An entity with no visible photos is left
+/// out: it is a thing the library cannot show, and listing it would be a
+/// promise it cannot keep.
+async fn list_entities(
+    State(st): State<AppState>,
+    Query(query): Query<EntityQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(200).min(2000);
+    let needle = query.q.map(|q| q.trim().to_lowercase());
+    let kind = query.kind.as_deref().and_then(entity_kind);
+    let out = blocking(move || {
+        let mut rows = Vec::new();
+        for entity in store.list_entities(kind)? {
+            if let Some(needle) = &needle {
+                if !entity.label.to_lowercase().contains(needle.as_str()) {
+                    continue;
+                }
+            }
+            let photos = store.entity_photos(entity.id)?;
+            let visible = photos
+                .iter()
+                .filter(|id| {
+                    store
+                        .get_photo(**id)
+                        .ok()
+                        .flatten()
+                        .is_some_and(|p| !p.vaulted)
+                })
+                .count();
+            if visible == 0 {
+                continue;
+            }
+            rows.push(json!({
+                "id": entity.id.0,
+                "kind": entity.kind.as_str(),
+                "label": entity.label,
+                "photos": visible,
+            }));
+        }
+        // Most photographed first: on a field library that is the pole visited
+        // most often, which is the one worth looking at.
+        rows.sort_by(|a, b| {
+            b["photos"]
+                .as_u64()
+                .cmp(&a["photos"].as_u64())
+                .then_with(|| a["label"].as_str().cmp(&b["label"].as_str()))
+        });
+        rows.truncate(limit);
+        Ok(rows)
+    })
+    .await?;
+    Ok(Json(json!({ "entities": out })))
+}
+
+/// One thing, and every photo of it.
+async fn get_entity(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let entity_id = tessera_core::EntityId(id);
+    let out = blocking(move || {
+        let Some(entity) = store
+            .list_entities(None)?
+            .into_iter()
+            .find(|e| e.id == entity_id)
+        else {
+            return Ok(None);
+        };
+        let mut photos = Vec::new();
+        for photo_id in store.entity_photos(entity_id)? {
+            match store.get_photo(photo_id)? {
+                // The vault is invisible, here as everywhere (Design Law 6).
+                Some(p) if !p.vaulted => photos.push(PhotoSummary::from(p)),
+                _ => {}
+            }
+        }
+        resolve_groups(&*store, &mut photos)?;
+        Ok(Some((entity, photos)))
+    })
+    .await?;
+    match out {
+        None => Err(ApiError::NotFound(format!("entity {id}"))),
+        Some((entity, photos)) => Ok(Json(json!({
+            "entity": {
+                "id": entity.id.0,
+                "kind": entity.kind.as_str(),
+                "label": entity.label,
+            },
+            "photos": photos,
+        }))),
+    }
+}
+
+/// Parse a `kind=` filter, ignoring one that names no kind.
+fn entity_kind(name: &str) -> Option<tessera_core::EntityKind> {
+    use tessera_core::EntityKind::*;
+    match name {
+        "person" => Some(Person),
+        "pet" => Some(Pet),
+        "vehicle" => Some(Vehicle),
+        "place" => Some(Place),
+        "object" => Some(Object),
+        "org" => Some(Org),
+        _ => None,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,6 +1213,45 @@ async fn remove_source(
 async fn enrichment_status(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let status = blocking(move || Ok(crate::enrich::status(&st))).await?;
     Ok(Json(status))
+}
+
+/// Which files are in the library that this build could not read, and why.
+///
+/// A count on its own — "12 unreadable" — is a mystery the owner cannot act
+/// on. The names and the reasons turn it into a fact: these twelve are HEICs,
+/// this one is truncated. Nothing here is lost; each will be picked up by the
+/// first build whose decoder can read it (spec §5.1).
+async fn unreadable_files(
+    State(st): State<AppState>,
+    Query(query): Query<LimitQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(200).min(2000);
+    let out = blocking(move || {
+        use tessera_core::DecodeStore;
+        let mut rows = Vec::new();
+        for failure in store.unreadable(limit)? {
+            let path = store
+                .get_photo(failure.photo_id)?
+                .map(|p| p.file_path)
+                .unwrap_or_default();
+            rows.push(json!({
+                "photo_id": failure.photo_id.0,
+                "file_path": path,
+                "reason": failure.reason,
+                "decoder_version": failure.decoder_version,
+                "failed_at": failure.failed_at.0,
+            }));
+        }
+        Ok(rows)
+    })
+    .await?;
+    Ok(Json(json!({
+        "files": out,
+        // The build that gave up on them: when this number goes up, they are
+        // all retried without the owner doing anything.
+        "decoder_version": tessera_index::DECODER_VERSION,
+    })))
 }
 
 #[derive(Deserialize)]

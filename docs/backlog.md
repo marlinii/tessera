@@ -1,0 +1,159 @@
+# Backlog — what real use has shown is missing
+
+Everything here was found by running Tessera against a real library (831
+utility-pole photos from a Samsung phone) and **looking at the interface** in a
+browser. Nothing here is speculative; each item names what was observed.
+
+Ordered by how much it costs the owner, not by how hard it is.
+
+Items 1–8 and 10 have been built. They are kept below, marked **done**, with
+what the work turned up — several of them found a second bug on the way, and
+those are worth remembering.
+
+## Interface
+
+### 1. The grid crops every portrait photo — done
+`.tile { aspect-ratio: 1 }` with `object-fit: cover` put phone photos — which
+are portrait — into square tiles, showing the middle third and hiding the rest.
+On the field library that hid the burnt-in overlay carrying the index number
+and the address, which is most of what makes those photos identifiable at a
+glance.
+
+Now rows of near-equal height, each tile the photo's own shape, nothing
+cropped. A landscape frame sits beside a portrait one without either being cut.
+
+### 2. Bursts are detected and never used — done
+The library grouped bursts and picked the sharpest frame (`best_in_group`), and
+the grid showed a "burst" badge — but every frame still took a tile.
+
+The timeline now shows the keeper, badged `+4`, and clicking that badge opens
+the rest in place. The count comes from the store, not from the page, because a
+burst straddles a page boundary often enough that counting the frames in hand
+under-reports it; `/api/groups/:id` serves the frames themselves.
+
+**Found on the way:** `best_in_group` documented "ties go to the earlier frame"
+and had no `ORDER BY`, so a burst of equally good frames got an arbitrary
+keeper that could change between runs.
+
+### 3. Identified assets are invisible — done
+460 poles were entities in the brain, addressable by agents through
+`find_entity` / `get_entity`. The GUI had no assets section, no asset view, and
+no way to search them: the owner could not see the thing the library worked
+hardest to learn.
+
+`/api/entities` and `/api/entities/:id` now serve what only agents could reach,
+most-photographed first and vault-invisible — an entity whose every photo is
+vaulted is not listed, because listing it would be a promise the library cannot
+keep. The sidebar has Places and Assets sections, `/assets` lists everything
+with a filter, `/asset/:id` is one thing and its photos.
+
+### 4. No routing — done
+View state lived in React state only. A deep link always landed on the
+timeline, the back button did nothing, no view could be shared, and no screen
+but the first could be screenshot-tested.
+
+Every view that can be named is now named in the URL — `/album/3`, `/event/12`,
+`/asset/87`, `/search?q=…` — and the photo overlay is a query parameter
+(`?photo=42`) because it opens over whatever is behind it, so closing it puts
+that view back rather than the timeline. Sidebar entries are real links.
+
+**Found on the way:** the built `index.html` referenced its bundle relatively
+(`base: './'`), so *any* deep link asked for the bundle at `/album/static/…`
+and got a blank page. The base is absolute now, and the build output moved to
+`/static` so it can never shadow the app's own `/assets` route.
+
+### 5. Nothing shows what could not be read — done
+The header reported a count of unreadable files and there was no way to see
+which files or why, though `DecodeStore::unreadable()` had returned exactly
+that list, with a reason per file, all along.
+
+`/api/unreadable` serves it; the header count is a link to a view that says
+what each file is, why it could not be read, and that there is nothing to do —
+the first build whose decoder understands them picks them all up.
+
+### 6. Enrichment progress is a single number — done
+"N to enrich" did not say what was happening or how fast.
+
+The header stat now opens a panel with a row per pass, how far along it is, and
+a live dot on whichever pass the scheduler last announced. The counts were
+always in `/api/enrichment`; nothing in the interface had shown them. The notes
+deliberately say what a pass costs in kind rather than in seconds — how long
+one takes depends on which model is installed.
+
+### 7. Smaller things — done
+- Colour swatches are labelled and say that clicking searches.
+- Watched folders show the whole path, ellipsised at the front, so two folders
+  both called `photos` can be told apart. (The CSS trick that does it carried
+  the leading slash to the end of the line — `tmp/ui/photos/x.heic/` — until
+  the path was wrapped in `<bdi>`.)
+- The photo detail modal was rendered and read for the first time, and was
+  saying two things that were not true. It showed the stand-in captioner's
+  output ("a solid gray image") as a description, and it listed all 29
+  recognised lines of a field photo, 19 of which were misread foliage. Mock
+  captions are not shown at all; the readable lines come first and the
+  fragments collapse behind a click.
+
+## Features
+
+### 8. Corrections cannot reach assets — done
+A misread index number (a 213 read as a 273) attached a photo to a pole that
+does not exist, and the owner had no way to say so. Two sentences now, both
+durable across every later rebuild:
+
+- `asset-photo:{photo_id}` → `{"assets": ["index 213"]}` — what this photo is
+  of, replacing what was read off it.
+- `asset:{label}` → `{"label": "index 213"}` — what a thing is called, which
+  merges it into that name when something already has it.
+
+The photo modal shows what the library thinks a photo is of, with an × per
+chip and a box to name the right thing; the asset view has a rename box that
+follows the thing into whatever it becomes. Agents reach the same two targets
+through `record_correction`, which now documents them.
+
+### 9. OCR reads the overlay on about half the photos
+Measured: an identifier was read on 462 of 831, correct 94% of the time where
+read. Investigated and ruled out as a pipeline problem — the text region is
+detected and mis-recognised, and downscaling, cropping to the overlay, and 2×
+upscaling all made recognition worse rather than better.
+
+**Also measured, later:** the recogniser returns a confidence of exactly 1.000
+for every line, junk included, so confidence cannot rank or filter anything.
+The interface works around this by showing lines that contain a lower-case
+letter or a digit first — real overlay text does, misread foliage comes back as
+runs of capitals — and collapsing the rest behind a click. That is a display
+decision, not a fix. Improving this means a better recogniser.
+
+### 10. The appearance pass decodes full-resolution frames — done
+Embedding and tagging read the cached thumbnail; the appearance pass still
+decoded the original for every photo, though it works at 128² and 512²
+internally and Pass-1 quality had already measured sharpness and exposure from
+the original at ingest. On 120 real photos that pass took 17.0 seconds; it now
+takes 0.30.
+
+The split is by where a fact can honestly be measured: a 384px thumbnail agrees
+with the original on kind, colourfulness (within 0.015) and exposure (within
+0.07), but reads sharpness 0.05–0.32 *higher*, so focus comes from Pass 1 and
+the photo's true size comes from the record.
+
+### 11. Known gaps carried forward
+- **HEIC** — cannot be built or verified here (no libheif headers, no encoder
+  for fixtures). A HEIC imports honestly today, is listed under "could not be
+  read" with its reason, and will be picked up automatically when a decoder
+  lands.
+- **Faces** — the detector is still a mock. Needed before Phase 4 sharing, per
+  the spec, and not before.
+- **Live Photos** — pairing a still with its motion clip needs video ingest.
+
+## Next, from this round
+
+- **The photo modal does not say which burst frame it is looking at** beyond a
+  badge; there is no way to step through a burst inside the modal.
+- **The assets list is flat.** With 460 poles, "index 232 · 1 photo" repeated
+  400 times wants grouping by visit or by place, not just a filter box.
+- **A correction cannot be undone from the interface.** The corrections are
+  recorded and listable (`/api/corrections`), but nothing shows them, so a
+  mistaken correction can only be fixed by making another one.
+- **Geocoding disagrees with the overlay** on rural photos: the library says
+  "Cape Girardeau" where the burnt-in text says "Marble Hill, Bollinger
+  County", because the bundled dataset only knows cities of 15,000+. The photo
+  carries the better answer, and nothing reads it.

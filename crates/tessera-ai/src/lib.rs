@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod appearance;
+pub mod assets;
 pub mod caption;
 pub mod embedder;
 pub mod face;
@@ -34,6 +35,7 @@ pub mod ocrs_reader;
 pub use appearance::{
     AppearanceAnalyzer, AppearanceIndex, AppearanceReport, PhotoSignals, PixelAnalyzer,
 };
+pub use assets::{identifiers, AssetId};
 pub use caption::{CaptionIndex, Captioner, MockCaptioner};
 pub use embedder::{Embedder, MockEmbedder};
 pub use face::{FaceDetector, FaceIndex, FaceReport, MockFaceDetector};

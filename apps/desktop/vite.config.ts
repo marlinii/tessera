@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// A relative base keeps asset URLs valid when the built app is loaded from the
-// Tauri file protocol.
+// Absolute asset URLs, because the app has real routes: loaded from
+// /asset/12, a relative base would look for the bundle at /asset/static/…
+// and find nothing. Tauri v2 serves the frontend from its own origin root, so
+// absolute paths are correct there too.
 export default defineConfig({
   plugins: [react()],
-  base: './',
+  base: '/',
   server: {
     port: 5173,
     strictPort: true,
@@ -17,5 +19,7 @@ export default defineConfig({
       '/mcp': { target: 'http://127.0.0.1:4321', changeOrigin: false },
     },
   },
-  build: { outDir: 'dist', emptyOutDir: true },
+  // Build output lives under /static so it can never shadow an app route —
+  // /assets is a view in this app.
+  build: { outDir: 'dist', emptyOutDir: true, assetsDir: 'static' },
 });

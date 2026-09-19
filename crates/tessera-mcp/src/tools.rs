@@ -42,6 +42,8 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_events"
             | "get_timeline"
             | "get_highlights"
+            | "find_entity"
+            | "get_entity"
             | "find_similar"
     ) || crate::present::is_presentation_tool(tool)
         || crate::edit::default_granted(tool).unwrap_or(false)
@@ -159,6 +161,27 @@ fn data_and_write_definitions() -> Value {
             },
         },
         {
+            "name": "find_entity",
+            "description": "Find the things the library knows by name — places, and identified equipment like \"index 273\" or \"pole 12\" read off a photo. Use this instead of keyword search when the owner names a specific thing: search matches any photo whose text happens to contain those characters, this matches the thing itself.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Part of the name, e.g. \"273\" or \"Dayton\"." },
+                    "limit": { "type": "integer", "description": "Max results (default 20)." },
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "name": "get_entity",
+            "description": "One thing the library knows — a place, or a piece of equipment — and every photo of it, in capture order. This is how \"every photo of pole 273\" is answered exactly.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "id": { "type": "integer" } },
+                "required": ["id"],
+            },
+        },
+        {
             "name": "get_highlights",
             "description": "The best-looking photographs, highest aesthetic score first — the reel to show someone. Screenshots and documents are never included. Use this when asked for \"good\" or \"best\" photos rather than filtering search results yourself.",
             "inputSchema": {
@@ -184,7 +207,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "record_correction",
-            "description": "WRITE — record a correction the brain folds in on rebuild: target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event. Denied unless the owner granted it.",
+            "description": "WRITE — record a correction the brain folds in on rebuild: target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event; \"asset:{label}\" with {\"label\": ...} renames a thing, merging it into that name if it already exists; \"asset-photo:{photo_id}\" with {\"assets\": [labels]} says what a photo is of, replacing what was read off it. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -290,6 +313,8 @@ pub fn call<S: crate::Library>(
         "get_events" => get_events(store, args),
         "get_timeline" => get_timeline(store, args),
         "get_highlights" => get_highlights(store, args),
+        "find_entity" => find_entity(store, args),
+        "get_entity" => get_entity(store, args),
         "find_similar" => find_similar(store, args),
         "get_person_clusters" => get_person_clusters(store),
         "get_person" => get_person(store, args),
@@ -404,6 +429,62 @@ fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore + Appear
         "tags": store.tags_for(id)?,
         "quality": photo_quality,
         "appearance": store.appearance_for(id)?,
+    }))
+}
+
+/// Things the library knows, matched by name.
+fn find_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResult {
+    let query = str_arg(args, "query")?.trim().to_lowercase();
+    if query.is_empty() {
+        return Err(ToolError::Failed("find_entity needs a query".into()));
+    }
+    let limit = usize_arg(args, "limit", 20);
+    let mut out = Vec::new();
+    for entity in store.list_entities(None)? {
+        if !entity.label.to_lowercase().contains(&query) {
+            continue;
+        }
+        // Count only what the agent may see: an entity whose photos are all
+        // vaulted is not a thing this agent knows about (Design Law 6).
+        let mut photos = 0;
+        for id in store.entity_photos(entity.id)? {
+            if visible(store, id)?.is_some() {
+                photos += 1;
+            }
+        }
+        if photos == 0 {
+            continue;
+        }
+        out.push(json!({
+            "id": entity.id.0,
+            "kind": entity.kind,
+            "label": entity.label,
+            "photos": photos,
+        }));
+        if out.len() == limit {
+            break;
+        }
+    }
+    Ok(json!({ "entities": out }))
+}
+
+/// One thing, and every photo of it.
+fn get_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResult {
+    let id = tessera_core::EntityId(i64_arg(args, "id")?);
+    let entity = store
+        .list_entities(None)?
+        .into_iter()
+        .find(|e| e.id == id)
+        .ok_or_else(|| ToolError::Failed(format!("no entity {}", id.0)))?;
+    let mut photos = Vec::new();
+    for photo_id in store.entity_photos(id)? {
+        if let Some(photo) = visible(store, photo_id)? {
+            photos.push(photo_summary(store, photo)?);
+        }
+    }
+    Ok(json!({
+        "entity": { "id": entity.id.0, "kind": entity.kind, "label": entity.label },
+        "photos": photos,
     }))
 }
 

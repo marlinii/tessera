@@ -82,6 +82,7 @@ pub(crate) fn ocr_pending(st: &AppState) -> u64 {
 /// How a photo looks: quality, palette, and what kind of image it is.
 pub(crate) fn appearance(st: &AppState, batch: usize) -> AppearanceReport {
     AppearanceIndex::new(st.appearance.as_ref(), st.store.as_ref())
+        .with_thumbnails(&st.thumbs)
         .index_pending(batch)
         .unwrap_or_default()
 }

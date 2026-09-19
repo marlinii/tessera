@@ -6,9 +6,11 @@ import type {
   BrainEvent,
   ColorCount,
   EditDraft as Draft,
+  EnrichmentStatus,
   GraphEdge,
   GraphNode,
   Overview,
+  Entity,
   Person,
   PresentView,
   Rollup,
@@ -16,7 +18,12 @@ import type {
   SourceFolder,
   TilePhoto,
 } from './types';
+import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
 import { PhotoGrid } from './components/PhotoGrid';
+import { Assets } from './components/Assets';
+import { Enrichment } from './components/Enrichment';
+import { Unreadable } from './components/Unreadable';
+import { Link } from './components/Link';
 import { PhotoDetail } from './components/PhotoDetail';
 import { AlbumsPanel } from './components/Albums';
 import { Agents } from './components/Agents';
@@ -31,6 +38,11 @@ type View =
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
   | { kind: 'person'; person: Person }
+  // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
+  | { kind: 'asset'; entity: Entity }
+  | { kind: 'assets' }
+  // What the library holds and cannot read (spec §5.1).
+  | { kind: 'unreadable' }
   // The owner's control room over connected agents (spec §8.7).
   | { kind: 'agents' }
   // Views an agent can put up (spec §8.3).
@@ -68,9 +80,15 @@ export default function App() {
   // owner should be able to see it rather than wonder.
   const [pending, setPending] = useState(0);
   const [unreadable, setUnreadable] = useState(0);
+  const [enrichment, setEnrichment] = useState<EnrichmentStatus | null>(null);
+  // Which pass the scheduler last announced. Slow work should look like work.
+  const [runningPass, setRunningPass] = useState<keyof EnrichmentStatus['pending'] | null>(null);
+  const [showEnrichment, setShowEnrichment] = useState(false);
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
+  const [entities, setEntities] = useState<Entity[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
-  const [selected, setSelected] = useState<number | null>(null);
+  // Where the app is, according to the URL — the one source of truth for it.
+  const [place, setPlace] = useState<Place>(() => parse());
   const [scan, setScan] = useState<ScanState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [queryInput, setQueryInput] = useState('');
@@ -102,12 +120,20 @@ export default function App() {
       .then((s) => {
         setPending(s.total_pending);
         setUnreadable(s.unreadable);
+        setEnrichment(s);
       })
       .catch(() => undefined);
   }, []);
 
   const loadSources = useCallback((): void => {
     api.sources().then((r) => setSources(r.sources)).catch(() => undefined);
+  }, []);
+
+  const loadEntities = useCallback((): void => {
+    api
+      .entities()
+      .then((r) => setEntities(r.entities))
+      .catch(() => undefined);
   }, []);
 
   const loadColors = useCallback((): void => {
@@ -162,16 +188,6 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  const openAlbum = useCallback((album: Album): void => {
-    api
-      .album(album.id)
-      .then((res) => {
-        setPhotos(res.photo_ids.map((id) => ({ id })));
-        setMore(null);
-        setView({ kind: 'album', album });
-      })
-      .catch(() => undefined);
-  }, []);
 
   const openAlbumById = useCallback((id: number): void => {
     api
@@ -206,16 +222,41 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  const openPerson = useCallback((person: Person): void => {
+  /**
+   * Put the owner's name on a thing — and, when that name is another thing's
+   * name, pour this one's photos into it.
+   *
+   * A misread index number makes a pole that does not exist. Renaming it to
+   * the pole it should have been is the same act as merging them, so it is
+   * the same control: one sentence, and the library stops believing in the
+   * pole it invented.
+   */
+  const renameAsset = useCallback((label: string, to: string): void => {
     api
-      .person(person.cluster_id)
-      .then((res) => {
-        setPhotos(res.photo_ids.map((id) => ({ id })));
-        setMore(null);
-        setView({ kind: 'person', person: res.person });
+      .renameAsset(label, to)
+      .then(() => api.entities())
+      .then((r) => {
+        setEntities(r.entities);
+        const renamed = r.entities.find((e) => e.label === to);
+        // Follow the thing to whatever it is now called — including into the
+        // asset it was merged with.
+        if (renamed) go(href({ kind: 'asset', id: renamed.id }), true);
+        else go(href({ kind: 'assets' }), true);
       })
       .catch(() => undefined);
   }, []);
+
+  const openAssetById = useCallback((id: number): void => {
+    api
+      .entity(id)
+      .then((res) => {
+        setPhotos(res.photos);
+        setMore(null);
+        setView({ kind: 'asset', entity: res.entity });
+      })
+      .catch(() => undefined);
+  }, []);
+
 
   const renamePerson = useCallback(
     (person: Person, name: string): void => {
@@ -230,16 +271,6 @@ export default function App() {
     [loadPeople],
   );
 
-  const openEvent = useCallback((event: BrainEvent): void => {
-    api
-      .brainEvent(event.id)
-      .then((res) => {
-        setPhotos(res.photo_ids.map((id) => ({ id })));
-        setMore(null);
-        setView({ kind: 'event', event: res.event, rollup: res.rollup });
-      })
-      .catch(() => undefined);
-  }, []);
 
   const createAlbum = useCallback(
     (name: string): void => {
@@ -256,20 +287,100 @@ export default function App() {
     loadAlbums();
     loadEvents();
     loadPeople();
+    loadEntities();
     loadColors();
     loadSources();
     loadPending();
-    showTimeline();
   }, [
     refreshOverview,
     loadAlbums,
     loadEvents,
     loadPeople,
+    loadEntities,
     loadColors,
     loadSources,
     loadPending,
-    showTimeline,
   ]);
+
+  // Back, Forward, a pasted link, a link from an agent: all of them arrive
+  // here, and all of them are the same thing — a URL to open.
+  useEffect(() => onPlaceChange(() => setPlace(parse())), []);
+
+  /** Open what a URL asks for. */
+  const openRoute = useCallback(
+    (route: Route): void => {
+      switch (route.kind) {
+        case 'timeline':
+          showTimeline();
+          break;
+        case 'highlights':
+          showHighlights();
+          break;
+        case 'agents':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'agents' });
+          break;
+        case 'assets':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'assets' });
+          loadEntities();
+          break;
+        case 'unreadable':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'unreadable' });
+          loadPending();
+          break;
+        case 'search':
+          setQueryInput(route.query);
+          setSemantic(route.semantic);
+          runSearch(route.query, route.semantic);
+          break;
+        case 'album':
+          openAlbumById(route.id);
+          break;
+        case 'event':
+          openEventById(route.id);
+          break;
+        case 'person':
+          openPersonById(route.id);
+          break;
+        case 'asset':
+          openAssetById(route.id);
+          break;
+      }
+    },
+    [
+      showTimeline,
+      showHighlights,
+      loadEntities,
+      loadPending,
+      runSearch,
+      openAlbumById,
+      openEventById,
+      openPersonById,
+      openAssetById,
+    ],
+  );
+
+  // Keyed by the route's own URL, so opening a photo over a view — which only
+  // changes the query string — does not reload the view behind it.
+  const routeKey = href(place.route);
+  useEffect(() => {
+    openRoute(parse(routeKey).route);
+  }, [routeKey, openRoute]);
+
+  /** Open a photo over whatever is showing, as a place that can be linked. */
+  const select = useCallback(
+    (id: number | null): void => {
+      if (id === null) go(href(place.route), true);
+      else go(href(place.route, id));
+    },
+    [place.route],
+  );
+  const selected = place.photo;
 
   /** An agent took the wheel (spec §8.3): follow it to whatever it opened. */
   const followAgent = useCallback(
@@ -278,7 +389,7 @@ export default function App() {
         setScan({ active: false, text: `${agent} ${what}` });
       switch (v.view) {
         case 'photo':
-          setSelected(v.photo_id);
+          select(v.photo_id);
           say(`opened photo ${v.photo_id}`);
           break;
         case 'results':
@@ -323,7 +434,7 @@ export default function App() {
       }
       window.setTimeout(() => setScan(null), 6000);
     },
-    [openAlbumById, openEventById, openPersonById, showHighlights, showTimeline],
+    [openAlbumById, openEventById, openPersonById, select, showHighlights, showTimeline],
   );
 
   useEffect(() => {
@@ -361,10 +472,13 @@ export default function App() {
         showTimeline();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'ocr_started') {
+        setRunningPass('text');
         setScan({ active: true, text: `Reading text in ${e.pending} photos…` });
       } else if (e.type === 'photo_text_found') {
         setScan({ active: true, text: `Found text — “${e.text}”` });
       } else if (e.type === 'ocr_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text:
@@ -373,8 +487,11 @@ export default function App() {
         });
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'appearance_started') {
+        setRunningPass('appearance');
         setScan({ active: true, text: `Looking at ${e.pending} photos…` });
       } else if (e.type === 'appearance_complete') {
+        setRunningPass(null);
+        loadPending();
         const strays = e.screenshots + e.documents;
         setScan({
           active: false,
@@ -387,16 +504,22 @@ export default function App() {
         loadColors();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'objects_started') {
+        setRunningPass('objects');
         setScan({ active: true, text: `Detecting objects in ${e.pending} photos…` });
       } else if (e.type === 'objects_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text: `Objects done — ${e.labels} labels across ${e.tagged} photos`,
         });
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'faces_started') {
+        setRunningPass('faces');
         setScan({ active: true, text: `Looking for faces in ${e.pending} photos…` });
       } else if (e.type === 'faces_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text: `Faces done — ${e.faces} faces across ${e.clusters} people`,
@@ -404,10 +527,13 @@ export default function App() {
         loadPeople();
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'caption_started') {
+        setRunningPass('captions');
         setScan({ active: true, text: `Describing ${e.pending} photos…` });
       } else if (e.type === 'photo_captioned') {
         setScan({ active: true, text: `Described — “${e.caption}”` });
       } else if (e.type === 'caption_complete') {
+        setRunningPass(null);
+        loadPending();
         setScan({
           active: false,
           text: `Descriptions ready — ${e.captioned} photos captioned`,
@@ -438,6 +564,11 @@ export default function App() {
     showTimeline,
     followAgent,
   ]);
+
+  // Places and things are both entities; the owner thinks of them as two
+  // lists, so the sidebar shows them as two.
+  const places = entities.filter((e) => e.kind === 'place');
+  const assets = entities.filter((e) => e.kind !== 'place');
 
   const kindCount = (kind: string): number =>
     overview.kinds.find((k) => k.kind === kind)?.photos ?? 0;
@@ -495,6 +626,12 @@ export default function App() {
         return view.person.display_name ?? `Person ${view.person.cluster_id}`;
       case 'album':
         return view.album.name;
+      case 'assets':
+        return 'Assets';
+      case 'unreadable':
+        return 'Could not be read';
+      case 'asset':
+        return view.entity.label;
     }
   })();
 
@@ -531,12 +668,34 @@ export default function App() {
         </form>
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
-          {pending > 0 ? ` · ${pending} to enrich` : ''}
-          {unreadable > 0 ? ` · ${unreadable} unreadable` : ''}
+          {pending > 0 ? (
+            <>
+              {' · '}
+              <button
+                className="statlink"
+                onClick={() => setShowEnrichment(!showEnrichment)}
+                title="What the library is working on"
+              >
+                {pending} to enrich
+              </button>
+            </>
+          ) : null}
+          {unreadable > 0 ? (
+            <>
+              {' · '}
+              <Link to={href({ kind: 'unreadable' })} className="statlink">
+                {unreadable} unreadable
+              </Link>
+            </>
+          ) : null}
           {screenshots > 0 ? ` · ${screenshots} screenshots` : ''}
           {documents > 0 ? ` · ${documents} documents` : ''}
         </div>
       </header>
+
+      {showEnrichment && enrichment ? (
+        <Enrichment status={enrichment} running={runningPass} photos={overview.photos} />
+      ) : null}
 
       {scan ? (
         <div className={`activity ${scan.active ? 'busy' : ''}`}>
@@ -551,24 +710,13 @@ export default function App() {
           people={people}
           colors={colors}
           sources={sources}
+          assets={assets}
+          places={places}
+          assetCount={assets.length}
+          route={place.route}
           onUnwatch={stopWatching}
-          activeId={view.kind === 'album' ? view.album.id : null}
-          activeEventId={view.kind === 'event' ? view.event.id : null}
-          activePersonId={view.kind === 'person' ? view.person.cluster_id : null}
-          isTimeline={view.kind === 'timeline' || view.kind === 'search'}
-          isHighlights={view.kind === 'highlights'}
-          isAgents={view.kind === 'agents'}
-          onTimeline={showTimeline}
-          onHighlights={showHighlights}
-          onAgents={() => setView({ kind: 'agents' })}
-          onOpen={openAlbum}
-          onOpenEvent={openEvent}
-          onOpenPerson={openPerson}
-          onOpenColor={(name) => {
-            setQueryInput(name);
-            runSearch(name, false);
-          }}
           onCreate={createAlbum}
+          onSearch={setQueryInput}
         />
         <main className="content">
           <h2 className="viewtitle">{heading}</h2>
@@ -593,16 +741,46 @@ export default function App() {
               <button type="submit">Save</button>
             </form>
           ) : null}
-          {view.kind === 'agents' ? (
+          {view.kind === 'asset' ? (
+            <>
+              <p className="event-summary">
+                {photos.length} {photos.length === 1 ? 'photo' : 'photos'} of this{' '}
+                {view.entity.kind === 'place' ? 'place' : 'thing'}, newest first.
+              </p>
+              {view.entity.kind !== 'place' ? (
+                <form
+                  className="personname"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const to = String(new FormData(e.currentTarget).get('label') ?? '').trim();
+                    if (to && to !== view.entity.label) renameAsset(view.entity.label, to);
+                  }}
+                >
+                  <input
+                    name="label"
+                    defaultValue={view.entity.label}
+                    placeholder="What is this really called?"
+                    key={view.entity.id}
+                  />
+                  <button type="submit">Rename</button>
+                </form>
+              ) : null}
+            </>
+          ) : null}
+          {view.kind === 'unreadable' ? (
+            <Unreadable />
+          ) : view.kind === 'assets' ? (
+            <Assets entities={entities} />
+          ) : view.kind === 'agents' ? (
             <Agents />
           ) : view.kind === 'comparison' ? (
-            <Comparison photoIds={view.photoIds} onSelect={setSelected} />
+            <Comparison photoIds={view.photoIds} onSelect={select} />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (
             <PhotoGrid
               photos={photos}
-              onSelect={setSelected}
+              onSelect={select}
               onReachEnd={view.kind === 'timeline' && more ? loadMore : undefined}
             />
           )}
@@ -620,7 +798,7 @@ export default function App() {
                 setDraft(null);
                 refreshOverview();
                 showTimeline();
-                setSelected(kept.photo_id);
+                select(kept.photo_id);
               })
               .catch(() => undefined);
           }}
@@ -636,7 +814,7 @@ export default function App() {
         <PhotoDetail
           id={selected}
           albums={albums}
-          onClose={() => setSelected(null)}
+          onClose={() => select(null)}
           onChanged={() => {
             refreshOverview();
             loadAlbums();

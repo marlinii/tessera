@@ -10,8 +10,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tessera_core::{
-    BrainStore, CaptionStore, EntityId, EntityKind, EventKind, PhotoId, PhotoStore, Result,
-    RollupScope, TagStore, Timestamp,
+    BrainStore, CaptionStore, EntityId, EntityKind, EventKind, OcrStore, PhotoId, PhotoStore,
+    Result, RollupScope, TagStore, Timestamp,
 };
 use time::OffsetDateTime;
 
@@ -108,6 +108,9 @@ struct Facts {
     words: Vec<String>,
     /// Whether anything in this frame says "someone was working here".
     fieldwork: bool,
+    /// Identifiers read off the photo: the pole tag, the stencilled index
+    /// number, the serial plate (spec §6).
+    assets: Vec<crate::assets::AssetId>,
 }
 
 /// A cluster of photos contiguous in time (and, for trips, place).
@@ -139,7 +142,7 @@ pub struct RollupEngine<'a, S> {
 
 impl<'a, S> RollupEngine<'a, S>
 where
-    S: PhotoStore + CaptionStore + TagStore + BrainStore,
+    S: PhotoStore + CaptionStore + TagStore + OcrStore + BrainStore,
 {
     /// Create the pass over `store`.
     pub fn new(store: &'a S) -> Self {
@@ -152,6 +155,7 @@ where
         self.store.clear_brain()?;
 
         let entities = self.resolve_place_entities(&facts)?;
+        let assets = self.resolve_asset_entities(&facts)?;
         let home = home_place(&facts);
         let clusters = cluster_events(&facts, home.as_deref());
         let events = self.write_events(&clusters, home.as_deref(), &entities)?;
@@ -159,7 +163,7 @@ where
             self.write_rollups(&facts, &events)? + self.write_place_rollups(&facts, &entities)?;
 
         Ok(BrainReport {
-            entities: entities.len() as u64,
+            entities: (entities.len() + assets) as u64,
             events: events.len() as u64,
             rollups,
         })
@@ -175,6 +179,7 @@ where
     /// re-applies on every rebuild).
     fn collect_facts(&self) -> Result<Vec<Facts>> {
         let renames = self.place_renames()?;
+        let asset_members = self.asset_members()?;
         let mut out = Vec::new();
         for photo in self.store.list_active()? {
             if photo.vaulted {
@@ -200,12 +205,30 @@ where
                     words.extend(caption_words(&caption.text));
                 }
             }
+            // What this photo is a photo *of*, when the thing wrote its name
+            // down: read from the text the OCR pass already stored — unless
+            // the owner has said otherwise, in which case their word is the
+            // fact and recognition does not get a second vote (Design Law 10).
+            let assets = match asset_members.get(&photo.id) {
+                Some(owner_says) => owner_says.clone(),
+                None => {
+                    let text: Vec<String> = self
+                        .store
+                        .ocr_for(photo.id)?
+                        .into_iter()
+                        .map(|r| r.text)
+                        .collect();
+                    crate::assets::identifiers(&text)
+                }
+            };
+
             out.push(Facts {
                 id: photo.id,
                 taken: photo.taken_at.map(|t| t.0),
                 place,
                 words,
                 fieldwork,
+                assets,
             });
         }
         out.sort_by_key(|f| (f.taken.is_none(), f.taken));
@@ -227,6 +250,63 @@ where
             if let Some(label) = label {
                 map.insert(original.to_string(), label);
             }
+        }
+        Ok(map)
+    }
+
+    /// `asset:{label}` corrections, folded oldest-first so the latest wins.
+    ///
+    /// Renaming is also how two assets become one: a 213 misread as a 273
+    /// makes a second pole out of one, and correcting `asset:index 273` to
+    /// "index 213" pours its photos back into the pole they belong to.
+    fn asset_renames(&self) -> Result<HashMap<String, String>> {
+        let mut map = HashMap::new();
+        for c in self.store.corrections_for("asset:")? {
+            let Some(original) = c.target.strip_prefix("asset:") else {
+                continue;
+            };
+            let label = c
+                .after_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .and_then(|v| v["label"].as_str().map(str::to_string));
+            if let Some(label) = label {
+                map.insert(original.to_string(), label);
+            }
+        }
+        Ok(map)
+    }
+
+    /// `asset-photo:{photo_id}` corrections: what the owner says a photo is
+    /// of, replacing what was read off it.
+    ///
+    /// The whole list, not a diff, because that is the sentence a person
+    /// actually says — "this is pole 213", or "this is not a pole at all" —
+    /// and because a list is idempotent across the rebuilds that follow.
+    fn asset_members(&self) -> Result<HashMap<PhotoId, Vec<crate::assets::AssetId>>> {
+        let mut map = HashMap::new();
+        for c in self.store.corrections_for("asset-photo:")? {
+            let Some(photo) = c
+                .target
+                .strip_prefix("asset-photo:")
+                .and_then(|s| s.parse::<i64>().ok())
+            else {
+                continue;
+            };
+            let Some(labels) = c
+                .after_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str::<serde_json::Value>(j).ok())
+                .and_then(|v| v["assets"].as_array().cloned())
+            else {
+                continue;
+            };
+            let assets = labels
+                .iter()
+                .filter_map(|l| l.as_str())
+                .filter_map(crate::assets::AssetId::parse)
+                .collect();
+            map.insert(PhotoId(photo), assets);
         }
         Ok(map)
     }
@@ -281,6 +361,34 @@ where
             entities.insert(place.to_string(), id);
         }
         Ok(entities)
+    }
+
+    /// Identified equipment becomes an `object` entity: one asset, however
+    /// many times it was photographed.
+    ///
+    /// Unlike a place, a single sighting counts. A pole photographed once is
+    /// still that pole, and "show me pole 4471" should find the one photo of
+    /// it — the identifier is evidence in a way that proximity to a city is
+    /// not. What protects this from OCR noise is the parser (§`assets`), not a
+    /// threshold here.
+    fn resolve_asset_entities(&self, facts: &[Facts]) -> Result<usize> {
+        let renames = self.asset_renames()?;
+        let mut by_asset: BTreeMap<String, Vec<&Facts>> = BTreeMap::new();
+        for f in facts {
+            for asset in &f.assets {
+                let label = asset.label();
+                let label = renames.get(&label).cloned().unwrap_or(label);
+                by_asset.entry(label).or_default().push(f);
+            }
+        }
+        let count = by_asset.len();
+        for (label, photos) in by_asset {
+            let id = self.store.put_entity(EntityKind::Object, &label)?;
+            for f in photos {
+                self.store.add_appearance(id, f.id, 1.0)?;
+            }
+        }
+        Ok(count)
     }
 
     /// Write detected clusters as events; returns `(event title, photo ids,

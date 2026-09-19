@@ -222,6 +222,40 @@ impl BrainStore for SqliteStore {
         Ok(out)
     }
 
+    fn photo_entities(&self, photo: PhotoId) -> Result<Vec<Entity>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT e.id, e.kind, e.label, e.contact_id
+                 FROM entity_appearance a
+                 JOIN entity e ON e.id = a.entity_id
+                 WHERE a.photo_id = ?1
+                 ORDER BY e.kind, e.label",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([photo.0], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, kind, label, contact_id) = row.map_err(Error::storage)?;
+            out.push(Entity {
+                id: EntityId(id),
+                kind: EntityKind::parse(&kind)?,
+                label,
+                contact_id,
+            });
+        }
+        Ok(out)
+    }
+
     fn list_events(&self) -> Result<Vec<Event>> {
         let conn = self.lock();
         let mut stmt = conn

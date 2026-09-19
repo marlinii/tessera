@@ -144,6 +144,8 @@ fn handshake_and_tool_listing() {
             "get_photo_details",
             "get_events",
             "get_timeline",
+            "find_entity",
+            "get_entity",
             "get_highlights",
             "find_similar",
             // Presentation tools (spec §8.3) ship granted: they show the
@@ -988,4 +990,42 @@ fn show_graph_draws_co_appearance_and_leaves_the_vault_out() {
     )
     .unwrap_err();
     assert!(err.contains("not found"), "{err}");
+}
+
+#[test]
+fn an_agent_can_name_a_thing_instead_of_guessing_at_text() {
+    // "Show me pole 273" through keyword search matches any photo whose text
+    // happens to contain 273 — a coordinate, another number, a misread. The
+    // thing itself is what the agent should be able to ask for.
+    let (server, a, b, vaulted, _) = seeded();
+    let store = server.store();
+    let pole = store.put_entity(EntityKind::Object, "index 273").unwrap();
+    store.add_appearance(pole, a, 1.0).unwrap();
+    store.add_appearance(pole, b, 1.0).unwrap();
+    let hidden = store.put_entity(EntityKind::Object, "index 999").unwrap();
+    store.add_appearance(hidden, vaulted, 1.0).unwrap();
+
+    let (err, found) = call_tool(&server, "find_entity", json!({ "query": "273" }));
+    assert!(!err);
+    assert_eq!(found["entities"].as_array().unwrap().len(), 1);
+    assert_eq!(found["entities"][0]["label"], "index 273");
+    assert_eq!(found["entities"][0]["photos"], 2);
+
+    let (err, one) = call_tool(&server, "get_entity", json!({ "id": pole.0 }));
+    assert!(!err);
+    assert_eq!(one["entity"]["label"], "index 273");
+    let ids: Vec<i64> = one["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert!(ids.contains(&a.0) && ids.contains(&b.0));
+
+    // A thing known only from vaulted photos is not a thing this agent knows.
+    let (_, none) = call_tool(&server, "find_entity", json!({ "query": "999" }));
+    assert!(none["entities"].as_array().unwrap().is_empty());
+    let (_, hidden_one) = call_tool(&server, "get_entity", json!({ "id": hidden.0 }));
+    assert!(hidden_one["photos"].as_array().unwrap().is_empty());
 }

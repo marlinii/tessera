@@ -162,16 +162,41 @@ button:disabled {
   overflow-y: auto;
 }
 
+/* Sidebar entries are links — copyable, openable in a new tab — that look
+   and behave exactly like the buttons they replaced. */
 .navitem {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.navitem:hover {
+  border-color: var(--accent);
 }
 
 .navitem.active {
   background: var(--panel-2);
   border-color: var(--line);
   color: var(--accent);
+}
+
+.navitem.all {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* How many photos there are of a thing, kept out of the way of its name. */
+.count {
+  float: right;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .side-h {
@@ -222,15 +247,26 @@ button:disabled {
 
 /* Photo grid */
 .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Rows of near-equal height, each photo at its own shape. A grid of equal
+   cells has to crop to fill them; a grid of equal rows does not. */
+.grid-row {
+  display: flex;
   gap: 8px;
 }
 
 .tile {
   position: relative;
   padding: 0;
-  aspect-ratio: 1;
+  /* Width is set per photo from its own aspect ratio, so nothing is cropped:
+     on field photos the burnt-in index number and address live at the edges
+     that a square tile would cut away. */
+  flex: 0 0 auto;
+  height: 100%;
   overflow: hidden;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -240,6 +276,7 @@ button:disabled {
 .tile img {
   width: 100%;
   height: 100%;
+  /* The tile is already the photo's shape, so filling it crops nothing. */
   object-fit: cover;
   display: block;
 }
@@ -248,6 +285,7 @@ button:disabled {
   position: absolute;
   bottom: 6px;
   left: 6px;
+  cursor: pointer;
   padding: 1px 6px;
   font-size: 11px;
   border-radius: 6px;
@@ -414,9 +452,31 @@ button:disabled {
 /* Appearance pass: palette browse, color chips, and the kind badge. */
 .palette {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 2px 4px 4px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 0 4px;
+}
+
+/* A colour is a search. Saying so — with the name next to the swatch — is the
+   difference between a control and a decoration. */
+.swatch-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+  font-size: 13px;
+}
+
+.swatch-link:hover {
+  border-color: var(--accent);
+}
+
+.swatch-name {
+  color: var(--muted);
 }
 
 .swatch {
@@ -721,6 +781,12 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Ellipsise the front, not the tail: two watched folders both called
+     "photos" are told apart by what comes before the name, and the tail is
+     what a path ends with. The path itself is wrapped in <bdi> so its leading
+     slash is not carried to the end of the line. */
+  direction: rtl;
+  text-align: left;
 }
 
 .unwatch {
@@ -734,8 +800,272 @@ button:disabled {
   height: 1px;
 }
 
+.tile .badge.burst {
+  background: rgba(0, 0, 0, 0.75);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tile .badge.frame {
+  opacity: 0.75;
+}
+
+.tile .badge.frame.keeper {
+  opacity: 1;
+  color: var(--accent-2);
+}
+
 /* The frame worth keeping, out of a burst (spec §6 Pass 1). */
 .kindbadge.best {
   border-color: var(--accent-2);
   color: var(--accent-2);
+}
+
+/* Assets — everything the library learned it has photos of. */
+.assetfilter {
+  width: 100%;
+  max-width: 360px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}
+
+.assetlist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px;
+}
+
+.assetrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.assetrow:hover {
+  border-color: var(--accent);
+}
+
+.assetlabel {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assetkind {
+  opacity: 0.8;
+}
+
+/* "+18 unreadable fragments" — the noise is collapsed, never discarded. */
+.ocr-more {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+}
+
+/* A stat in the header that is also a way in. */
+.statlink {
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.statlink:hover {
+  text-decoration: underline;
+}
+
+/* What the library is working on, pass by pass. */
+.enrichment {
+  padding: 8px 14px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.enrich-row {
+  display: grid;
+  grid-template-columns: 1fr 200px 110px;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 13px;
+}
+
+.enrich-row.note,
+.enrich-row.done {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.enrich-row.running .enrich-label {
+  color: var(--accent);
+}
+
+.enrich-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.enrich-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.enrich-bar {
+  height: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.enrich-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.enrich-count {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Files the library holds and cannot read. */
+.failures {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 900px;
+}
+
+.failure {
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.failure-name {
+  font-weight: 600;
+}
+
+.failure-why {
+  color: var(--accent-2);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.failure-path {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+/* What a photo is of, and how the owner says otherwise. */
+.assetchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 6px 6px 0;
+  padding: 2px 4px 2px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.assetchip a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.assetchip a:hover {
+  text-decoration: underline;
+}
+
+.assetdrop {
+  padding: 0 4px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.assetdrop:hover {
+  color: var(--text);
+}
+
+.assetadd {
+  display: inline-block;
+}
+
+.assetadd input {
+  width: 130px;
+  padding: 3px 8px;
+  background: var(--panel-2);
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+/* A file in the library whose pixels this build cannot read. */
+.unreadable-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  background: var(--panel-2);
+  text-align: center;
+}
+
+.unreadable-mark {
+  font-size: 22px;
+  color: var(--muted);
+}
+
+.unreadable-name {
+  font-size: 11px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.unreadable-why {
+  font-size: 10px;
+  color: var(--muted);
 }
