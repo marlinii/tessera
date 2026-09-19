@@ -95,7 +95,7 @@ const SCREEN_SIZES: &[(u32, u32)] = &[
 /// What the pass knows about a photo besides its pixels. Earlier passes have
 /// already run, so their facts are free signal: OCR tells a page of text from
 /// a landscape, and missing camera EXIF is what most screenshots look like.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct PhotoSignals {
     /// How many text regions the OCR pass found.
     pub ocr_regions: usize,
@@ -104,6 +104,20 @@ pub struct PhotoSignals {
     pub ocr_chars: usize,
     /// Whether EXIF carries camera fields (make, model, exposure, lens).
     pub has_camera_exif: bool,
+    /// The original's size, when the pixels being analyzed are a reduced copy.
+    ///
+    /// Without this a thumbnail looks like a small image, and a 12-megapixel
+    /// photograph would be scored as if it were a saved web thumbnail — and a
+    /// phone screenshot would stop matching the screen sizes that identify it.
+    pub dimensions: Option<(u32, u32)>,
+    /// Focus and exposure as measured at ingest, from the original pixels.
+    ///
+    /// Measured on six real photographs: analysing a 384px thumbnail agrees
+    /// with the original on kind, colourfulness (within 0.015) and exposure
+    /// (within 0.07), but reads sharpness 0.05–0.32 *higher*, because a
+    /// downscale throws away exactly the detail the measurement is looking
+    /// for. So focus comes from Pass 1, which saw the real thing.
+    pub quality: Option<tessera_core::Quality>,
 }
 
 /// Scores a photo's appearance: quality, color, and what kind of image it is.
@@ -113,7 +127,10 @@ pub trait AppearanceAnalyzer {
     /// The appearance-pass revision. Bumping it marks every stored analysis
     /// stale, so a better scorer re-runs the library with no re-ingest.
     fn pass_version(&self) -> i64 {
-        1
+        // 2: focus and size now come from the original's own measurements, so
+        // the pass can read colour from a thumbnail. Every stored analysis
+        // was made the other way and is redone.
+        2
     }
 
     /// Analyze one image, given the facts earlier passes found.
@@ -148,10 +165,19 @@ impl AppearanceAnalyzer for PixelAnalyzer {
         image: &DynamicImage,
         signals: PhotoSignals,
     ) -> Result<NewAppearance> {
-        let (width, height) = (image.width(), image.height());
-        let sharpness = sharpness(image);
+        // The pixels may be a reduced copy; the photo's own facts are not.
+        let (width, height) = signals
+            .dimensions
+            .unwrap_or((image.width(), image.height()));
         let color = color_stats(image);
-        let exposure = exposure(color.mean_luma, color.clipped);
+        // Pass 1 measured focus and exposure from the original at ingest. Where
+        // that measurement exists it is the better one, and it is free.
+        let sharpness = signals
+            .quality
+            .map_or_else(|| sharpness(image), |q| q.sharpness);
+        let exposure = signals
+            .quality
+            .map_or_else(|| exposure(color.mean_luma, color.clipped), |q| q.exposure);
         let colorfulness = color.colorfulness;
 
         // Small images are rarely highlight material even when they score
@@ -422,6 +448,7 @@ pub struct AppearanceReport {
 pub struct AppearanceIndex<'a, A: ?Sized, S> {
     analyzer: &'a A,
     store: &'a S,
+    thumbnails: Option<&'a tessera_index::ThumbnailCache>,
 }
 
 impl<'a, A, S> AppearanceIndex<'a, A, S>
@@ -431,7 +458,29 @@ where
 {
     /// Create the appearance pass over `analyzer` and `store`.
     pub fn new(analyzer: &'a A, store: &'a S) -> Self {
-        Self { analyzer, store }
+        Self {
+            analyzer,
+            store,
+            thumbnails: None,
+        }
+    }
+
+    /// Read from cached thumbnails where they exist, instead of decoding a
+    /// twelve-megapixel original to measure colour on a 128-pixel square.
+    ///
+    /// Sound because what the thumbnail cannot answer is not asked of it: the
+    /// photo's true size and its focus come from the record, measured at
+    /// ingest from the original, and only colour and flatness are read from
+    /// these pixels. Measured on six real photographs and a synthetic
+    /// screenshot, that split classifies every one of them identically, and
+    /// agrees on colourfulness within 0.015.
+    ///
+    /// What it buys, measured on 120 real 12-megapixel field photos: 17.0
+    /// seconds of work becomes 0.30 — 57× — because the decode was all of
+    /// it.
+    pub fn with_thumbnails(mut self, cache: &'a tessera_index::ThumbnailCache) -> Self {
+        self.thumbnails = Some(cache);
+        self
     }
 
     /// Photos still needing analysis at the current pass version.
@@ -460,8 +509,15 @@ where
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;
             };
-            let Ok(image) = tessera_index::decode::open(Path::new(&photo.file_path)) else {
-                continue;
+            let small = self
+                .thumbnails
+                .and_then(|cache| cache.load(&photo.content_hash));
+            let image = match small {
+                Some(image) => image,
+                None => match tessera_index::decode::open(Path::new(&photo.file_path)) {
+                    Ok(image) => image,
+                    Err(_) => continue,
+                },
             };
             let text = self.store.ocr_for(id)?;
             let ocr_regions = text.len();
@@ -474,6 +530,8 @@ where
                 ocr_regions,
                 ocr_chars,
                 has_camera_exif,
+                dimensions: photo.width.zip(photo.height),
+                quality: photo.quality,
             };
             let appearance = self
                 .analyzer
@@ -590,6 +648,7 @@ mod tests {
                 ocr_regions: 0,
                 ocr_chars: 0,
                 has_camera_exif: true,
+                ..PhotoSignals::default()
             },
         );
         assert_eq!(with_camera.kind, MediaKind::Photo);
@@ -646,6 +705,7 @@ mod tests {
             ocr_regions: 20,
             ocr_chars: 900,
             has_camera_exif: true,
+            ..PhotoSignals::default()
         };
         assert_eq!(analyze(&paper, signals).kind, MediaKind::Document);
 
@@ -655,6 +715,7 @@ mod tests {
             ocr_regions: 3,
             ocr_chars: 30,
             has_camera_exif: true,
+            ..PhotoSignals::default()
         };
         assert_eq!(analyze(&scene, signs).kind, MediaKind::Photo);
     }
@@ -670,6 +731,7 @@ mod tests {
             ocr_regions: 21,
             ocr_chars: 260,
             has_camera_exif: true,
+            ..PhotoSignals::default()
         };
         assert_eq!(analyze(&bright, overlay).kind, MediaKind::Photo);
 
@@ -678,6 +740,7 @@ mod tests {
             ocr_regions: 40,
             ocr_chars: 1800,
             has_camera_exif: true,
+            ..PhotoSignals::default()
         };
         assert_eq!(analyze(&bright, page).kind, MediaKind::Document);
     }

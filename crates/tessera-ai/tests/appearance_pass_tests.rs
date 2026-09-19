@@ -230,3 +230,60 @@ fn the_embedding_tagger_drives_the_object_pass_end_to_end() {
     // And the tags are searchable, which is the whole point.
     assert_eq!(store.search("red", 10).unwrap(), vec![red]);
 }
+
+#[test]
+fn the_pass_reads_colour_from_a_thumbnail_and_focus_from_the_original() {
+    // A twelve-megapixel photograph is decoded once, at ingest, to measure
+    // focus and make a thumbnail. Decoding it again to sample colour on a
+    // 128-pixel square is work nobody asked for — but the answer has to be
+    // the same answer, and two of the numbers cannot come from a thumbnail.
+    use tessera_core::Quality;
+    use tessera_index::ThumbnailCache;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open_in_memory().unwrap();
+    let path = dir.path().join("big.png");
+    photo_like(&path, [90, 150, 90], 4242);
+    let original = image::open(&path).unwrap();
+
+    let hash = ContentHash::from_bytes([77; 32]);
+    let mut new = NewPhoto::new(hash, path.to_string_lossy().to_string(), "image/png");
+    // What ingest recorded from the original: its true size and its focus.
+    new.width = Some(4000);
+    new.height = Some(3000);
+    new.quality = Some(Quality::new(0.83, 0.71, 1.0));
+    let id = store.insert_photo(&new).unwrap();
+    store
+        .add_exif(id, &[tessera_core::ExifEntry::new("Make", "Pixel")])
+        .unwrap();
+
+    let cache = ThumbnailCache::new(dir.path().join("thumbs"), 384);
+    cache.ensure_from_image(&hash, &original).unwrap();
+
+    let analyzer = PixelAnalyzer::new();
+    let report = AppearanceIndex::new(&analyzer, &store)
+        .with_thumbnails(&cache)
+        .index_pending(10)
+        .unwrap();
+    assert_eq!(report.analyzed, 1);
+
+    let appearance = store.appearance_for(id).unwrap().unwrap();
+    // Focus is the original's measurement, not the thumbnail's — a downscale
+    // reads sharper than the frame it came from, measured at +0.05 to +0.32.
+    assert!(
+        (appearance.sharpness - 0.83).abs() < 0.001,
+        "sharpness came from the wrong pixels: {}",
+        appearance.sharpness
+    );
+    assert!((appearance.exposure - 0.71).abs() < 0.001);
+    // And the photo is still scored as the twelve-megapixel frame it is: the
+    // resolution factor must not see a 384-pixel thumbnail and mark a real
+    // photograph down as a saved web image.
+    assert!(
+        appearance.aesthetic > 0.5,
+        "a 12MP photo was scored as a thumbnail: {}",
+        appearance.aesthetic
+    );
+    assert_eq!(appearance.kind, MediaKind::Photo);
+    assert!(!appearance.colors.is_empty());
+}
