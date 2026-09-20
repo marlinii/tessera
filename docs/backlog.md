@@ -144,6 +144,19 @@ the photo's true size comes from the record.
   the spec, and not before.
 - **Live Photos** — pairing a still with its motion clip needs video ingest.
 
+### 12. A pass run by a stand-in was indistinguishable from a finished one — done
+Found while testing: a plain build has no OCR or CLIP model, so the stand-ins
+read every photo, found nothing, and marked the work done — and because the
+real ocrs reader shipped with the same pass version as the stand-in, installing
+it later changed nothing. The library would have stayed silently textless
+forever.
+
+Each pass now records which provider produced its facts and redoes the work
+when that changes, the same way the decode seam treats decoders. The daemon
+names every provider at startup, `/api/enrichment` reports them, and the
+header says "N passes without a model" — reachable even with nothing pending,
+which is the state such a library ends in.
+
 ## Next, from this round
 
 - **The photo modal does not say which burst frame it is looking at** beyond a
