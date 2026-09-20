@@ -201,7 +201,7 @@ where
                 // A placeholder captioner describes colours, not content.
                 // Letting that into a summary would dress up a stand-in as an
                 // observation about the owner's life.
-                if !caption.model.starts_with("mock") {
+                if !crate::is_stand_in(&caption.model) {
                     words.extend(caption_words(&caption.text));
                 }
             }

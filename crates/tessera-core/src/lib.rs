@@ -21,6 +21,7 @@ pub mod job;
 pub mod model;
 pub mod ocr;
 pub mod policy;
+pub mod provider;
 pub mod quality;
 pub mod source;
 pub mod store;
@@ -48,6 +49,7 @@ pub use model::{
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
 pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};
+pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};

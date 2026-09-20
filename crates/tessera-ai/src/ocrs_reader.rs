@@ -79,6 +79,10 @@ impl OcrsReader {
 }
 
 impl OcrReader for OcrsReader {
+    fn provider(&self) -> &str {
+        "ocrs"
+    }
+
     fn read_text(&self, _path: &Path, image: &DynamicImage) -> Result<Vec<NewOcrRegion>> {
         let rgb = image.to_rgb8();
         let source = ImageSource::from_bytes(rgb.as_raw(), rgb.dimensions()).map_err(ocrs_error)?;

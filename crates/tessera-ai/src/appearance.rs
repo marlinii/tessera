@@ -124,6 +124,15 @@ pub struct PhotoSignals {
 /// The default implementation is [`PixelAnalyzer`]; a learned scorer is the
 /// obvious swap (spec §12).
 pub trait AppearanceAnalyzer {
+    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    ///
+    /// Required, and deliberately not defaulted: the library redoes a pass
+    /// whose provider changed, which only works if every provider says who it
+    /// is. A name beginning with `mock` marks a stand-in, so the library can
+    /// say so rather than presenting its output as the real thing
+    /// ([`crate::is_stand_in`]).
+    fn provider(&self) -> &str;
+
     /// The appearance-pass revision. Bumping it marks every stored analysis
     /// stale, so a better scorer re-runs the library with no re-ingest.
     fn pass_version(&self) -> i64 {
@@ -159,6 +168,12 @@ impl PixelAnalyzer {
 }
 
 impl AppearanceAnalyzer for PixelAnalyzer {
+    fn provider(&self) -> &str {
+        // Not a stand-in: measuring colour and focus from pixels is the real
+        // implementation, and a learned scorer (spec §12) would be another.
+        "pixel"
+    }
+
     fn analyze(
         &self,
         _path: &Path,

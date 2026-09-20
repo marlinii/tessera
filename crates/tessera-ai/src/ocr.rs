@@ -15,6 +15,15 @@ use tessera_core::{NewOcrRegion, OcrStore, PhotoId, PhotoStore, Result, Sensitiv
 /// Reads text out of an image. The production implementation is an OCR model
 /// (ocrs-class, pure Rust on CPU); providers are swappable per spec §12.
 pub trait OcrReader {
+    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    ///
+    /// Required, and deliberately not defaulted: the library redoes a pass
+    /// whose provider changed, which only works if every provider says who it
+    /// is. A name beginning with `mock` marks a stand-in, so the library can
+    /// say so rather than presenting its output as the real thing
+    /// ([`crate::is_stand_in`]).
+    fn provider(&self) -> &str;
+
     /// The OCR-pass revision. Bumping it marks previous scans stale, so a
     /// stronger model — or a stricter filter on what counts as text — re-reads
     /// the whole library with no re-ingest.
@@ -49,6 +58,10 @@ impl MockOcrReader {
 }
 
 impl OcrReader for MockOcrReader {
+    fn provider(&self) -> &str {
+        "mock-ocr"
+    }
+
     fn read_text(&self, path: &Path, _image: &DynamicImage) -> Result<Vec<NewOcrRegion>> {
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
         let mut out = Vec::new();

@@ -24,6 +24,15 @@ const MIN_CONFIDENCE: f32 = 0.05;
 /// Detects objects in an image, producing labeled detections. The production
 /// implementation is a YOLO-class model; providers are swappable per spec §12.
 pub trait ObjectDetector {
+    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    ///
+    /// Required, and deliberately not defaulted: the library redoes a pass
+    /// whose provider changed, which only works if every provider says who it
+    /// is. A name beginning with `mock` marks a stand-in, so the library can
+    /// say so rather than presenting its output as the real thing
+    /// ([`crate::is_stand_in`]).
+    fn provider(&self) -> &str;
+
     /// The object-pass revision. Bumping it marks previous scans stale, so a
     /// stronger model re-detects over the whole library with no re-ingest.
     fn pass_version(&self) -> i64 {
@@ -55,6 +64,10 @@ impl MockObjectDetector {
 }
 
 impl ObjectDetector for MockObjectDetector {
+    fn provider(&self) -> &str {
+        "mock-objects"
+    }
+
     fn detect(&self, path: &Path, _image: &DynamicImage) -> Result<Vec<NewTag>> {
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
         let mut out = Vec::new();

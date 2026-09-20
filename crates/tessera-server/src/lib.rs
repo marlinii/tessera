@@ -10,6 +10,7 @@ mod enrich;
 mod events;
 mod mcp;
 mod passes;
+pub mod providers;
 mod state;
 mod watch;
 mod workshop;

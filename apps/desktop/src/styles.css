@@ -893,6 +893,10 @@ button:disabled {
   text-decoration: underline;
 }
 
+.statlink.warn {
+  color: var(--accent-2);
+}
+
 /* What the library is working on, pass by pass. */
 .enrichment {
   padding: 8px 14px 10px;
@@ -1068,4 +1072,9 @@ button:disabled {
 .unreadable-why {
   font-size: 10px;
   color: var(--muted);
+}
+
+/* A pass with no real model behind it: said plainly, not hidden. */
+.enrich-note.stand-in {
+  color: var(--accent-2);
 }

@@ -21,6 +21,15 @@ const CLUSTER_THRESHOLD: f32 = 0.6;
 /// per spec §12. **Off by default**: the daemon only runs this pass when the
 /// owner opted in and supplied a detector.
 pub trait FaceDetector {
+    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    ///
+    /// Required, and deliberately not defaulted: the library redoes a pass
+    /// whose provider changed, which only works if every provider says who it
+    /// is. A name beginning with `mock` marks a stand-in, so the library can
+    /// say so rather than presenting its output as the real thing
+    /// ([`crate::is_stand_in`]).
+    fn provider(&self) -> &str;
+
     /// The face-pass revision. Bumping it marks previous scans stale, so a
     /// stronger model re-detects over the whole library with no re-ingest.
     fn pass_version(&self) -> i64 {
@@ -82,6 +91,10 @@ fn identity_embedding(token: &str) -> Vec<f32> {
 }
 
 impl FaceDetector for MockFaceDetector {
+    fn provider(&self) -> &str {
+        "mock-faces"
+    }
+
     fn detect(&self, path: &Path, _image: &DynamicImage) -> Result<Vec<NewFace>> {
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
         let mut out = Vec::new();

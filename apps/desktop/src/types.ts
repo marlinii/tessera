@@ -43,6 +43,12 @@ export interface TimelinePage {
 }
 
 /** What the library is still waiting on, pass by pass. */
+/** What is doing a pass's work, and whether it is only a stand-in. */
+export interface ProviderInfo {
+  name: string;
+  stand_in: boolean;
+}
+
 export interface EnrichmentStatus {
   pending: {
     embedding: number;
@@ -53,6 +59,15 @@ export interface EnrichmentStatus {
     captions: number;
   };
   total_pending: number;
+  /** Which model backs each pass — `faces` is null when faces are off. */
+  providers: {
+    embedding: ProviderInfo;
+    text: ProviderInfo;
+    appearance: ProviderInfo;
+    objects: ProviderInfo;
+    captions: ProviderInfo;
+    faces: ProviderInfo | null;
+  };
   /** In the library, but this build cannot read their pixels. */
   unreadable: number;
 }

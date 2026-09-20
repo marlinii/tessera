@@ -128,6 +128,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    // Who is doing the work, and whether any of it is a stand-in. Said before
+    // the first pass runs, because "0 photos have text" means two completely
+    // different things depending on the answer.
+    tessera_server::providers::report(&state);
+    tessera_server::providers::adopt(&state);
+
     // One worker owns every enrichment pass, so nothing an owner or an agent
     // asks for ever queues behind it (spec §6: rate-limited to keep the
     // desktop usable).

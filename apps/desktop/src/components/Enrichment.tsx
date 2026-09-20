@@ -35,7 +35,13 @@ export function Enrichment({
   /** Photos in the library, as the denominator for "how far along". */
   photos: number;
 }) {
-  const rows = PASSES.filter((p) => status.pending[p.key] > 0 || running === p.key);
+  // A pass with no real model behind it belongs here even when nothing is
+  // pending: "nothing left to do" and "nothing here can do it" look the same
+  // from the outside, and only one of them is finished.
+  const standIns = PASSES.filter((p) => status.providers?.[p.key]?.stand_in);
+  const rows = PASSES.filter(
+    (p) => status.pending[p.key] > 0 || running === p.key || standIns.includes(p),
+  );
   if (rows.length === 0) {
     return (
       <div className="enrichment">
@@ -46,6 +52,7 @@ export function Enrichment({
   return (
     <div className="enrichment">
       {rows.map((p) => {
+        const provider = status.providers?.[p.key];
         const left = status.pending[p.key];
         const done = Math.max(photos - left, 0);
         const share = photos > 0 ? done / photos : 0;
@@ -54,7 +61,13 @@ export function Enrichment({
             <div className="enrich-label">
               {running === p.key ? <span className="dot" /> : null}
               {p.label}
-              {p.note ? <span className="enrich-note">{p.note}</span> : null}
+              {provider?.stand_in ? (
+                <span className="enrich-note stand-in" title={`running on ${provider.name}`}>
+                  no model installed — this pass finds nothing
+                </span>
+              ) : p.note ? (
+                <span className="enrich-note">{p.note}</span>
+              ) : null}
             </div>
             <div className="enrich-bar">
               <span style={{ width: `${Math.round(share * 100)}%` }} />

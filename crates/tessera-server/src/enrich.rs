@@ -210,6 +210,11 @@ pub fn status(st: &AppState) -> Value {
     let faces = passes::faces_pending(st);
     let captions = passes::captions_pending(st);
     let unreadable = tessera_core::DecodeStore::unreadable_count(st.store.as_ref()).unwrap_or(0);
+    // Which of these passes has a real model behind it. A pass run by a
+    // stand-in reports "done" for every photo and finds nothing, which is
+    // indistinguishable from a library with nothing to find unless the
+    // library says so.
+    let provider = |name: &str| json!({ "name": name, "stand_in": tessera_ai::is_stand_in(name) });
     json!({
         "pending": {
             "embedding": embedding,
@@ -220,6 +225,14 @@ pub fn status(st: &AppState) -> Value {
             "captions": captions,
         },
         "total_pending": embedding + text + appearance + objects + faces + captions,
+        "providers": {
+            "embedding": provider(st.embedder.model_id()),
+            "text": provider(st.ocr.provider()),
+            "appearance": provider(st.appearance.provider()),
+            "objects": provider(st.objects.provider()),
+            "captions": provider(st.captioner.model_id()),
+            "faces": st.faces.as_ref().map(|f| provider(f.provider())),
+        },
         // Not pending — nothing is waiting on these. They are in the library
         // and could not be read, and they will be tried again when the decoder
         // can read them (spec §5.1).

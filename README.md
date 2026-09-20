@@ -25,6 +25,18 @@ With the AI passes (downloads model weights on first run, then cached):
 cargo run --release -p tessera-server --features ai -- ~/tessera.db
 ```
 
+Without those features the passes run on **stand-ins**: weight-free
+implementations that let the whole pipeline be verified without downloads, and
+that find almost nothing. The daemon says so at startup — naming each provider
+and the flag that replaces it — and the app's header says so too, because a
+library enriched by stand-ins otherwise looks exactly like a library whose
+photos contain no text.
+
+Switching later costs nothing but time: each pass records which provider
+produced its facts, so installing a real model re-opens that pass's work and
+the library re-reads itself. Originals are untouched, nothing is re-imported,
+and your own tags, albums and corrections are never touched.
+
 For agents over stdio instead of HTTP:
 
 ```sh

@@ -565,6 +565,13 @@ export default function App() {
     followAgent,
   ]);
 
+  // A pass running on a stand-in finds nothing and reports itself done. The
+  // owner needs a way in to that fact even when there is no work pending —
+  // otherwise an empty library looks finished rather than unequipped.
+  const standIns = Object.values(enrichment?.providers ?? {}).filter(
+    (p) => p?.stand_in,
+  ).length;
+
   // Places and things are both entities; the owner thinks of them as two
   // lists, so the sidebar shows them as two.
   const places = entities.filter((e) => e.kind === 'place');
@@ -668,15 +675,21 @@ export default function App() {
         </form>
         <div className="stats">
           {overview.photos} photos · {overview.albums} albums · {overview.events} events
-          {pending > 0 ? (
+          {pending > 0 || standIns > 0 ? (
             <>
               {' · '}
               <button
-                className="statlink"
+                className={`statlink ${pending === 0 && standIns > 0 ? 'warn' : ''}`}
                 onClick={() => setShowEnrichment(!showEnrichment)}
-                title="What the library is working on"
+                title={
+                  standIns > 0
+                    ? 'Some passes have no real model in this build'
+                    : 'What the library is working on'
+                }
               >
-                {pending} to enrich
+                {pending > 0
+                  ? `${pending} to enrich`
+                  : `${standIns} ${standIns === 1 ? 'pass' : 'passes'} without a model`}
               </button>
             </>
           ) : null}

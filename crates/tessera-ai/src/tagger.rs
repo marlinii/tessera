@@ -244,6 +244,10 @@ struct Label {
 /// Generic over the embedder, so the same logic that runs on real CLIP is
 /// exercised in tests with a deterministic stand-in.
 pub struct EmbeddingTagger<E: ?Sized> {
+    /// Who this tagger is, for the library's record of who did the work: the
+    /// embedder's model id, because that is the thing whose output changes.
+    /// A tagger over a stand-in embedder is a stand-in, and says so.
+    provider: String,
     embedder: Arc<E>,
     labels: Vec<Label>,
     min_probability: f32,
@@ -272,6 +276,7 @@ impl<E: Embedder + ?Sized> EmbeddingTagger<E> {
             });
         }
         Ok(Self {
+            provider: format!("tagger/{}", embedder.model_id()),
             embedder,
             labels,
             min_probability: MIN_PROBABILITY,
@@ -315,6 +320,10 @@ impl<E: Embedder + ?Sized> EmbeddingTagger<E> {
 }
 
 impl<E: Embedder + ?Sized> ObjectDetector for EmbeddingTagger<E> {
+    fn provider(&self) -> &str {
+        &self.provider
+    }
+
     /// A different revision from the mock's, so switching a library onto real
     /// tagging re-tags it rather than leaving the placeholder labels in place.
     fn pass_version(&self) -> i64 {

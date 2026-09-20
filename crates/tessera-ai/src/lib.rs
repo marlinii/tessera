@@ -53,3 +53,39 @@ pub use moondream::MoondreamCaptioner;
 
 #[cfg(feature = "ocr")]
 pub use ocrs_reader::OcrsReader;
+
+/// Whether a provider or model name belongs to a stand-in rather than a real
+/// model.
+///
+/// The stand-ins exist so the whole pipeline — read, store, index, search,
+/// tier — can be verified without downloading weights, and every one of them
+/// names itself `mock-…`. That convention is load-bearing in three places:
+/// the library refuses to let a stand-in's caption describe someone's life,
+/// the interface refuses to present its output as an observation, and the
+/// daemon says out loud which passes have no real model behind them. Keeping
+/// the rule in one function is what stops those three from drifting apart.
+///
+/// Composite providers are split first, so a tagger built on a stand-in
+/// embedder (`tagger/mock-color-v1`) is itself a stand-in.
+pub fn is_stand_in(provider: &str) -> bool {
+    provider
+        .split(['/', '+'])
+        .any(|part| part.starts_with("mock"))
+}
+
+#[cfg(test)]
+mod stand_in_tests {
+    use super::*;
+
+    #[test]
+    fn a_stand_in_is_recognised_however_it_is_wrapped() {
+        assert!(is_stand_in("mock-ocr"));
+        assert!(is_stand_in("mock-caption-v1"));
+        // A real tagger over a stand-in embedder produces stand-in tags.
+        assert!(is_stand_in("tagger/mock-color-v1"));
+
+        assert!(!is_stand_in("ocrs"));
+        assert!(!is_stand_in("pixel"));
+        assert!(!is_stand_in("tagger/openai/clip-vit-base-patch32"));
+    }
+}
