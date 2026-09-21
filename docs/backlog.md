@@ -6,9 +6,9 @@ browser. Nothing here is speculative; each item names what was observed.
 
 Ordered by how much it costs the owner, not by how hard it is.
 
-Items 1–8 and 10 have been built. They are kept below, marked **done**, with
-what the work turned up — several of them found a second bug on the way, and
-those are worth remembering.
+Items 1–8, 10 and 12–19 have been built. They are kept below, marked **done**,
+with what the work turned up — several of them found a second bug on the way,
+and those are worth remembering.
 
 ## Interface
 
@@ -165,20 +165,98 @@ entities was a query per photo per entity, and importing used one core of
 twelve — and all four are fixed and measured. The import went from 4h 01m to
 49m; a timeline page from 509 ms to 3 ms.
 
+### 14. The photo modal could not step through a burst — done
+It knew it was looking at one and said so — "1 of 5 in this burst", whichever
+of the five was open, because it had the size and not the position. The only
+way to the other four was to close the photo, find the tile and expand it.
+
+The frames are a strip under the picture now, in capture order, keeper
+starred, open frame outlined and scrolled into view. Arrows step, the strip
+clicks through, Escape closes — all ignored while the owner is in a text box,
+where an arrow key means "move the cursor". Each step is a real navigation, so
+Back walks the burst too.
+
+**Found on the way:** the details of the frame just left stay on screen while
+the next frame's load, and the correction controls were live over them.
+Stepping fast could have written one frame's assets onto another. The panel
+dims while it is stale and nothing can be written from it until it matches.
+
+### 15. The assets list is flat — done
+460 poles as "index 232 · 1 photo", four hundred times. Where a thing was last
+photographed and when are both in the library already, so `/api/entities`
+carries them — out of the same grouped query, no extra round trip — and the
+view groups by place or by visit, with most-photographed as the third choice.
+Grouping by something the library does not know for a set falls back to the
+plain list rather than printing "Place unknown" over everything.
+
+### 16. A correction could not be undone from the interface — done
+Corrections outlive every rebuild, which is what makes them worth saying and
+what made a wrong one permanent: the only answer was another correction on
+top, with both on the record for good.
+
+`DELETE /api/corrections/:id` withdraws one and rebuilds. It is an undo rather
+than a rebuttal — the corrections that remain are folded from scratch, so what
+comes back is the library's own reading. Verified end to end: a photo
+corrected to "index 213", the thing renamed to "pole 4471", then both undone
+in turn, back to the ticket the filename gave it. Owner-only; agents have no
+tool to withdraw a correction, theirs or anyone else's.
+
+### 17. The burst layer did not know about the vault — done
+Found while building the strip in item 14, which needed `/api/groups/:id` to
+be a list the owner can actually open. `photos_in_group` filtered on neither
+status nor the vault, and `best_in_group` filtered on status only. So the
+frames endpoint returned a photo whose pixels the same daemon answers with a
+404; `group_size` counted it, badging a burst of three visible frames "+3";
+and a vaulted sharpest frame became the keeper — the one photo the owner said
+to hide, standing for the burst in the grid.
+
+### 18. Bursts were grouped during the import and never after it — done
+Grouping ran inside a cheap slice, guarded on the embed pass having just
+claimed something, and that guard is only true while photos are still
+arriving. Measured on a 33-photo import holding bursts of 3, 5 and 7: both
+`bursts_grouped` events arrived before `scan_complete`, and a frame that
+landed after the last walk was never put in its burst — four frames instead of
+five, for good, until an unrelated later photo repaired it.
+
+It is a whole-library walk like the brain rebuild, so it runs where that runs:
+when the worker settles, and every `BRAIN_INTERVAL` during long runs. That
+also answers the cost this file flagged last round — the walk no longer
+repeats per embed batch, which at 50,000 photos was a full walk every 64
+photos — and a daemon restart now regroups a library an older build left
+half-grouped. The cost is promptness: during a long captioning run bursts
+collapse within `BRAIN_INTERVAL` rather than within seconds.
+
+### 19. A folder was announced as walked before the walk was recorded — done
+`cargo test --workspace` failed one run in four on a loaded machine, on an
+assertion that a watched folder remembers when it was walked. Not the test's
+fault: `scan_folder` sent `ScanComplete` and only then spawned the write that
+records `last_scanned_at`, leaving a window the width of a blocking-pool
+queue. `ScanComplete` is what everything else waits on before asking what the
+walk did, and in that window the library answers "never walked" about a folder
+it has just finished walking. The write goes first now.
+
 ## Next, from this round
 
-- **The photo modal does not say which burst frame it is looking at** beyond a
-  badge; there is no way to step through a burst inside the modal.
-- **The assets list is flat.** With 460 poles, "index 232 · 1 photo" repeated
-  400 times wants grouping by visit or by place, not just a filter box.
-- **A correction cannot be undone from the interface.** The corrections are
-  recorded and listable (`/api/corrections`), but nothing shows them, so a
-  mistaken correction can only be fixed by making another one.
+- **The vault hides pixels, not facts.** Measured: `/api/timeline` and
+  `/api/search` both list a vaulted photo by path, and `/api/photos/:id`
+  serves its whole record — location, EXIF, OCR text, captions — while
+  `/api/photos/:id/thumb` and `/file` answer 404. So the grid draws a tile
+  with a hole in it, and everything the library learned about a vaulted photo
+  is served to anything that can reach the daemon. MCP, the brain and the
+  rollups are scrupulous about this; the owner's own HTTP API is the hole.
+  Design Law 6 says vaulted photos do not exist to "agents, search, exports,
+  and the brain", and search is on that list. Not changed here because the
+  question underneath it is a product decision: does the owner's own timeline
+  show the vault behind a lock, or not at all? The spec says unvaulting is an
+  owner act in the GUI, which means the GUI has to show it *somewhere*.
+- **Undoing a face's first name leaves the label.** Naming a face is the one
+  correction that also writes outside the corrections table. Undo restores the
+  previous name when there was one; a cluster named for the first time has no
+  earlier name, and the store has no way to make one anonymous again. Faces
+  are opt-in, off by default and still behind a mock detector, so nothing
+  reaches this today.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.
-- **Burst grouping walks the whole library** every time a fast pass does work.
-  Not the bottleneck at 50k, but the one part of the scheduler whose cost grows
-  with the library rather than the batch.
 - **Geocoding disagrees with the overlay** on rural photos: the library says
   "Cape Girardeau" where the burnt-in text says "Marble Hill, Bollinger
   County", because the bundled dataset only knows cities of 15,000+. The photo
