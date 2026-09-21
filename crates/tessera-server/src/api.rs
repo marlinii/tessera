@@ -746,12 +746,17 @@ async fn list_entities(
         let rows = store.entity_photo_counts(kind, needle.as_deref(), limit)?;
         Ok(rows
             .into_iter()
-            .map(|(entity, photos)| {
+            .map(|t| {
                 json!({
-                    "id": entity.id.0,
-                    "kind": entity.kind.as_str(),
-                    "label": entity.label,
-                    "photos": photos,
+                    "id": t.entity.id.0,
+                    "kind": t.entity.kind.as_str(),
+                    "label": t.entity.label,
+                    "photos": t.photos,
+                    // Where and when it was last seen: what a list of four
+                    // hundred poles needs to be anything but four hundred
+                    // rows that look alike.
+                    "last_seen": t.last_seen.map(|t| t.0),
+                    "place": t.place,
                 })
             })
             .collect::<Vec<_>>())

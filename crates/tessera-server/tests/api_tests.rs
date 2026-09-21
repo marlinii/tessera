@@ -1616,6 +1616,67 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
 }
 
 #[tokio::test]
+async fn a_thing_says_where_and_when_it_was_last_seen() {
+    use tessera_core::{BrainStore, EntityKind};
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let pole = store.put_entity(EntityKind::Object, "index 4471").unwrap();
+
+    // One pole, three visits, two towns — and the visits are inserted out of
+    // order, so nothing can pass by accident of row order.
+    let day = 86_400_000i64;
+    let base = 1_740_787_200_000i64;
+    for (seed, when, place) in [
+        (1u8, base + day, "Marble Hill"),
+        (2, base + 3 * day, "Cape Girardeau"),
+        (3, base, "Marble Hill"),
+    ] {
+        let mut np = photo(seed, &format!("/lib/visit{seed}.jpg"));
+        np.taken_at = Some(Timestamp(when));
+        let id = store.insert_photo(&np).unwrap();
+        store
+            .set_location(
+                id,
+                &Location {
+                    place_name: Some(place.to_string()),
+                    ..Location::default()
+                },
+            )
+            .unwrap();
+        store.add_appearance(pole, id, 1.0).unwrap();
+    }
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    let listed = body_json(
+        router
+            .oneshot(Request::get("/api/entities").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+    let e = &listed["entities"][0];
+    assert_eq!(e["label"], "index 4471");
+    assert_eq!(e["photos"], 3);
+    assert_eq!(
+        e["last_seen"].as_i64().unwrap(),
+        base + 3 * day,
+        "the last visit, not the first or whichever row came back first"
+    );
+    // The place travels with that same visit: a bare column beside one MAX()
+    // is answered from the row that produced the maximum, so this is where
+    // the pole was last photographed rather than an arbitrary one of its
+    // towns.
+    assert_eq!(e["place"], "Cape Girardeau");
+}
+
+#[tokio::test]
 async fn a_correction_can_be_taken_back() {
     const MARCH: i64 = 1_740_787_200_000;
     let ms = |day: i64, hour: i64| MARCH + (day - 1) * 86_400_000 + hour * 3_600_000;
