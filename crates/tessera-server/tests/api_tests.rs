@@ -1616,6 +1616,91 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
 }
 
 #[tokio::test]
+async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
+    use tessera_core::Quality;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    // Four frames of one burst. The third is the sharpest — and the owner has
+    // vaulted it, which is the hard case: the frame the library would have
+    // chosen is the one it is not allowed to mention.
+    let base = 1_740_787_200_000i64;
+    let mut frames = Vec::new();
+    for i in 0..4u8 {
+        let mut p = photo(i + 1, &format!("/lib/vaulted_burst_{i}.jpg"));
+        p.taken_at = Some(Timestamp(base + i64::from(i) * 2_000));
+        p.quality = Some(Quality::new(if i == 2 { 0.99 } else { 0.2 }, 0.5, 1.0));
+        p.vaulted = i == 2;
+        frames.push(store.insert_photo(&p).unwrap());
+    }
+    for id in &frames {
+        store.set_live_photo_pair(*id, "burst:v").unwrap();
+    }
+    let visible: Vec<i64> = frames
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 2)
+        .map(|(_, f)| f.0)
+        .collect();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    // Asking for the burst by name gives back the frames that exist, and the
+    // vaulted one is not among them (Design Law 6).
+    let group = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/groups/burst:v")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let ids: Vec<i64> = group["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, visible, "a vaulted frame is not one of the frames");
+
+    // And the burst does not count it either. A badge reading "+3" over a
+    // burst the owner can only open three of is the vault leaking as
+    // arithmetic: the number is how many there are, so it is three.
+    for p in group["photos"].as_array().unwrap() {
+        assert_eq!(p["group_size"], 3, "{p}");
+    }
+
+    // The keeper is the best frame the owner can actually see. The sharpest
+    // one is vaulted, so the burst is represented by the next best.
+    let keepers: Vec<i64> = group["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["group_best"] == true)
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        keepers.len(),
+        1,
+        "exactly one frame stands for the burst, {keepers:?}"
+    );
+    assert!(
+        !keepers.contains(&frames[2].0),
+        "a vaulted frame never stands for the burst"
+    );
+}
+
+#[tokio::test]
 async fn the_daemon_serves_the_app_and_the_api_on_one_port() {
     // A built GUI, as `npm run build` would leave it.
     let dir = tempfile::tempdir().unwrap();

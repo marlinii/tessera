@@ -629,8 +629,13 @@ impl PhotoStore for SqliteStore {
                 // an ORDER BY, SQLite may hand back the frames in any order,
                 // and a burst of equally good frames would get an arbitrary —
                 // and unstable — keeper.
+                // `vaulted = 0`, because the keeper is the frame that
+                // stands for the burst in the grid and in every tool that
+                // mentions it. A vaulted frame standing there would be the
+                // vault showing through the one photo it is not allowed to
+                // show (Design Law 6).
                 "SELECT {PHOTO_COLS} FROM photo
-                 WHERE live_photo_pair_id = ?1 AND status = 'active'
+                 WHERE live_photo_pair_id = ?1 AND status = 'active' AND vaulted = 0
                  ORDER BY taken_at, id"
             ))
             .map_err(Error::storage)?;
@@ -653,7 +658,14 @@ impl PhotoStore for SqliteStore {
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>> {
         let conn = self.lock();
         let mut stmt = conn
-            .prepare("SELECT id FROM photo WHERE live_photo_pair_id = ?1 ORDER BY taken_at, id")
+            .prepare(
+                // The same two conditions as `best_in_group`, for the same
+                // reason: this list is both what the burst opens into and, by
+                // its length, how big the burst says it is.
+                "SELECT id FROM photo
+                 WHERE live_photo_pair_id = ?1 AND status = 'active' AND vaulted = 0
+                 ORDER BY taken_at, id",
+            )
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([group], |r| r.get::<_, i64>(0))
