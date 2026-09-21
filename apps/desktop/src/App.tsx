@@ -828,6 +828,7 @@ export default function App() {
           id={selected}
           albums={albums}
           onClose={() => select(null)}
+          onOpen={select}
           onChanged={() => {
             refreshOverview();
             loadAlbums();

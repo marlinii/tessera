@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from '../api';
-import type { Album, PhotoDetails } from '../types';
+import type { Album, PhotoDetails, PhotoSummary } from '../types';
 import { href } from '../route';
 import { Link } from './Link';
 
@@ -32,17 +32,25 @@ export function PhotoDetail({
   albums,
   onClose,
   onChanged,
+  onOpen,
 }: {
   id: number;
   albums: Album[];
   onClose: () => void;
   onChanged: () => void;
+  /** Open a different photo in place — the burst's other frames. */
+  onOpen: (id: number) => void;
 }) {
   const [details, setDetails] = useState<PhotoDetails | null>(null);
   const [addTo, setAddTo] = useState<number | ''>('');
   const [allText, setAllText] = useState(false);
   const [saving, setSaving] = useState(false);
   const [newAsset, setNewAsset] = useState('');
+  // The frames of the burst this photo is one of, kept beside the details
+  // rather than inside them: stepping to the next frame reloads the details,
+  // and the strip the owner is clicking through must not blink out each time.
+  const [burst, setBurst] = useState<{ group: string; frames: PhotoSummary[] } | null>(null);
+  const here = useRef<HTMLButtonElement | null>(null);
 
   // A caption from the stand-in captioner describes nothing — it is what the
   // library says when no describer is installed, and showing it as a
@@ -75,6 +83,75 @@ export function PhotoDetail({
     };
   }, [id]);
 
+  // Whether what is on screen describes the photo on screen. The details of
+  // the frame just left stay up while the next frame's arrive — a blank panel
+  // on every arrow press would be worse — but they are the wrong photo's
+  // facts for a moment, so nothing may be written from them.
+  const fresh = details !== null && details.photo.id === id;
+
+  // Which burst to fetch. Keyed on the burst rather than the photo, so
+  // stepping within one asks the daemon nothing.
+  const groupId = details?.group && details.group.size > 1 ? details.group.id : null;
+
+  useEffect(() => {
+    if (groupId === null) {
+      setBurst(null);
+      return;
+    }
+    let live = true;
+    api
+      .group(groupId)
+      .then((r) => {
+        if (live) setBurst({ group: groupId, frames: r.photos });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [groupId]);
+
+  const frames = burst?.group === groupId ? burst.frames : [];
+  const at = frames.findIndex((f) => f.id === id);
+
+  const step = useCallback(
+    (delta: number): void => {
+      if (at < 0) return;
+      const next = frames[at + delta];
+      if (next) onOpen(next.id);
+    },
+    [at, frames, onOpen],
+  );
+
+  // Escape closes; the arrows walk the burst. Both are ignored while the
+  // owner is in a text box, where an arrow key means "move the cursor" and
+  // taking it would make the correction field unusable.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      const tag = (e.target as HTMLElement | null)?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (frames.length < 2) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        step(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        step(1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [frames.length, step, onClose]);
+
+  // A burst of forty frames is wider than the strip; the frame being looked
+  // at should be the one in view.
+  useEffect(() => {
+    here.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [id, frames.length]);
+
   const onAdd = (): void => {
     if (addTo === '') return;
     api
@@ -92,7 +169,7 @@ export function PhotoDetail({
    * every later rebuild: recognition does not get to overrule the owner.
    */
   const setAssets = (labels: string[]): void => {
-    if (!details) return;
+    if (!details || !fresh) return;
     setSaving(true);
     api
       .correctPhotoAssets(id, labels)
@@ -108,8 +185,55 @@ export function PhotoDetail({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <img className="detail-img" src={api.fileUrl(id)} alt="" />
-        <div className="detail-side">
+        <div className="detail-main">
+          <img className="detail-img" src={api.fileUrl(id)} alt="" />
+          {frames.length > 1 ? (
+            <div className="burststrip">
+              <button
+                className="burstnav"
+                onClick={() => step(-1)}
+                disabled={at <= 0}
+                title="Previous frame (←)"
+                aria-label="Previous frame"
+              >
+                ‹
+              </button>
+              <div className="burstframes">
+                {frames.map((f, i) => (
+                  <button
+                    key={f.id}
+                    ref={f.id === id ? here : null}
+                    className={`burstframe${f.id === id ? ' here' : ''}${
+                      f.group_best ? ' keeper' : ''
+                    }`}
+                    onClick={() => onOpen(f.id)}
+                    aria-current={f.id === id}
+                    title={
+                      f.group_best
+                        ? `Frame ${i + 1} — the sharpest of this burst`
+                        : `Frame ${i + 1}`
+                    }
+                  >
+                    <img loading="lazy" src={api.thumbUrl(f.id)} alt="" />
+                  </button>
+                ))}
+              </div>
+              <button
+                className="burstnav"
+                onClick={() => step(1)}
+                disabled={at < 0 || at >= frames.length - 1}
+                title="Next frame (→)"
+                aria-label="Next frame"
+              >
+                ›
+              </button>
+              <span className="burstcount">
+                {at >= 0 ? `${at + 1} / ${frames.length}` : `${frames.length} frames`}
+              </span>
+            </div>
+          ) : null}
+        </div>
+        <div className={`detail-side${fresh ? '' : ' stale'}`}>
           <button className="close" onClick={onClose} aria-label="Close">
             ×
           </button>
@@ -120,7 +244,9 @@ export function PhotoDetail({
                 <span className={`kindbadge ${details.group.best_id === id ? 'best' : ''}`}>
                   {details.group.best_id === id
                     ? `sharpest of ${details.group.size}`
-                    : `1 of ${details.group.size} in this burst`}
+                    : at >= 0
+                      ? `frame ${at + 1} of ${details.group.size}`
+                      : `one of ${details.group.size} in this burst`}
                 </span>
               ) : null}
               {details.derived_from ? (
@@ -160,7 +286,7 @@ export function PhotoDetail({
                     <Link to={href({ kind: 'asset', id: e.id })}>{e.label}</Link>
                     <button
                       className="assetdrop"
-                      disabled={saving}
+                      disabled={saving || !fresh}
                       title={`Not ${e.label} — remove it from this photo`}
                       aria-label={`Remove ${e.label}`}
                       onClick={() =>
@@ -185,7 +311,7 @@ export function PhotoDetail({
                     value={newAsset}
                     onChange={(e) => setNewAsset(e.target.value)}
                     placeholder={assets.length > 0 ? 'and also…' : 'pole 4471…'}
-                    disabled={saving}
+                    disabled={saving || !fresh}
                   />
                 </form>
               </div>

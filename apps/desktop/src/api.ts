@@ -62,6 +62,16 @@ export const api = {
   highlights: (limit = 60): Promise<PhotoSummary[]> => getJson(`/api/highlights?limit=${limit}`),
   colors: (limit = 12): Promise<ColorCount[]> => getJson(`/api/colors?limit=${limit}`),
   photo: (id: number): Promise<PhotoDetails> => getJson(`/api/photos/${id}`),
+  /**
+   * Every frame of one burst, in capture order, with the keeper marked.
+   *
+   * The timeline shows a burst as a single tile and the modal opens on one
+   * frame; this is what both of them are standing in front of. The count
+   * comes from here rather than from whatever the page happened to hold,
+   * because a burst straddles a page boundary often enough to matter.
+   */
+  group: (group: string): Promise<{ photos: PhotoSummary[] }> =>
+    getJson(`/api/groups/${encodeURIComponent(group)}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
   thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,
   albums: (): Promise<Album[]> => getJson('/api/albums'),
