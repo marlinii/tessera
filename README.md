@@ -84,6 +84,12 @@ Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
 - **Reachability is not authority.** The daemon binds loopback and refuses
   requests carrying a non-local origin.
 
+## Scale
+
+`docs/scale-50k.md` records what a 50,000-photo library costs and what broke
+when one was first run: the import takes 49 minutes, the database 451 MB, the
+thumbnail cache 1.6 GB, and a timeline page 3 ms.
+
 ## Known gaps
 
 What real use has shown is missing, with what was measured rather than
