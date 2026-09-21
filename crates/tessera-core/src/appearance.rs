@@ -138,6 +138,9 @@ pub trait AppearanceStore {
     /// to `limit` (the appearance pass's work list).
     fn photos_needing_appearance(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
+    /// How many photos that is — without building the list.
+    fn count_photos_needing_appearance(&self, pass_version: i64) -> Result<u64>;
+
     /// The best-looking photographs, highest aesthetic score first.
     /// Screenshots, documents, and vaulted photos never appear here — a
     /// highlight reel is photographs the owner would actually show.

@@ -119,15 +119,21 @@ fn work_slice(st: &AppState) -> bool {
 }
 
 /// One batch of each fast pass, in order. Returns whether any did work.
+///
+/// No pass is asked how much work it has left. A run that claims fewer photos
+/// than it asked for has emptied that backlog, which is the only thing the
+/// scheduler needs to know — and counting instead cost 97 ms a pass, twelve
+/// times a slice, once the library reached fifty thousand photos.
 fn cheap_slice(st: &AppState) -> bool {
     let mut worked = false;
 
-    let pending = passes::embed_pending(st);
-    if pending > 0 {
-        let embedded = passes::embed(st, CHEAP_BATCH);
-        worked |= embedded > 0;
-        if embedded > 0 && passes::embed_pending(st) == 0 {
-            let _ = st.events.send(ServerEvent::EmbedComplete { embedded });
+    let embed = passes::embed(st, CHEAP_BATCH);
+    if embed.taken > 0 {
+        worked = true;
+        if drained(embed.taken) && embed.embedded > 0 {
+            let _ = st.events.send(ServerEvent::EmbedComplete {
+                embedded: embed.embedded,
+            });
         }
     }
 
@@ -140,12 +146,13 @@ fn cheap_slice(st: &AppState) -> bool {
         }
     }
 
-    let pending = passes::ocr_pending(st);
-    if pending > 0 {
-        let _ = st.events.send(ServerEvent::OcrStarted { pending });
-        let report = passes::ocr(st, CHEAP_BATCH);
-        worked |= report.scanned > 0;
-        if report.scanned > 0 && passes::ocr_pending(st) == 0 {
+    let report = passes::ocr(st, CHEAP_BATCH);
+    if report.taken > 0 {
+        let _ = st.events.send(ServerEvent::OcrStarted {
+            pending: report.taken,
+        });
+        worked = true;
+        if drained(report.taken) {
             let _ = st.events.send(ServerEvent::OcrComplete {
                 scanned: report.scanned,
                 with_text: report.with_text,
@@ -154,12 +161,13 @@ fn cheap_slice(st: &AppState) -> bool {
         }
     }
 
-    let pending = passes::appearance_pending(st);
-    if pending > 0 {
-        let _ = st.events.send(ServerEvent::AppearanceStarted { pending });
-        let report = passes::appearance(st, CHEAP_BATCH);
-        worked |= report.analyzed > 0;
-        if report.analyzed > 0 && passes::appearance_pending(st) == 0 {
+    let report = passes::appearance(st, CHEAP_BATCH);
+    if report.taken > 0 {
+        let _ = st.events.send(ServerEvent::AppearanceStarted {
+            pending: report.taken,
+        });
+        worked = true;
+        if drained(report.taken) {
             let _ = st.events.send(ServerEvent::AppearanceComplete {
                 analyzed: report.analyzed,
                 screenshots: report.screenshots,
@@ -169,12 +177,13 @@ fn cheap_slice(st: &AppState) -> bool {
         }
     }
 
-    let pending = passes::objects_pending(st);
-    if pending > 0 {
-        let _ = st.events.send(ServerEvent::ObjectsStarted { pending });
-        let report = passes::objects(st, CHEAP_BATCH);
-        worked |= report.scanned > 0;
-        if report.scanned > 0 && passes::objects_pending(st) == 0 {
+    let report = passes::objects(st, CHEAP_BATCH);
+    if report.taken > 0 {
+        let _ = st.events.send(ServerEvent::ObjectsStarted {
+            pending: report.taken,
+        });
+        worked = true;
+        if drained(report.taken) {
             let _ = st.events.send(ServerEvent::ObjectsComplete {
                 scanned: report.scanned,
                 tagged: report.tagged,
@@ -183,12 +192,13 @@ fn cheap_slice(st: &AppState) -> bool {
         }
     }
 
-    let pending = passes::faces_pending(st);
-    if pending > 0 {
-        let _ = st.events.send(ServerEvent::FacesStarted { pending });
-        let report = passes::faces(st, CHEAP_BATCH);
-        worked |= report.scanned > 0;
-        if report.scanned > 0 && passes::faces_pending(st) == 0 {
+    let report = passes::faces(st, CHEAP_BATCH);
+    if report.taken > 0 {
+        let _ = st.events.send(ServerEvent::FacesStarted {
+            pending: report.taken,
+        });
+        worked = true;
+        if drained(report.taken) {
             let _ = st.events.send(ServerEvent::FacesComplete {
                 scanned: report.scanned,
                 faces: report.faces,
@@ -200,9 +210,33 @@ fn cheap_slice(st: &AppState) -> bool {
     worked
 }
 
+/// Whether a run that took this many photos emptied its backlog.
+fn drained(taken: u64) -> bool {
+    (taken as usize) < CHEAP_BATCH
+}
+
 /// What the library is still waiting on, pass by pass — the honest answer to
 /// "is it done yet", including for the pass that takes days.
+/// How stale a progress number may be before it is worth six table scans.
+const STATUS_TTL: Duration = Duration::from_secs(3);
+
+/// The tally, recomputed at most every [`STATUS_TTL`].
 pub fn status(st: &AppState) -> Value {
+    if let Ok(cache) = st.enrichment.lock() {
+        if let Some((taken, value)) = cache.as_ref() {
+            if taken.elapsed() < STATUS_TTL {
+                return value.clone();
+            }
+        }
+    }
+    let fresh = compute_status(st);
+    if let Ok(mut cache) = st.enrichment.lock() {
+        *cache = Some((Instant::now(), fresh.clone()));
+    }
+    fresh
+}
+
+fn compute_status(st: &AppState) -> Value {
     let embedding = passes::embed_pending(st);
     let text = passes::ocr_pending(st);
     let appearance = passes::appearance_pending(st);

@@ -65,6 +65,13 @@ pub trait OcrStore {
     /// `limit` (the OCR pass's work list).
     fn photos_needing_ocr(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
+    /// How many photos that is — without building the list.
+    ///
+    /// The interface asks this every few seconds while a library enriches.
+    /// Answering it by materialising thirty-seven thousand ids and taking
+    /// their length costs more than the question is worth.
+    fn count_photos_needing_ocr(&self, pass_version: i64) -> Result<u64>;
+
     /// Number of photos with at least one region of recognized text.
     fn photos_with_text(&self) -> Result<u64>;
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 
 import type { Album, BrainEvent, ColorCount, Entity, Person, SourceFolder } from '../types';
 import { href, same, type Route } from '../route';
@@ -13,6 +13,40 @@ const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
 
 /** How many things fit in the sidebar before it becomes a list to scroll. */
 const SIDEBAR_ENTITIES = 6;
+/** The same, for lists that have no natural limit — events grow with use. */
+const SIDEBAR_ROWS = 8;
+
+/**
+ * A sidebar section that does not grow without end.
+ *
+ * A library of a few thousand photos has hundreds of events, and a sidebar
+ * that lists every one of them is a mile long and slow to draw. The rest are
+ * one click away rather than always present.
+ */
+function Section({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  /** Total available, so "+N more" can say how many are hidden. */
+  count: number;
+  children: (limit: number) => ReactNode;
+}) {
+  const [all, setAll] = useState(false);
+  if (count === 0) return null;
+  return (
+    <>
+      <div className="side-h">{title}</div>
+      {children(all ? count : SIDEBAR_ROWS)}
+      {count > SIDEBAR_ROWS ? (
+        <button className="navitem more-link" onClick={() => setAll(!all)}>
+          {all ? 'show fewer' : `+${count - SIDEBAR_ROWS} more`}
+        </button>
+      ) : null}
+    </>
+  );
+}
 
 export function AlbumsPanel({
   albums,
@@ -88,10 +122,9 @@ export function AlbumsPanel({
           </div>
         </>
       ) : null}
-      {events.length > 0 ? (
-        <>
-          <div className="side-h">Events</div>
-          {events.map((e) => (
+      <Section title="Events" count={events.length}>
+        {(limit) =>
+          events.slice(0, limit).map((e) => (
             <Link
               key={e.id}
               to={href({ kind: 'event', id: e.id })}
@@ -99,9 +132,9 @@ export function AlbumsPanel({
             >
               {EVENT_ICONS[e.kind] ?? '📅'} {e.title}
             </Link>
-          ))}
-        </>
-      ) : null}
+          ))
+        }
+      </Section>
       {places.length > 0 ? (
         <>
           <div className="side-h">Places</div>
@@ -135,10 +168,9 @@ export function AlbumsPanel({
           </Link>
         </>
       ) : null}
-      {people.length > 0 ? (
-        <>
-          <div className="side-h">People</div>
-          {people.map((p) => (
+      <Section title="People" count={people.length}>
+        {(limit) =>
+          people.slice(0, limit).map((p) => (
             <Link
               key={p.cluster_id}
               to={href({ kind: 'person', id: p.cluster_id })}
@@ -146,19 +178,23 @@ export function AlbumsPanel({
             >
               👤 {p.display_name ?? `Person ${p.cluster_id}`}
             </Link>
-          ))}
-        </>
-      ) : null}
-      <div className="side-h">Albums</div>
-      {albums.map((a) => (
-        <Link
-          key={a.id}
-          to={href({ kind: 'album', id: a.id })}
-          className={nav({ kind: 'album', id: a.id }, '')}
-        >
-          {a.name}
-        </Link>
-      ))}
+          ))
+        }
+      </Section>
+      <Section title="Albums" count={albums.length}>
+        {(limit) =>
+          albums.slice(0, limit).map((a) => (
+            <Link
+              key={a.id}
+              to={href({ kind: 'album', id: a.id })}
+              className={nav({ kind: 'album', id: a.id }, '')}
+            >
+              {a.name}
+            </Link>
+          ))
+        }
+      </Section>
+      {albums.length === 0 ? <div className="side-h">Albums</div> : null}
       <form className="newalbum" onSubmit={submit}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New album…" />
       </form>

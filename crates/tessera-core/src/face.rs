@@ -84,6 +84,9 @@ pub trait FaceStore {
     /// `pass_version`), up to `limit`.
     fn photos_needing_faces(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
+    /// How many photos that is — without building the list.
+    fn count_photos_needing_faces(&self, pass_version: i64) -> Result<u64>;
+
     /// Every stored face with its embedding and assignment (clustering input).
     fn all_face_embeddings(&self) -> Result<Vec<FaceEmbedding>>;
 

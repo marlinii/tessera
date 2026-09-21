@@ -46,6 +46,13 @@ pub struct AppState {
     /// The object detector backing the tag pass (a mock by default; a
     /// YOLO-class model behind a feature later).
     pub objects: Arc<dyn ObjectDetector + Send + Sync>,
+    /// The last enrichment tally, and when it was taken.
+    ///
+    /// Counting what six passes still owe means six scans of the photo table:
+    /// 581 ms at fifty thousand photos, and the interface asks every time an
+    /// event arrives. The number moves slowly — a batch at a time — so it is
+    /// worth holding for a moment rather than recomputing per caller.
+    pub enrichment: Arc<std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>>,
     /// The analyzer backing the appearance pass (aesthetics, dominant colors,
     /// screenshot/document classification). Weight-free pixel statistics by
     /// default, so unlike the other providers it needs no feature flag.
@@ -88,6 +95,7 @@ impl AppState {
             ocr,
             objects,
             appearance: Arc::new(PixelAnalyzer::new()),
+            enrichment: Arc::new(std::sync::Mutex::new(None)),
             faces: None,
         }
     }

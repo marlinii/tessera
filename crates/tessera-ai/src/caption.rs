@@ -89,6 +89,11 @@ where
             usize::MAX,
         )
     }
+    /// How many that is, without listing them.
+    pub fn pending_count(&self) -> Result<u64> {
+        self.store
+            .count_photos_needing_caption(self.captioner.model_id(), self.captioner.pass_version())
+    }
 
     /// Caption up to `batch` photos missing an up-to-date caption; returns how
     /// many were captioned. Files that can't be decoded are skipped.

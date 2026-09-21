@@ -92,6 +92,13 @@ impl ObjectDetector for MockObjectDetector {
 /// What one run of the object pass did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct ObjectReport {
+    /// How many photos this run claimed from the backlog.
+    ///
+    /// The scheduler needs this and nothing else to know whether there is
+    /// work left: a run that took fewer than it asked for has emptied the
+    /// queue. Counting the backlog instead cost 97 ms a time, twelve times a
+    /// batch, at fifty thousand photos — more than the work it was pacing.
+    pub taken: u64,
     /// Photos scanned (including those with no detections).
     pub scanned: u64,
     /// Photos where at least one object was detected.
@@ -138,13 +145,21 @@ where
         self.store
             .photos_needing_objects(self.detector.pass_version(), usize::MAX)
     }
+    /// How many that is, without listing them.
+    pub fn pending_count(&self) -> Result<u64> {
+        self.store
+            .count_photos_needing_objects(self.detector.pass_version())
+    }
 
     /// Detect over up to `batch` pending photos. Files that can't be decoded
     /// are skipped (they'll retry next pass).
     pub fn index_pending(&self, batch: usize) -> Result<ObjectReport> {
         let version = self.detector.pass_version();
         let ids = self.store.photos_needing_objects(version, batch)?;
-        let mut report = ObjectReport::default();
+        let mut report = ObjectReport {
+            taken: ids.len() as u64,
+            ..ObjectReport::default()
+        };
         for id in ids {
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;

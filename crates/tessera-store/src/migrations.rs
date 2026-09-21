@@ -52,6 +52,9 @@ const MIGRATIONS: &[&str] = &[
     // v16 — library-level facts, starting with the decoder build that made
     //       the pixel-derived layers (spec §5.1).
     include_str!("sql/0016_library_meta.sql"),
+    // v17 — the burst index: a timeline page asks which frames are in each
+    //       burst it shows, and that was a full scan per question.
+    include_str!("sql/0017_group_index.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

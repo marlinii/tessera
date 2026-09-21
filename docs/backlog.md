@@ -157,6 +157,14 @@ names every provider at startup, `/api/enrichment` reports them, and the
 header says "N passes without a model" — reachable even with nothing pending,
 which is the state such a library ends in.
 
+### 13. Nothing had been run past 831 photos — done
+Phase 1's milestone is a 50,000-photo import. Run at last, from a library built
+out of the real one: see `scale-50k.md`. Four things broke — the grid drew
+every tile, a timeline page scanned the library twice per burst, listing
+entities was a query per photo per entity, and importing used one core of
+twelve — and all four are fixed and measured. The import went from 4h 01m to
+49m; a timeline page from 509 ms to 3 ms.
+
 ## Next, from this round
 
 - **The photo modal does not say which burst frame it is looking at** beyond a
@@ -166,6 +174,11 @@ which is the state such a library ends in.
 - **A correction cannot be undone from the interface.** The corrections are
   recorded and listable (`/api/corrections`), but nothing shows them, so a
   mistaken correction can only be fixed by making another one.
+- **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
+  a second at half a million. An index when the number says so, not before.
+- **Burst grouping walks the whole library** every time a fast pass does work.
+  Not the bottleneck at 50k, but the one part of the scheduler whose cost grows
+  with the library rather than the batch.
 - **Geocoding disagrees with the overlay** on rural photos: the library says
   "Cape Girardeau" where the burnt-in text says "Marble Hill, Bollinger
   County", because the bundled dataset only knows cities of 15,000+. The photo

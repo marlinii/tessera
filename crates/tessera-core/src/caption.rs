@@ -48,6 +48,9 @@ pub trait CaptionStore {
         limit: usize,
     ) -> Result<Vec<PhotoId>>;
 
+    /// How many photos that is — without building the list.
+    fn count_photos_needing_caption(&self, model: &str, pass_version: i64) -> Result<u64>;
+
     /// Number of stored captions for `model`.
     fn caption_count(&self, model: &str) -> Result<u64>;
 }

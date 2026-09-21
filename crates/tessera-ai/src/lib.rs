@@ -42,7 +42,7 @@ pub use face::{FaceDetector, FaceIndex, FaceReport, MockFaceDetector};
 pub use objects::{MockObjectDetector, ObjectDetector, ObjectIndex, ObjectReport};
 pub use ocr::{MockOcrReader, OcrIndex, OcrReader, OcrReport};
 pub use rollup::{BrainReport, RollupEngine};
-pub use semantic::SemanticIndex;
+pub use semantic::{EmbedReport, SemanticIndex};
 pub use tagger::{EmbeddingTagger, DEFAULT_VOCABULARY};
 
 #[cfg(feature = "clip")]

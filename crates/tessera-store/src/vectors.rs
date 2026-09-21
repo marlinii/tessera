@@ -40,6 +40,25 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 }
 
 impl VectorStore for SqliteStore {
+    /// The same question as the query above, asked for a number. The
+    /// interface polls this while a library enriches; building the list of
+    /// ids to measure its length is work nobody reads.
+    fn count_photos_without_embedding(&self, model: &str) -> Result<u64> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT COUNT(*) FROM photo p
+             WHERE p.status = 'active'
+               AND NOT EXISTS (SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM embedding e WHERE e.photo_id = p.id AND e.model = ?1
+               )",
+            [model],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n as u64)
+        .map_err(Error::storage)
+    }
+
     fn put_embedding(&self, photo: PhotoId, model: &str, vector: &[f32]) -> Result<()> {
         let conn = self.lock();
         conn.execute(

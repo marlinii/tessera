@@ -19,6 +19,9 @@ pub struct ThumbnailCache {
     max_edge: u32,
 }
 
+/// Distinguishes one in-flight thumbnail write from another.
+static TEMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 impl ThumbnailCache {
     /// Create a cache rooted at `root`, generating thumbnails whose longest edge
     /// is at most `max_edge` pixels.
@@ -87,9 +90,22 @@ impl ThumbnailCache {
         } else {
             img.thumbnail(self.max_edge, self.max_edge).to_rgb8()
         };
+        // Written beside the real path and renamed into place. Two importers
+        // can be handed the same photo at the same moment — and a machine can
+        // lose power mid-write — and either way what a reader finds is a whole
+        // thumbnail or none, never half of one cached forever.
+        let seq = TEMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let temp = path.with_extension(format!("tmp{}-{seq}", std::process::id()));
         thumb
-            .save(path)
-            .map_err(|e| Error::InvalidData(format!("write thumbnail {}: {e}", path.display())))?;
+            .save_with_format(&temp, image::ImageFormat::Jpeg)
+            .map_err(|e| Error::InvalidData(format!("write thumbnail {}: {e}", temp.display())))?;
+        if let Err(e) = std::fs::rename(&temp, path) {
+            let _ = std::fs::remove_file(&temp);
+            return Err(Error::InvalidData(format!(
+                "place thumbnail {}: {e}",
+                path.display()
+            )));
+        }
         Ok(())
     }
 }

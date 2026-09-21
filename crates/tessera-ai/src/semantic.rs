@@ -4,6 +4,15 @@ use tessera_core::{PhotoId, PhotoStore, Result, VectorStore};
 
 use crate::embedder::Embedder;
 
+/// What one embedding batch did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct EmbedReport {
+    /// How many photos the batch claimed from the backlog.
+    pub taken: u64,
+    /// How many of them came back with a vector.
+    pub embedded: u64,
+}
+
 /// Ties an [`Embedder`] to a store that is both a [`PhotoStore`] and a
 /// [`VectorStore`]: it embeds photos (the CLIP pass) and answers semantic queries.
 /// `E` may be a trait object (`dyn Embedder`), so the daemon can hold a boxed
@@ -42,8 +51,15 @@ where
     /// Embed up to `batch` photos that lack this model's embedding; returns how
     /// many were embedded. Files that can't be decoded are skipped.
     pub fn index_pending(&self, batch: usize) -> Result<usize> {
+        Ok(self.index_pending_report(batch)?.embedded as usize)
+    }
+
+    /// Embed a batch, reporting how many photos it claimed as well as how
+    /// many it embedded — the scheduler paces itself on the first number.
+    pub fn index_pending_report(&self, batch: usize) -> Result<EmbedReport> {
         let model = self.embedder.model_id();
         let ids = self.store.photos_without_embedding(model, batch)?;
+        let taken = ids.len() as u64;
         let mut embedded = 0;
         for id in ids {
             let Some(photo) = self.store.get_photo(id)? else {
@@ -62,7 +78,16 @@ where
                 embedded += 1;
             }
         }
-        Ok(embedded)
+        Ok(EmbedReport {
+            taken,
+            embedded: embedded as u64,
+        })
+    }
+    /// How many that is, without listing them — what a progress display
+    /// needs, and all it needs.
+    pub fn pending_count(&self) -> Result<u64> {
+        self.store
+            .count_photos_without_embedding(self.embedder.model_id())
     }
 
     /// Photos still lacking this model's embedding — the pass's work list, so

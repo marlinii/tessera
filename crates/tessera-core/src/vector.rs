@@ -29,6 +29,9 @@ pub trait VectorStore {
     /// Active photos lacking an embedding for `model`, up to `limit` (the embed pass's work list).
     fn photos_without_embedding(&self, model: &str, limit: usize) -> Result<Vec<PhotoId>>;
 
+    /// How many photos that is — without building the list.
+    fn count_photos_without_embedding(&self, model: &str) -> Result<u64>;
+
     /// The `k` photos whose `model` embedding is most cosine-similar to `query`, best first.
     fn nearest(&self, model: &str, query: &[f32], k: usize) -> Result<Vec<VectorHit>>;
 
