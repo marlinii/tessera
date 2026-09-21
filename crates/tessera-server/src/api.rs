@@ -1279,12 +1279,18 @@ fn scan_folder(st: AppState, root: String) {
                 error: format!("scan task panicked: {e}"),
             },
         };
+        // The walk goes on the record before it is announced. `ScanComplete`
+        // is the signal everything else waits on before asking what happened,
+        // so a folder that still answers "never walked" once it has been sent
+        // is the announcement arriving ahead of the fact it reports. Under a
+        // busy blocking pool that gap is wide enough to read across.
+        let done = st.clone();
+        let _ = tokio::task::spawn_blocking(move || done.store.mark_scanned(&root_for_mark)).await;
+
         let _ = events.send(final_event);
 
         // The files are in. Enrichment is the worker's job from here — this
         // request does not wait on it, and neither does the next one.
-        let done = st.clone();
-        let _ = tokio::task::spawn_blocking(move || done.store.mark_scanned(&root_for_mark)).await;
         st.nudge_enrichment();
     });
 }
