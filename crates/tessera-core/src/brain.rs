@@ -286,4 +286,16 @@ pub trait BrainStore {
 
     /// The most recent corrections, newest first (the owner's review view).
     fn list_corrections(&self, limit: usize) -> Result<Vec<Correction>>;
+
+    /// Withdraw a correction. `false` if there was no such row.
+    ///
+    /// Design Law 10 says a rebuild never clears a correction, and this is
+    /// not a rebuild: it is the owner taking back something they said. What
+    /// is left is what recognition read in the first place, because the
+    /// remaining corrections are folded from scratch every time — so undoing
+    /// is deleting the sentence, not writing a contradicting one.
+    ///
+    /// Owner-only. There is no MCP tool for it: an agent may propose a
+    /// correction and the owner may withdraw it, never the other way round.
+    fn delete_correction(&self, id: i64) -> Result<bool>;
 }

@@ -21,6 +21,7 @@ import type {
 import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
+import { Corrections } from './components/Corrections';
 import { Enrichment } from './components/Enrichment';
 import { Unreadable } from './components/Unreadable';
 import { Link } from './components/Link';
@@ -41,6 +42,8 @@ type View =
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
+  // Everything the owner has told the library, and the way to take it back.
+  | { kind: 'corrections' }
   // What the library holds and cannot read (spec §5.1).
   | { kind: 'unreadable' }
   // The owner's control room over connected agents (spec §8.7).
@@ -326,6 +329,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'assets' });
           loadEntities();
+          break;
+        case 'corrections':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'corrections' });
           break;
         case 'unreadable':
           setPhotos([]);
@@ -635,6 +643,8 @@ export default function App() {
         return view.album.name;
       case 'assets':
         return 'Assets';
+      case 'corrections':
+        return 'What you have told the library';
       case 'unreadable':
         return 'Could not be read';
       case 'asset':
@@ -782,6 +792,14 @@ export default function App() {
           ) : null}
           {view.kind === 'unreadable' ? (
             <Unreadable />
+          ) : view.kind === 'corrections' ? (
+            <Corrections
+              onChanged={() => {
+                refreshOverview();
+                loadEntities();
+                loadEvents();
+              }}
+            />
           ) : view.kind === 'assets' ? (
             <Assets entities={entities} />
           ) : view.kind === 'agents' ? (

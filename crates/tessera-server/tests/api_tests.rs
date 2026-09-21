@@ -1616,6 +1616,150 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
 }
 
 #[tokio::test]
+async fn a_correction_can_be_taken_back() {
+    const MARCH: i64 = 1_740_787_200_000;
+    let ms = |day: i64, hour: i64| MARCH + (day - 1) * 86_400_000 + hour * 3_600_000;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let mut seed = 60u8;
+    let mut add = |taken: i64, place: &str| {
+        seed += 1;
+        let mut np = photo(seed, &format!("/lib/u{seed}.jpg"));
+        np.taken_at = Some(Timestamp(taken));
+        let id = store.insert_photo(&np).unwrap();
+        store
+            .set_location(
+                id,
+                &Location {
+                    place_name: Some(place.to_string()),
+                    ..Location::default()
+                },
+            )
+            .unwrap();
+    };
+    // Home, so that the days away from it read as a trip at all.
+    for day in 1..=3 {
+        add(ms(day, 9), "Fenton");
+        add(ms(day, 10), "Fenton");
+    }
+    for (day, hours) in [(14, vec![15, 16]), (15, vec![11, 12]), (16, vec![9, 10])] {
+        for h in hours {
+            add(ms(day, h), "Nashville");
+        }
+    }
+
+    let router = app(AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/brain/rebuild")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let title_now = |router: axum::Router| async move {
+        let j = body_json(
+            router
+                .oneshot(
+                    Request::get("/api/brain/events")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        j[0]["title"].as_str().unwrap().to_string()
+    };
+    let found = title_now(router.clone()).await;
+
+    // The owner retitles the trip…
+    let start = ms(14, 15);
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/corrections")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"target":"event:{start}","after":{{"title":"A mistake"}}}}"#
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(title_now(router.clone()).await, "A mistake");
+
+    let j = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/corrections")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let id = j["corrections"][0]["id"].as_i64().unwrap();
+
+    // …and takes it back. What returns is what the library read for itself,
+    // because the corrections that are left are folded from scratch — an undo
+    // is the sentence being withdrawn, not a second one arguing with it.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/corrections/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["status"], "undone");
+    assert_eq!(
+        title_now(router.clone()).await,
+        found,
+        "the library's own reading comes back"
+    );
+
+    let j = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/corrections")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j["corrections"].as_array().unwrap().len(), 0);
+
+    // Undoing it twice is not an undo of something else.
+    let resp = router
+        .oneshot(
+            Request::delete(format!("/api/corrections/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
     use tessera_core::Quality;
 

@@ -412,6 +412,14 @@ impl BrainStore for SqliteStore {
         Ok(out)
     }
 
+    fn delete_correction(&self, id: i64) -> Result<bool> {
+        let conn = self.lock();
+        let gone = conn
+            .execute("DELETE FROM correction WHERE id = ?1", [id])
+            .map_err(Error::storage)?;
+        Ok(gone > 0)
+    }
+
     fn list_corrections(&self, limit: usize) -> Result<Vec<Correction>> {
         let conn = self.lock();
         let mut stmt = conn

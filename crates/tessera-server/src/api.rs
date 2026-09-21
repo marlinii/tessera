@@ -78,6 +78,7 @@ pub fn app(state: AppState) -> Router {
             "/api/corrections",
             get(list_corrections).post(record_correction),
         )
+        .route("/api/corrections/:id", delete(undo_correction))
         .route("/api/entities", get(list_entities))
         .route("/api/entities/:id", get(get_entity))
         .route("/api/people", get(list_people))
@@ -982,6 +983,62 @@ async fn record_correction(
     });
     Ok(Json(json!({
         "status": "ok",
+        "entities": report.entities,
+        "events": report.events,
+        "rollups": report.rollups,
+    })))
+}
+
+/// Take back a correction, then rebuild so the library forgets it at once.
+///
+/// The corrections are folded from scratch on every rebuild, so removing one
+/// leaves exactly what the library would have believed without it — the
+/// reading it made for itself. That is what makes this an undo rather than a
+/// second correction arguing with the first.
+///
+/// Owner-only, deliberately: agents reach corrections through
+/// `record_correction` and have no way to withdraw one, theirs or anyone
+/// else's (spec §8, "agents propose; you decide").
+async fn undo_correction(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let (gone, report) = blocking(move || {
+        // Naming a face is the one correction that also writes outside the
+        // corrections table, so undoing it has to put that back. Everything
+        // else the owner can say is derived by the fold below and returns on
+        // its own. A cluster named for the first time has no earlier name to
+        // restore, and the store has no way to make one anonymous again — the
+        // correction goes, the label stays. Recorded in docs/backlog.md.
+        let was_named = store
+            .corrections_for("person:")?
+            .into_iter()
+            .find(|c| c.id == id)
+            .and_then(|c| {
+                let cluster = c.target.strip_prefix("person:")?.parse::<i64>().ok()?;
+                let before = serde_json::from_str::<Value>(c.before_json.as_deref()?).ok()?;
+                Some((cluster, before["name"].as_str()?.to_string()))
+            });
+        if !store.delete_correction(id)? {
+            return Ok((false, Default::default()));
+        }
+        if let Some((cluster, name)) = was_named {
+            store.name_person(cluster, &name)?;
+        }
+        Ok((true, RollupEngine::new(store.as_ref()).run()?))
+    })
+    .await?;
+    if !gone {
+        return Err(ApiError::NotFound("correction".to_string()));
+    }
+    let _ = st.events.send(ServerEvent::BrainUpdated {
+        entities: report.entities,
+        events: report.events,
+        rollups: report.rollups,
+    });
+    Ok(Json(json!({
+        "status": "undone",
         "entities": report.entities,
         "events": report.events,
         "rollups": report.rollups,

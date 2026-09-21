@@ -152,6 +152,19 @@ export const api = {
       target: `asset-photo:${photoId}`,
       after: { assets: labels },
     }),
+  /**
+   * Take a correction back.
+   *
+   * What the library believed before the owner said anything comes back by
+   * itself: the corrections that remain are folded from scratch on the
+   * rebuild this triggers, so withdrawing one is deleting a sentence rather
+   * than writing a second one to argue with the first.
+   */
+  undoCorrection: (id: number): Promise<{ status: string }> =>
+    fetch(`${BASE}/api/corrections/${id}`, { method: 'DELETE' }).then((r) => {
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      return r.json() as Promise<{ status: string }>;
+    }),
   /** "This thing is called that" — and merges it into that thing if it exists. */
   renameAsset: (label: string, to: string): Promise<{ status: string }> =>
     postJson('/api/corrections', {

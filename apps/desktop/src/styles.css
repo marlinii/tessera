@@ -1188,3 +1188,58 @@ button:disabled {
   color: var(--muted);
   font-size: 12px;
 }
+
+/*
+ * What the owner has told the library.
+ *
+ * A correction outlives every rebuild, which is what makes it worth saying —
+ * and what makes a wrong one worth being able to withdraw.
+ */
+.corrections {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 760px;
+}
+
+.correction {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.correction-what {
+  grid-column: 1;
+}
+
+.correction-subject {
+  color: var(--accent-2);
+}
+
+.correction-who {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.correction-undo {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  padding: 4px 12px;
+  font-size: 12px;
+  background: transparent;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.correction-undo:hover:not(:disabled) {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--text);
+}
