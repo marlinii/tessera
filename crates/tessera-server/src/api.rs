@@ -736,47 +736,24 @@ async fn list_entities(
 ) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let limit = query.limit.unwrap_or(200).min(2000);
-    let needle = query.q.map(|q| q.trim().to_lowercase());
+    let needle = query
+        .q
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty());
     let kind = query.kind.as_deref().and_then(entity_kind);
     let out = blocking(move || {
-        let mut rows = Vec::new();
-        for entity in store.list_entities(kind)? {
-            if let Some(needle) = &needle {
-                if !entity.label.to_lowercase().contains(needle.as_str()) {
-                    continue;
-                }
-            }
-            let photos = store.entity_photos(entity.id)?;
-            let visible = photos
-                .iter()
-                .filter(|id| {
-                    store
-                        .get_photo(**id)
-                        .ok()
-                        .flatten()
-                        .is_some_and(|p| !p.vaulted)
+        let rows = store.entity_photo_counts(kind, needle.as_deref(), limit)?;
+        Ok(rows
+            .into_iter()
+            .map(|(entity, photos)| {
+                json!({
+                    "id": entity.id.0,
+                    "kind": entity.kind.as_str(),
+                    "label": entity.label,
+                    "photos": photos,
                 })
-                .count();
-            if visible == 0 {
-                continue;
-            }
-            rows.push(json!({
-                "id": entity.id.0,
-                "kind": entity.kind.as_str(),
-                "label": entity.label,
-                "photos": visible,
-            }));
-        }
-        // Most photographed first: on a field library that is the pole visited
-        // most often, which is the one worth looking at.
-        rows.sort_by(|a, b| {
-            b["photos"]
-                .as_u64()
-                .cmp(&a["photos"].as_u64())
-                .then_with(|| a["label"].as_str().cmp(&b["label"].as_str()))
-        });
-        rows.truncate(limit);
-        Ok(rows)
+            })
+            .collect::<Vec<_>>())
     })
     .await?;
     Ok(Json(json!({ "entities": out })))

@@ -236,6 +236,22 @@ pub trait BrainStore {
     /// Photos an entity appears in, newest capture first.
     fn entity_photos(&self, entity: EntityId) -> Result<Vec<PhotoId>>;
 
+    /// Entities with how many visible photos each has, most first.
+    ///
+    /// Counted in one query rather than by walking each entity's photos: a
+    /// library with ten thousand poles would otherwise cost ten thousand
+    /// round trips to draw a list, which is how a list that was instant at
+    /// four hundred becomes a page that hangs.
+    ///
+    /// `kind` and `like` narrow it; a photo in the vault is not counted, so
+    /// an entity only the vault knows about does not appear at all.
+    fn entity_photo_counts(
+        &self,
+        kind: Option<EntityKind>,
+        like: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<(Entity, u64)>>;
+
     /// The things a photo was found to be a photo of.
     ///
     /// The other direction of the same fact, and the one the owner needs in

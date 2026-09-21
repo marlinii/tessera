@@ -59,10 +59,22 @@ function collapseBursts(photos: TilePhoto[], expanded: Set<string>): Tile[] {
   return tiles;
 }
 
+/** A row of the grid, and where it sits in the scroll. */
+interface Row {
+  tiles: Tile[];
+  height: number;
+  /** Distance from the top of the grid, so a row can be placed without
+      laying out any of the rows above it. */
+  offset: number;
+}
+
+/** How much to draw beyond the viewport, so scrolling never shows a gap. */
+const OVERSCAN = 900;
+
 /** Fit tiles into rows of near-equal height, each photo its own shape. */
-function intoRows(tiles: Tile[], width: number): { tiles: Tile[]; height: number }[] {
+function intoRows(tiles: Tile[], width: number): Row[] {
   if (width <= 0) return [];
-  const rows: { tiles: Tile[]; height: number }[] = [];
+  const rows: Row[] = [];
   let row: Tile[] = [];
   let ratios = 0;
   for (const tile of tiles) {
@@ -71,16 +83,36 @@ function intoRows(tiles: Tile[], width: number): { tiles: Tile[]; height: number
     const available = width - GAP * (row.length - 1);
     const height = available / ratios;
     if (height <= TARGET_ROW_HEIGHT) {
-      rows.push({ tiles: row, height });
+      rows.push({ tiles: row, height, offset: 0 });
       row = [];
       ratios = 0;
     }
   }
   if (row.length > 0) {
     const available = width - GAP * (row.length - 1);
-    rows.push({ tiles: row, height: Math.min(available / ratios, MAX_ROW_HEIGHT) });
+    rows.push({
+      tiles: row,
+      height: Math.min(available / ratios, MAX_ROW_HEIGHT),
+      offset: 0,
+    });
+  }
+  let offset = 0;
+  for (const r of rows) {
+    r.offset = offset;
+    offset += r.height + GAP;
   }
   return rows;
+}
+
+/** The nearest ancestor that scrolls — what the owner is actually moving. */
+function scrollParent(node: HTMLElement | null): HTMLElement | null {
+  let el = node?.parentElement ?? null;
+  while (el) {
+    const overflow = getComputedStyle(el).overflowY;
+    if (overflow === 'auto' || overflow === 'scroll') return el;
+    el = el.parentElement;
+  }
+  return null;
 }
 
 export function PhotoGrid({
@@ -95,21 +127,53 @@ export function PhotoGrid({
 }) {
   const sentinel = useRef<HTMLDivElement | null>(null);
   const observer = useRef<ResizeObserver | null>(null);
+  const node = useRef<HTMLDivElement | null>(null);
+  const detach = useRef<(() => void) | null>(null);
   const [width, setWidth] = useState(0);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Which slice of the grid is worth drawing: everything on screen, plus a
+  // screen's worth either side so scrolling never outruns it.
+  const [window_, setWindow] = useState({ top: 0, height: 0 });
 
   // A callback ref, not an effect: the grid is not mounted at all while the
   // view is empty, so an effect keyed on mount would measure once, against
   // nothing, and leave every row zero-height when the photos arrived.
-  const container = useCallback((node: HTMLDivElement | null) => {
+  const container = useCallback((el: HTMLDivElement | null) => {
     observer.current?.disconnect();
-    if (!node) return;
-    setWidth(node.clientWidth);
+    detach.current?.();
+    node.current = el;
+    if (!el) return;
+    setWidth(el.clientWidth);
     observer.current = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.current.observe(node);
+    observer.current.observe(el);
+
+    const parent = scrollParent(el);
+    const measure = (): void => {
+      const grid = node.current;
+      if (!grid) return;
+      const rect = grid.getBoundingClientRect();
+      const view = parent
+        ? parent.getBoundingClientRect()
+        : { top: 0, height: window.innerHeight };
+      setWindow({ top: Math.max(0, view.top - rect.top), height: view.height });
+    };
+    measure();
+    const target: HTMLElement | Window = parent ?? window;
+    target.addEventListener('scroll', measure, { passive: true });
+    window.addEventListener('resize', measure);
+    detach.current = () => {
+      target.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
-  useEffect(() => () => observer.current?.disconnect(), []);
+  useEffect(
+    () => () => {
+      observer.current?.disconnect();
+      detach.current?.();
+    },
+    [],
+  );
 
   useEffect(() => {
     const node = sentinel.current;
@@ -130,6 +194,16 @@ export function PhotoGrid({
     () => intoRows(collapseBursts(photos, expanded), width),
     [photos, expanded, width],
   );
+  const total = rows.length > 0 ? rows[rows.length - 1].offset + rows[rows.length - 1].height : 0;
+  // Only the rows the owner can see exist as elements. A library of fifty
+  // thousand photos is a hundred thousand DOM nodes if every tile is drawn,
+  // and the browser pays for all of them on every layout — while the owner
+  // is looking at twenty.
+  const visible = useMemo(() => {
+    const from = window_.top - OVERSCAN;
+    const to = window_.top + window_.height + OVERSCAN;
+    return rows.filter((r) => r.offset + r.height >= from && r.offset <= to);
+  }, [rows, window_.top, window_.height]);
 
   function toggleBurst(group: string) {
     setExpanded((prev) => {
@@ -145,9 +219,13 @@ export function PhotoGrid({
   }
   return (
     <>
-      <div className="grid" ref={container}>
-        {rows.map((row, i) => (
-          <div className="grid-row" key={i} style={{ height: `${row.height}px` }}>
+      <div className="grid" ref={container} style={{ height: `${total}px` }}>
+        {visible.map((row) => (
+          <div
+            className="grid-row"
+            key={row.offset}
+            style={{ height: `${row.height}px`, transform: `translateY(${row.offset}px)` }}
+          >
             {row.tiles.map((tile) => (
               <button
                 key={tile.photo.id}

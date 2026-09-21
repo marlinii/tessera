@@ -246,17 +246,23 @@ button:disabled {
 }
 
 /* Photo grid */
+/* The grid is as tall as all its rows, but only the rows on screen exist:
+   each one is placed at its own offset, so the scrollbar is honest and the
+   browser never lays out the fifty thousand tiles nobody is looking at. */
 .grid {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  position: relative;
 }
 
 /* Rows of near-equal height, each photo at its own shape. A grid of equal
    cells has to crop to fill them; a grid of equal rows does not. */
 .grid-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
   gap: 8px;
+  will-change: transform;
 }
 
 .tile {
@@ -1077,4 +1083,10 @@ button:disabled {
 /* A pass with no real model behind it: said plainly, not hidden. */
 .enrich-note.stand-in {
   color: var(--accent-2);
+}
+
+/* "+312 more" — a sidebar list that stops rather than scrolling forever. */
+.navitem.more-link {
+  color: var(--muted);
+  font-size: 12px;
 }

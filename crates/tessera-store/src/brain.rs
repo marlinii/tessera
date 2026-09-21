@@ -222,6 +222,64 @@ impl BrainStore for SqliteStore {
         Ok(out)
     }
 
+    fn entity_photo_counts(
+        &self,
+        kind: Option<EntityKind>,
+        like: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<(Entity, u64)>> {
+        let conn = self.lock();
+        let mut sql = String::from(
+            "SELECT e.id, e.kind, e.label, e.contact_id, COUNT(a.photo_id) AS photos
+             FROM entity e
+             JOIN entity_appearance a ON a.entity_id = e.id
+             JOIN photo p ON p.id = a.photo_id AND p.status = 'active' AND p.vaulted = 0",
+        );
+        let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        if let Some(k) = kind {
+            args.push(Box::new(k.as_str().to_string()));
+            sql.push_str(&format!(" WHERE e.kind = ?{}", args.len()));
+        }
+        if let Some(needle) = like {
+            args.push(Box::new(format!("%{}%", needle.to_lowercase())));
+            sql.push_str(if kind.is_some() { " AND" } else { " WHERE" });
+            sql.push_str(&format!(" LOWER(e.label) LIKE ?{}", args.len()));
+        }
+        args.push(Box::new(limit as i64));
+        sql.push_str(&format!(
+            " GROUP BY e.id ORDER BY photos DESC, e.label ASC LIMIT ?{}",
+            args.len()
+        ));
+
+        let mut stmt = conn.prepare(&sql).map_err(Error::storage)?;
+        let params: Vec<&dyn rusqlite::ToSql> = args.iter().map(|b| b.as_ref()).collect();
+        let rows = stmt
+            .query_map(params.as_slice(), |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, kind, label, contact_id, photos) = row.map_err(Error::storage)?;
+            out.push((
+                Entity {
+                    id: EntityId(id),
+                    kind: EntityKind::parse(&kind)?,
+                    label,
+                    contact_id,
+                },
+                photos as u64,
+            ));
+        }
+        Ok(out)
+    }
+
     fn photo_entities(&self, photo: PhotoId) -> Result<Vec<Entity>> {
         let conn = self.lock();
         let mut stmt = conn
