@@ -32,8 +32,8 @@ pub use appearance::{
     Appearance, AppearanceStore, ColorCount, KindCount, MediaKind, NewAppearance, Swatch,
 };
 pub use brain::{
-    BrainStore, Correction, Entity, EntityId, EntityKind, Event, EventId, EventKind, Rollup,
-    RollupScope,
+    BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally, Event, EventId, EventKind,
+    Rollup, RollupScope,
 };
 pub use caption::{Caption, CaptionStore};
 pub use config::Config;

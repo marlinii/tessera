@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use image::DynamicImage;
 use tessera_ai::{Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector, OcrReader};
-use tessera_core::{AppearanceStore, ContentHash, NewPhoto, PhotoId, PhotoStore};
-use tessera_server::{AppState, MockOcrReader, ObjectDetector, ThumbnailCache};
+use tessera_core::{AppearanceStore, ContentHash, NewPhoto, PhotoId, PhotoStore, Timestamp};
+use tessera_server::{AppState, MockOcrReader, ObjectDetector, ServerEvent, ThumbnailCache};
 use tessera_store::SqliteStore;
 
 /// A captioner as slow as a real one, and loud about what it is doing.
@@ -162,4 +162,91 @@ async fn the_library_reports_what_it_is_still_waiting_on() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(done, "the worker should drain the library it was given");
+}
+
+/// Frames of one moment are grouped once the work is done, not part-way
+/// through it.
+///
+/// Grouping is a walk over the whole library, and it used to run inside a
+/// slice, guarded on the embed pass having just claimed something. That guard
+/// is only true while photos are still arriving, so the walk always happened
+/// *during* the import — and any frame that landed after the last one was
+/// never put in its burst. Measured on a 33-photo import with three bursts
+/// in it: every `bursts_grouped` event arrived before `scan_complete`, and
+/// one frame of five was left out of its burst for good.
+///
+/// The ordering is the property, so the ordering is what is asserted: the
+/// frames are grouped after the last photo has been enriched.
+#[tokio::test(flavor = "multi_thread")]
+async fn bursts_are_grouped_after_the_work_is_done_not_during_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+
+    // Three frames of one moment, a second apart, and one photo an hour away.
+    let base = 1_781_425_260_000i64;
+    let mut frames = Vec::new();
+    for seed in 1..=3u8 {
+        let path = photo_file(dir.path(), &format!("frame{seed}.png"), 40);
+        let mut np = NewPhoto::new(ContentHash::from_bytes([seed; 32]), path, "image/png");
+        np.taken_at = Some(Timestamp(base + i64::from(seed) * 1_000));
+        frames.push(store.insert_photo(&np).unwrap());
+    }
+    let path = photo_file(dir.path(), "alone.png", 200);
+    let mut np = NewPhoto::new(ContentHash::from_bytes([9; 32]), path, "image/png");
+    np.taken_at = Some(Timestamp(base + 3_600_000));
+    store.insert_photo(&np).unwrap();
+
+    let state = AppState::new(
+        store.clone(),
+        ThumbnailCache::new(dir.path().join("thumbs"), 128),
+        Arc::new(MockEmbedder::new()) as Arc<dyn Embedder + Send + Sync>,
+        Arc::new(MockCaptioner::new()) as Arc<dyn Captioner + Send + Sync>,
+        Arc::new(MockOcrReader::new()) as Arc<dyn OcrReader + Send + Sync>,
+        Arc::new(MockObjectDetector::new()) as Arc<dyn ObjectDetector + Send + Sync>,
+    );
+    let mut events = state.events.subscribe();
+    state.start_enrichment();
+
+    let mut done = false;
+    for _ in 0..150 {
+        if tessera_server::enrichment_status(&state)["total_pending"] == 0 {
+            done = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(done, "the worker should drain the library it was given");
+    // The walk follows the last slice, so let the worker reach it.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let mut grouped_at = None;
+    let mut last_pass_at = None;
+    let mut seen = 0;
+    while let Ok(event) = events.try_recv() {
+        match event {
+            ServerEvent::BurstsGrouped { .. } => grouped_at = Some(seen),
+            ServerEvent::ObjectsComplete { .. } | ServerEvent::AppearanceComplete { .. } => {
+                last_pass_at = Some(seen)
+            }
+            _ => {}
+        }
+        seen += 1;
+    }
+    let grouped_at = grouped_at.expect("the frames were grouped at all");
+    let last_pass_at = last_pass_at.expect("the cheap passes finished");
+    assert!(
+        grouped_at > last_pass_at,
+        "grouping ran at event {grouped_at}, before the passes finished at {last_pass_at} — \
+         a frame arriving after that walk is never put in its burst"
+    );
+
+    // And the burst itself is whole.
+    let groups: Vec<Option<String>> = frames
+        .iter()
+        .map(|id| store.get_photo(*id).unwrap().unwrap().live_photo_pair_id)
+        .collect();
+    assert!(
+        groups[0].is_some() && groups.iter().all(|g| *g == groups[0]),
+        "all three frames are one burst, got {groups:?}"
+    );
 }

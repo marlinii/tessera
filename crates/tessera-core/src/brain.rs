@@ -173,6 +173,24 @@ pub struct Rollup {
     pub updated_at: Timestamp,
 }
 
+/// An entity with the facts a list of them needs.
+///
+/// Four hundred poles listed as "label · 1 photo" is four hundred rows that
+/// look alike, and a filter box only helps someone who already knows what
+/// they are looking for. Where a thing was last seen, and when, is what turns
+/// that list into a day's work or a town's worth of poles.
+#[derive(Clone, PartialEq, Debug)]
+pub struct EntityTally {
+    /// The thing itself.
+    pub entity: Entity,
+    /// How many photos of it the owner can see.
+    pub photos: u64,
+    /// When it was last photographed, by capture time where there is one.
+    pub last_seen: Option<Timestamp>,
+    /// Where it was when it was last photographed, if that photo knew.
+    pub place: Option<String>,
+}
+
 /// A stored correction — user signal the passes fold back in (Design Law 10).
 ///
 /// Targets are **content-addressed** so they survive wipe-and-rebuild (row
@@ -250,7 +268,7 @@ pub trait BrainStore {
         kind: Option<EntityKind>,
         like: Option<&str>,
         limit: usize,
-    ) -> Result<Vec<(Entity, u64)>>;
+    ) -> Result<Vec<EntityTally>>;
 
     /// The things a photo was found to be a photo of.
     ///
@@ -286,4 +304,16 @@ pub trait BrainStore {
 
     /// The most recent corrections, newest first (the owner's review view).
     fn list_corrections(&self, limit: usize) -> Result<Vec<Correction>>;
+
+    /// Withdraw a correction. `false` if there was no such row.
+    ///
+    /// Design Law 10 says a rebuild never clears a correction, and this is
+    /// not a rebuild: it is the owner taking back something they said. What
+    /// is left is what recognition read in the first place, because the
+    /// remaining corrections are folded from scratch every time — so undoing
+    /// is deleting the sentence, not writing a contradicting one.
+    ///
+    /// Owner-only. There is no MCP tool for it: an agent may propose a
+    /// correction and the owner may withdraw it, never the other way round.
+    fn delete_correction(&self, id: i64) -> Result<bool>;
 }

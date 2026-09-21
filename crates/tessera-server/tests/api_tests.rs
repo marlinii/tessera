@@ -1616,6 +1616,296 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
 }
 
 #[tokio::test]
+async fn a_thing_says_where_and_when_it_was_last_seen() {
+    use tessera_core::{BrainStore, EntityKind};
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let pole = store.put_entity(EntityKind::Object, "index 4471").unwrap();
+
+    // One pole, three visits, two towns — and the visits are inserted out of
+    // order, so nothing can pass by accident of row order.
+    let day = 86_400_000i64;
+    let base = 1_740_787_200_000i64;
+    for (seed, when, place) in [
+        (1u8, base + day, "Marble Hill"),
+        (2, base + 3 * day, "Cape Girardeau"),
+        (3, base, "Marble Hill"),
+    ] {
+        let mut np = photo(seed, &format!("/lib/visit{seed}.jpg"));
+        np.taken_at = Some(Timestamp(when));
+        let id = store.insert_photo(&np).unwrap();
+        store
+            .set_location(
+                id,
+                &Location {
+                    place_name: Some(place.to_string()),
+                    ..Location::default()
+                },
+            )
+            .unwrap();
+        store.add_appearance(pole, id, 1.0).unwrap();
+    }
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    let listed = body_json(
+        router
+            .oneshot(Request::get("/api/entities").body(Body::empty()).unwrap())
+            .await
+            .unwrap(),
+    )
+    .await;
+    let e = &listed["entities"][0];
+    assert_eq!(e["label"], "index 4471");
+    assert_eq!(e["photos"], 3);
+    assert_eq!(
+        e["last_seen"].as_i64().unwrap(),
+        base + 3 * day,
+        "the last visit, not the first or whichever row came back first"
+    );
+    // The place travels with that same visit: a bare column beside one MAX()
+    // is answered from the row that produced the maximum, so this is where
+    // the pole was last photographed rather than an arbitrary one of its
+    // towns.
+    assert_eq!(e["place"], "Cape Girardeau");
+}
+
+#[tokio::test]
+async fn a_correction_can_be_taken_back() {
+    const MARCH: i64 = 1_740_787_200_000;
+    let ms = |day: i64, hour: i64| MARCH + (day - 1) * 86_400_000 + hour * 3_600_000;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let mut seed = 60u8;
+    let mut add = |taken: i64, place: &str| {
+        seed += 1;
+        let mut np = photo(seed, &format!("/lib/u{seed}.jpg"));
+        np.taken_at = Some(Timestamp(taken));
+        let id = store.insert_photo(&np).unwrap();
+        store
+            .set_location(
+                id,
+                &Location {
+                    place_name: Some(place.to_string()),
+                    ..Location::default()
+                },
+            )
+            .unwrap();
+    };
+    // Home, so that the days away from it read as a trip at all.
+    for day in 1..=3 {
+        add(ms(day, 9), "Fenton");
+        add(ms(day, 10), "Fenton");
+    }
+    for (day, hours) in [(14, vec![15, 16]), (15, vec![11, 12]), (16, vec![9, 10])] {
+        for h in hours {
+            add(ms(day, h), "Nashville");
+        }
+    }
+
+    let router = app(AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    router
+        .clone()
+        .oneshot(
+            Request::post("/api/brain/rebuild")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    let title_now = |router: axum::Router| async move {
+        let j = body_json(
+            router
+                .oneshot(
+                    Request::get("/api/brain/events")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        j[0]["title"].as_str().unwrap().to_string()
+    };
+    let found = title_now(router.clone()).await;
+
+    // The owner retitles the trip…
+    let start = ms(14, 15);
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/corrections")
+                .header("content-type", "application/json")
+                .body(Body::from(format!(
+                    r#"{{"target":"event:{start}","after":{{"title":"A mistake"}}}}"#
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(title_now(router.clone()).await, "A mistake");
+
+    let j = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/corrections")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let id = j["corrections"][0]["id"].as_i64().unwrap();
+
+    // …and takes it back. What returns is what the library read for itself,
+    // because the corrections that are left are folded from scratch — an undo
+    // is the sentence being withdrawn, not a second one arguing with it.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/corrections/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_json(resp).await["status"], "undone");
+    assert_eq!(
+        title_now(router.clone()).await,
+        found,
+        "the library's own reading comes back"
+    );
+
+    let j = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/corrections")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(j["corrections"].as_array().unwrap().len(), 0);
+
+    // Undoing it twice is not an undo of something else.
+    let resp = router
+        .oneshot(
+            Request::delete(format!("/api/corrections/{id}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
+    use tessera_core::Quality;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    // Four frames of one burst. The third is the sharpest — and the owner has
+    // vaulted it, which is the hard case: the frame the library would have
+    // chosen is the one it is not allowed to mention.
+    let base = 1_740_787_200_000i64;
+    let mut frames = Vec::new();
+    for i in 0..4u8 {
+        let mut p = photo(i + 1, &format!("/lib/vaulted_burst_{i}.jpg"));
+        p.taken_at = Some(Timestamp(base + i64::from(i) * 2_000));
+        p.quality = Some(Quality::new(if i == 2 { 0.99 } else { 0.2 }, 0.5, 1.0));
+        p.vaulted = i == 2;
+        frames.push(store.insert_photo(&p).unwrap());
+    }
+    for id in &frames {
+        store.set_live_photo_pair(*id, "burst:v").unwrap();
+    }
+    let visible: Vec<i64> = frames
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 2)
+        .map(|(_, f)| f.0)
+        .collect();
+
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    // Asking for the burst by name gives back the frames that exist, and the
+    // vaulted one is not among them (Design Law 6).
+    let group = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/groups/burst:v")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let ids: Vec<i64> = group["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, visible, "a vaulted frame is not one of the frames");
+
+    // And the burst does not count it either. A badge reading "+3" over a
+    // burst the owner can only open three of is the vault leaking as
+    // arithmetic: the number is how many there are, so it is three.
+    for p in group["photos"].as_array().unwrap() {
+        assert_eq!(p["group_size"], 3, "{p}");
+    }
+
+    // The keeper is the best frame the owner can actually see. The sharpest
+    // one is vaulted, so the burst is represented by the next best.
+    let keepers: Vec<i64> = group["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["group_best"] == true)
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        keepers.len(),
+        1,
+        "exactly one frame stands for the burst, {keepers:?}"
+    );
+    assert!(
+        !keepers.contains(&frames[2].0),
+        "a vaulted frame never stands for the burst"
+    );
+}
+
+#[tokio::test]
 async fn the_daemon_serves_the_app_and_the_api_on_one_port() {
     // A built GUI, as `npm run build` would leave it.
     let dir = tempfile::tempdir().unwrap();

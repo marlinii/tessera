@@ -62,6 +62,16 @@ export const api = {
   highlights: (limit = 60): Promise<PhotoSummary[]> => getJson(`/api/highlights?limit=${limit}`),
   colors: (limit = 12): Promise<ColorCount[]> => getJson(`/api/colors?limit=${limit}`),
   photo: (id: number): Promise<PhotoDetails> => getJson(`/api/photos/${id}`),
+  /**
+   * Every frame of one burst, in capture order, with the keeper marked.
+   *
+   * The timeline shows a burst as a single tile and the modal opens on one
+   * frame; this is what both of them are standing in front of. The count
+   * comes from here rather than from whatever the page happened to hold,
+   * because a burst straddles a page boundary often enough to matter.
+   */
+  group: (group: string): Promise<{ photos: PhotoSummary[] }> =>
+    getJson(`/api/groups/${encodeURIComponent(group)}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
   thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,
   albums: (): Promise<Album[]> => getJson('/api/albums'),
@@ -141,6 +151,19 @@ export const api = {
     postJson('/api/corrections', {
       target: `asset-photo:${photoId}`,
       after: { assets: labels },
+    }),
+  /**
+   * Take a correction back.
+   *
+   * What the library believed before the owner said anything comes back by
+   * itself: the corrections that remain are folded from scratch on the
+   * rebuild this triggers, so withdrawing one is deleting a sentence rather
+   * than writing a second one to argue with the first.
+   */
+  undoCorrection: (id: number): Promise<{ status: string }> =>
+    fetch(`${BASE}/api/corrections/${id}`, { method: 'DELETE' }).then((r) => {
+      if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+      return r.json() as Promise<{ status: string }>;
     }),
   /** "This thing is called that" — and merges it into that thing if it exists. */
   renameAsset: (label: string, to: string): Promise<{ status: string }> =>

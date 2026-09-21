@@ -33,6 +33,10 @@ export interface Entity {
   label: string;
   /** How many photos of it the owner can see — the vault is not counted. */
   photos: number;
+  /** When it was last photographed; absent on the detail endpoint. */
+  last_seen?: number | null;
+  /** Where it was when it was last photographed, if that photo knew. */
+  place?: string | null;
 }
 
 /** A page of the timeline, with the cursor for the next one. */

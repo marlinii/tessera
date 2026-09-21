@@ -101,9 +101,17 @@ pub trait PhotoStore {
     /// (spec §6 Pass 1) — the one worth keeping when a dozen near-identical
     /// frames are the same moment. `None` if the group is empty or nothing in
     /// it was ever measured.
+    ///
+    /// A vaulted frame is never the keeper: the keeper is what stands for the
+    /// burst everywhere the burst is shown, and a vaulted photo is shown
+    /// nowhere (Design Law 6).
     fn best_in_group(&self, group: &str) -> Result<Option<PhotoId>>;
 
     /// The photo ids in a burst / Live-Photo group, in capture order.
+    ///
+    /// Active and un-vaulted only, which is also what makes this a count: a
+    /// burst is as big as the frames that can be opened, not as big as the
+    /// rows that mention it.
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>>;
 
     /// A photo's reverse-geocoded location, if any.

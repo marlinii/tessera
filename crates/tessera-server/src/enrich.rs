@@ -60,13 +60,13 @@ impl Enricher {
                     while work_slice(&state) {
                         dirty = true;
                         if last_brain.elapsed() >= BRAIN_INTERVAL {
-                            passes::brain(&state);
+                            settle(&state);
                             last_brain = Instant::now();
                             dirty = false;
                         }
                     }
                     if dirty {
-                        passes::brain(&state);
+                        settle(&state);
                         last_brain = Instant::now();
                         dirty = false;
                     }
@@ -137,15 +137,6 @@ fn cheap_slice(st: &AppState) -> bool {
         }
     }
 
-    // Grouping is a whole-library walk, so it runs only when something new has
-    // actually landed — which is exactly when a fast pass just did work.
-    if worked {
-        let groups = passes::group_bursts(st);
-        if groups > 0 {
-            let _ = st.events.send(ServerEvent::BurstsGrouped { groups });
-        }
-    }
-
     let report = passes::ocr(st, CHEAP_BATCH);
     if report.taken > 0 {
         let _ = st.events.send(ServerEvent::OcrStarted {
@@ -213,6 +204,29 @@ fn cheap_slice(st: &AppState) -> bool {
 /// Whether a run that took this many photos emptied its backlog.
 fn drained(taken: u64) -> bool {
     (taken as usize) < CHEAP_BATCH
+}
+
+/// The whole-library walks: group the frames of one moment into a burst, then
+/// rebuild the knowledge derived from the result.
+///
+/// Neither is per-photo work, so neither belongs in a slice. Grouping used to
+/// run inside one, guarded on the embed pass having just done something — and
+/// that guard is only ever true *while a scan is running*. The frames of the
+/// last wave landed after the final walk, the scan finished, the worker found
+/// nothing left to embed, and no walk ever came back for them: a burst split
+/// across the end of an import stayed split, showing as separate tiles for
+/// good. Measured on a 33-photo import with three bursts in it, one frame of
+/// five was orphaned this way, and only an unrelated later photo repaired it.
+///
+/// Running here instead means a walk always follows the work, whatever the
+/// work was — and because the worker starts dirty, a daemon restart repairs a
+/// library that was left half-grouped by an older build.
+fn settle(st: &AppState) {
+    let groups = passes::group_bursts(st);
+    if groups > 0 {
+        let _ = st.events.send(ServerEvent::BurstsGrouped { groups });
+    }
+    passes::brain(st);
 }
 
 /// What the library is still waiting on, pass by pass — the honest answer to

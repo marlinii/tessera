@@ -78,6 +78,7 @@ pub fn app(state: AppState) -> Router {
             "/api/corrections",
             get(list_corrections).post(record_correction),
         )
+        .route("/api/corrections/:id", delete(undo_correction))
         .route("/api/entities", get(list_entities))
         .route("/api/entities/:id", get(get_entity))
         .route("/api/people", get(list_people))
@@ -745,12 +746,17 @@ async fn list_entities(
         let rows = store.entity_photo_counts(kind, needle.as_deref(), limit)?;
         Ok(rows
             .into_iter()
-            .map(|(entity, photos)| {
+            .map(|t| {
                 json!({
-                    "id": entity.id.0,
-                    "kind": entity.kind.as_str(),
-                    "label": entity.label,
-                    "photos": photos,
+                    "id": t.entity.id.0,
+                    "kind": t.entity.kind.as_str(),
+                    "label": t.entity.label,
+                    "photos": t.photos,
+                    // Where and when it was last seen: what a list of four
+                    // hundred poles needs to be anything but four hundred
+                    // rows that look alike.
+                    "last_seen": t.last_seen.map(|t| t.0),
+                    "place": t.place,
                 })
             })
             .collect::<Vec<_>>())
@@ -982,6 +988,62 @@ async fn record_correction(
     });
     Ok(Json(json!({
         "status": "ok",
+        "entities": report.entities,
+        "events": report.events,
+        "rollups": report.rollups,
+    })))
+}
+
+/// Take back a correction, then rebuild so the library forgets it at once.
+///
+/// The corrections are folded from scratch on every rebuild, so removing one
+/// leaves exactly what the library would have believed without it — the
+/// reading it made for itself. That is what makes this an undo rather than a
+/// second correction arguing with the first.
+///
+/// Owner-only, deliberately: agents reach corrections through
+/// `record_correction` and have no way to withdraw one, theirs or anyone
+/// else's (spec §8, "agents propose; you decide").
+async fn undo_correction(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let (gone, report) = blocking(move || {
+        // Naming a face is the one correction that also writes outside the
+        // corrections table, so undoing it has to put that back. Everything
+        // else the owner can say is derived by the fold below and returns on
+        // its own. A cluster named for the first time has no earlier name to
+        // restore, and the store has no way to make one anonymous again — the
+        // correction goes, the label stays. Recorded in docs/backlog.md.
+        let was_named = store
+            .corrections_for("person:")?
+            .into_iter()
+            .find(|c| c.id == id)
+            .and_then(|c| {
+                let cluster = c.target.strip_prefix("person:")?.parse::<i64>().ok()?;
+                let before = serde_json::from_str::<Value>(c.before_json.as_deref()?).ok()?;
+                Some((cluster, before["name"].as_str()?.to_string()))
+            });
+        if !store.delete_correction(id)? {
+            return Ok((false, Default::default()));
+        }
+        if let Some((cluster, name)) = was_named {
+            store.name_person(cluster, &name)?;
+        }
+        Ok((true, RollupEngine::new(store.as_ref()).run()?))
+    })
+    .await?;
+    if !gone {
+        return Err(ApiError::NotFound("correction".to_string()));
+    }
+    let _ = st.events.send(ServerEvent::BrainUpdated {
+        entities: report.entities,
+        events: report.events,
+        rollups: report.rollups,
+    });
+    Ok(Json(json!({
+        "status": "undone",
         "entities": report.entities,
         "events": report.events,
         "rollups": report.rollups,
@@ -1279,12 +1341,18 @@ fn scan_folder(st: AppState, root: String) {
                 error: format!("scan task panicked: {e}"),
             },
         };
+        // The walk goes on the record before it is announced. `ScanComplete`
+        // is the signal everything else waits on before asking what happened,
+        // so a folder that still answers "never walked" once it has been sent
+        // is the announcement arriving ahead of the fact it reports. Under a
+        // busy blocking pool that gap is wide enough to read across.
+        let done = st.clone();
+        let _ = tokio::task::spawn_blocking(move || done.store.mark_scanned(&root_for_mark)).await;
+
         let _ = events.send(final_event);
 
         // The files are in. Enrichment is the worker's job from here — this
         // request does not wait on it, and neither does the next one.
-        let done = st.clone();
-        let _ = tokio::task::spawn_blocking(move || done.store.mark_scanned(&root_for_mark)).await;
         st.nudge_enrichment();
     });
 }

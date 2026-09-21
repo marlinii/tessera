@@ -2,8 +2,7 @@
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    BrainStore, Correction, Entity, EntityId, EntityKind, Error, Event, EventId, EventKind,
-    PhotoId, Result, Rollup, RollupScope, Timestamp,
+    BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally, Error, Event, EventId, EventKind, PhotoId, Result, Rollup, RollupScope, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -227,13 +226,18 @@ impl BrainStore for SqliteStore {
         kind: Option<EntityKind>,
         like: Option<&str>,
         limit: usize,
-    ) -> Result<Vec<(Entity, u64)>> {
+    ) -> Result<Vec<EntityTally>> {
         let conn = self.lock();
+        // `l.place_name` is a bare column beside a single MAX(): SQLite
+        // answers it from the row that produced the maximum, so the place is
+        // the one the latest photo knew rather than an arbitrary one.
         let mut sql = String::from(
-            "SELECT e.id, e.kind, e.label, e.contact_id, COUNT(a.photo_id) AS photos
+            "SELECT e.id, e.kind, e.label, e.contact_id, COUNT(a.photo_id) AS photos,
+                    MAX(COALESCE(p.taken_at, p.imported_at)) AS last_seen, l.place_name
              FROM entity e
              JOIN entity_appearance a ON a.entity_id = e.id
-             JOIN photo p ON p.id = a.photo_id AND p.status = 'active' AND p.vaulted = 0",
+             JOIN photo p ON p.id = a.photo_id AND p.status = 'active' AND p.vaulted = 0
+             LEFT JOIN location l ON l.photo_id = p.id",
         );
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(k) = kind {
@@ -261,21 +265,26 @@ impl BrainStore for SqliteStore {
                     r.get::<_, String>(2)?,
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, i64>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
                 ))
             })
             .map_err(Error::storage)?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, kind, label, contact_id, photos) = row.map_err(Error::storage)?;
-            out.push((
-                Entity {
+            let (id, kind, label, contact_id, photos, last_seen, place) =
+                row.map_err(Error::storage)?;
+            out.push(EntityTally {
+                entity: Entity {
                     id: EntityId(id),
                     kind: EntityKind::parse(&kind)?,
                     label,
                     contact_id,
                 },
-                photos as u64,
-            ));
+                photos: photos as u64,
+                last_seen: last_seen.map(Timestamp),
+                place,
+            });
         }
         Ok(out)
     }
@@ -410,6 +419,14 @@ impl BrainStore for SqliteStore {
             out.push(r.map_err(Error::storage)?);
         }
         Ok(out)
+    }
+
+    fn delete_correction(&self, id: i64) -> Result<bool> {
+        let conn = self.lock();
+        let gone = conn
+            .execute("DELETE FROM correction WHERE id = ?1", [id])
+            .map_err(Error::storage)?;
+        Ok(gone > 0)
     }
 
     fn list_corrections(&self, limit: usize) -> Result<Vec<Correction>> {
