@@ -97,6 +97,9 @@ pub trait TagStore {
     /// up to `limit`.
     fn photos_needing_objects(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
+    /// How many photos that is — without building the list.
+    fn count_photos_needing_objects(&self, pass_version: i64) -> Result<u64>;
+
     /// The most common tags with photo counts, most-used first.
     fn tag_counts(&self, limit: usize) -> Result<Vec<TagCount>>;
 }

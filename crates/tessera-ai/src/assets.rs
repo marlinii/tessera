@@ -104,7 +104,26 @@ impl AssetId {
 /// 940 of them in the real library, none of which name anything.
 /// A single letter is not on this list: `P-12345` is far more likely to be
 /// somebody's scheme than a Panasonic counter.
-const CAMERA_COUNTERS: &[&str] = &["img", "dsc", "dscn", "pxl", "tc", "mvi", "gopr", "photo"];
+/// Generic words belong here too: an export named `image_00123` or
+/// `screenshot_4` is a counter with a noun in front of it, and a library full
+/// of those would otherwise get one "asset" per photo.
+const CAMERA_COUNTERS: &[&str] = &[
+    "img",
+    "dsc",
+    "dscn",
+    "pxl",
+    "tc",
+    "mvi",
+    "gopr",
+    "photo",
+    "image",
+    "picture",
+    "pic",
+    "screenshot",
+    "scan",
+    "export",
+    "download",
+];
 
 /// What a file's name says the photo is of, when the name is a name.
 ///
@@ -196,11 +215,12 @@ fn is_camera_counter(value: &str) -> bool {
             .find(|c: char| c.is_ascii_digit())
             .unwrap_or(lower.len()),
     );
-    let prefix = prefix.trim_end_matches(['_', '-', ' ']);
+    let prefix = prefix.trim_end_matches(['_', '-', ' ', '(', '[', '#']);
     // Separators count as part of the counter: a Pixel writes the date and
-    // the time as PXL_20260628_132305, which is still just a counter.
+    // the time as PXL_20260628_132305, and a browser writes download (3) —
+    // both are still just counters.
     rest.chars()
-        .all(|c| c.is_ascii_digit() || c == '_' || c == '-')
+        .all(|c| c.is_ascii_digit() || matches!(c, '_' | '-' | ')' | ']' | ' '))
         && CAMERA_COUNTERS.contains(&prefix)
 }
 
@@ -423,6 +443,11 @@ mod tests {
         // A name with no number in it names nothing.
         assert_eq!(from_filename("front.jpg"), None);
         assert_eq!(from_filename("scan.jpeg"), None);
+        // An export is a counter with a noun in front of it. A library full
+        // of these would otherwise get one asset per photo.
+        assert_eq!(from_filename("image_00123.jpg"), None);
+        assert_eq!(from_filename("screenshot-4.png"), None);
+        assert_eq!(from_filename("download (3).jpg"), None);
     }
 
     #[test]

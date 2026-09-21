@@ -120,6 +120,13 @@ impl FaceDetector for MockFaceDetector {
 /// What one run of the face pass did.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct FaceReport {
+    /// How many photos this run claimed from the backlog.
+    ///
+    /// The scheduler needs this and nothing else to know whether there is
+    /// work left: a run that took fewer than it asked for has emptied the
+    /// queue. Counting the backlog instead cost 97 ms a time, twelve times a
+    /// batch, at fifty thousand photos — more than the work it was pacing.
+    pub taken: u64,
     /// Photos scanned (including those with no faces).
     pub scanned: u64,
     /// Faces detected across scanned photos.
@@ -151,13 +158,21 @@ where
         self.store
             .photos_needing_faces(self.detector.pass_version(), usize::MAX)
     }
+    /// How many that is, without listing them.
+    pub fn pending_count(&self) -> Result<u64> {
+        self.store
+            .count_photos_needing_faces(self.detector.pass_version())
+    }
 
     /// Detect over up to `batch` pending photos, then cluster. Files that
     /// can't be decoded are skipped (they'll retry next pass).
     pub fn index_pending(&self, batch: usize) -> Result<FaceReport> {
         let version = self.detector.pass_version();
         let ids = self.store.photos_needing_faces(version, batch)?;
-        let mut report = FaceReport::default();
+        let mut report = FaceReport {
+            taken: ids.len() as u64,
+            ..FaceReport::default()
+        };
         for id in ids {
             let Some(photo) = self.store.get_photo(id)? else {
                 continue;

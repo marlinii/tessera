@@ -10,6 +10,26 @@ use crate::sqlite::SqliteStore;
 use crate::vectors::{bytes_to_vec, vec_to_bytes};
 
 impl FaceStore for SqliteStore {
+    /// The same question as the query above, asked for a number. The
+    /// interface polls this while a library enriches; building the list of
+    /// ids to measure its length is work nobody reads.
+    fn count_photos_needing_faces(&self, pass_version: i64) -> Result<u64> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT COUNT(*) FROM photo p
+             WHERE p.status = 'active' AND p.vaulted = 0
+               AND NOT EXISTS (SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM face_scan s
+                   WHERE s.photo_id = p.id AND s.pass_version >= ?1
+               )",
+            [pass_version],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n as u64)
+        .map_err(Error::storage)
+    }
+
     fn put_faces(&self, photo: PhotoId, pass_version: i64, faces: &[NewFace]) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;

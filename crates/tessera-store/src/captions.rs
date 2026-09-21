@@ -17,6 +17,26 @@ fn map_caption(row: &Row) -> rusqlite::Result<Caption> {
 }
 
 impl CaptionStore for SqliteStore {
+    /// The same question as the query above, asked for a number. The
+    /// interface polls this while a library enriches; building the list of
+    /// ids to measure its length is work nobody reads.
+    fn count_photos_needing_caption(&self, model: &str, pass_version: i64) -> Result<u64> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT COUNT(*) FROM photo p
+             WHERE p.status = 'active'
+               AND NOT EXISTS (SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM caption c
+                   WHERE c.photo_id = p.id AND c.model = ?1 AND c.pass_version >= ?2
+               )",
+            rusqlite::params![model, pass_version],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n as u64)
+        .map_err(Error::storage)
+    }
+
     fn put_caption(
         &self,
         photo: PhotoId,

@@ -154,3 +154,52 @@ fn groups_time_adjacent_bursts() {
         vec![a, b, c]
     );
 }
+
+#[test]
+fn importing_on_many_threads_still_imports_each_photo_exactly_once() {
+    // Importing is decode-bound, so it runs on every core the machine can
+    // spare. Two things have to hold when it does: a photo's bytes decide its
+    // identity no matter which thread got there first, and the same bytes
+    // arriving twice at the same moment are one photo, not a failure.
+    use tessera_core::{DecodeStore, PhotoStore};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut expected = 0;
+    for i in 0..60u32 {
+        let path = dir.path().join(format!("photo_{i:03}.png"));
+        // Every third photo is a byte-identical copy of the one before it.
+        let shade = (i / 3 * 7 % 200) as u8;
+        image::RgbImage::from_pixel(80, 60, image::Rgb([shade, 90, 160]))
+            .save(&path)
+            .unwrap();
+        if i % 3 == 0 {
+            expected += 1;
+        }
+    }
+
+    let store = SqliteStore::open(dir.path().join("lib.db")).unwrap();
+    let thumbs = tessera_index::ThumbnailCache::new(dir.path().join("thumbs"), 64);
+    let stats = Indexer::new(&store)
+        .with_thumbnails(thumbs)
+        .scan(dir.path())
+        .unwrap();
+
+    // 60 files, 20 distinct images: one photo each, and no errors anywhere.
+    assert_eq!(stats.failed, 0, "a race turned into a failure");
+    assert_eq!(store.count().unwrap(), expected);
+    assert_eq!(stats.imported, expected);
+    assert_eq!(stats.skipped, 60 - expected);
+    assert_eq!(store.unreadable_count().unwrap(), 0);
+
+    // And every thumbnail is a whole file, not half of one: they are written
+    // beside their final name and renamed into place.
+    for photo in store.list_active().unwrap() {
+        let thumb = dir
+            .path()
+            .join("thumbs")
+            .join(&photo.content_hash.to_hex()[..2])
+            .join(format!("{}.jpg", photo.content_hash.to_hex()));
+        assert!(thumb.is_file(), "no thumbnail for {}", photo.file_path);
+        assert!(image::open(&thumb).is_ok(), "torn thumbnail: {thumb:?}");
+    }
+}
