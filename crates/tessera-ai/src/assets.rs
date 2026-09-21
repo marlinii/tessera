@@ -97,6 +97,126 @@ impl AssetId {
     }
 }
 
+/// Names a camera gives a file: a counter, not an identity.
+///
+/// `TC_01412`, `IMG_9107`, `DSC_0042`. Every photo gets a different one, so
+/// reading them as identifiers would give every photo its own private asset —
+/// 940 of them in the real library, none of which name anything.
+/// A single letter is not on this list: `P-12345` is far more likely to be
+/// somebody's scheme than a Panasonic counter.
+const CAMERA_COUNTERS: &[&str] = &["img", "dsc", "dscn", "pxl", "tc", "mvi", "gopr", "photo"];
+
+/// What a file's name says the photo is of, when the name is a name.
+///
+/// A filename is a different kind of evidence from recognized text, and a
+/// better one: nobody misread it. A crew filing `NJUNS-7005116_Pre.jpg` and
+/// `NJUNS-7005116_Post.jpg` has said, in the only place the capture app let
+/// them, that these two photographs are the same job before and after — and
+/// until this existed the library put them on two different poles, or on none.
+///
+/// What is refused matters as much as what is read. Measured against the real
+/// library (1,899 photos):
+///
+/// * **Camera counters** — 940 photos named `TC_01412` and the like. A
+///   counter is unique per photo, so reading it would invent 940 assets.
+/// * **The capture app's own names** — `MAW_243_20260628_132305`, where the
+///   identity is the index number and the rest is a timestamp. The overlay
+///   burnt into those photos already carries it, read properly.
+/// * **Names with no number in them at all** — `scan`, `photo`, `front`.
+///
+/// What is left — 670 photos across ticket and work-order schemes — is named
+/// deliberately, by a person or by the system that issued the work.
+pub fn from_filename(file_name: &str) -> Option<AssetId> {
+    let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+    // A state suffix says which half of a before/after this is; the identity
+    // is what remains, which is how the two halves find each other.
+    let stem = strip_suffix_ci(stem, &["pre", "post", "before", "after"]).unwrap_or(stem);
+    // One trailing sequence number, and one only: "-1.2" is the second photo
+    // of job "-1", not of job "".
+    let stem = strip_sequence(stem);
+    let value = normalize_ticket(stem);
+
+    if value.len() < 4 || value.chars().count() > 40 {
+        return None;
+    }
+    if !value.chars().any(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if is_camera_counter(&value) || is_capture_app_name(&value) {
+        return None;
+    }
+    Some(AssetId {
+        kind: "ticket".to_string(),
+        value,
+    })
+}
+
+/// Trim one `_pre` / `-post` / `.after` from the end, case-insensitively.
+fn strip_suffix_ci<'a>(stem: &'a str, words: &[&str]) -> Option<&'a str> {
+    let lower = stem.to_lowercase();
+    for word in words {
+        for sep in ['_', '-', '.', ' '] {
+            let tail = format!("{sep}{word}");
+            if lower.ends_with(&tail) {
+                return Some(&stem[..stem.len() - tail.len()]);
+            }
+        }
+    }
+    None
+}
+
+/// Trim a trailing `.1`, `-2`, `_03` — the "third photo of" marker.
+fn strip_sequence(stem: &str) -> &str {
+    let trimmed = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    if trimmed.len() == stem.len() || stem.len() - trimmed.len() > 2 {
+        return stem;
+    }
+    match trimmed.chars().last() {
+        Some('.') | Some('-') | Some('_') => &stem[..trimmed.len() - 1],
+        _ => stem,
+    }
+}
+
+/// One spelling for one ticket: upper case, and no spaces around separators,
+/// so `A0501PR - TWC - 2025` and `A0501PR-TWC-2025` are the same job.
+fn normalize_ticket(stem: &str) -> String {
+    let collapsed: String = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    collapsed
+        .replace(" - ", "-")
+        .replace(" -", "-")
+        .replace("- ", "-")
+        .trim_matches(|c: char| c == '-' || c == '_' || c == '.' || c.is_whitespace())
+        .to_uppercase()
+}
+
+fn is_camera_counter(value: &str) -> bool {
+    let lower = value.to_lowercase();
+    let (prefix, rest) = lower.split_at(
+        lower
+            .find(|c: char| c.is_ascii_digit())
+            .unwrap_or(lower.len()),
+    );
+    let prefix = prefix.trim_end_matches(['_', '-', ' ']);
+    // Separators count as part of the counter: a Pixel writes the date and
+    // the time as PXL_20260628_132305, which is still just a counter.
+    rest.chars()
+        .all(|c| c.is_ascii_digit() || c == '_' || c == '-')
+        && CAMERA_COUNTERS.contains(&prefix)
+}
+
+/// `MAW_243_20260628_132305`: prefix, index, date, time. The index is the
+/// identity and the overlay carries it; the filename is the app's bookkeeping.
+fn is_capture_app_name(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('_').collect();
+    parts.len() == 4
+        && parts[0].chars().all(|c| c.is_ascii_alphabetic())
+        && parts[1].chars().all(|c| c.is_ascii_digit())
+        && parts[2].len() == 8
+        && parts[2].chars().all(|c| c.is_ascii_digit())
+        && parts[3].len() == 6
+        && parts[3].chars().all(|c| c.is_ascii_digit())
+}
+
 /// Read every identifier out of a photo's recognized text.
 ///
 /// Takes all of a photo's lines at once because identifiers straddle them:
@@ -258,6 +378,51 @@ mod tests {
     fn numbers_that_are_too_long_or_too_short_are_not_names() {
         assert!(labels(&["index number 1"]).is_empty());
         assert!(labels(&["index number 123456789012"]).is_empty());
+    }
+
+    #[test]
+    fn a_work_order_in_the_file_name_is_read_as_what_the_photo_is_of() {
+        // Verbatim from the real library. The crew files a ticket number; the
+        // capture app never burns it into the pixels, so the name is the only
+        // place it exists.
+        let ticket = |n: &str| from_filename(n).map(|a| a.label());
+        assert_eq!(
+            ticket("NJUNS-7005116_Pre.jpg").as_deref(),
+            Some("ticket NJUNS-7005116")
+        );
+        // …and its other half lands on exactly the same thing, which is the
+        // whole point: one job, photographed before and after.
+        assert_eq!(
+            ticket("NJUNS-7005116_Post.jpg"),
+            ticket("NJUNS-7005116_Pre.jpg")
+        );
+        assert_eq!(
+            ticket("A01ZFNR-TW-2020.JPG").as_deref(),
+            Some("ticket A01ZFNR-TW-2020")
+        );
+        // Two photos of one job, numbered.
+        assert_eq!(ticket("79604A-1.4.JPG"), ticket("79604A-1.3.JPG"));
+        // The same ticket typed with spaces around the dashes is that ticket.
+        assert_eq!(
+            ticket("A0501PR - TWC - 2025-1.1.JPG"),
+            ticket("A0501PR-TWC-2025-1.2.JPG")
+        );
+    }
+
+    #[test]
+    fn a_camera_counter_is_not_a_work_order() {
+        // 940 photos of the real library are named like this. Reading them
+        // would give every photo a private asset that names nothing.
+        assert_eq!(from_filename("TC_01412.JPG"), None);
+        assert_eq!(from_filename("IMG_9107.HEIC"), None);
+        assert_eq!(from_filename("DSC_0042.jpg"), None);
+        assert_eq!(from_filename("PXL_20260628_132305.jpg"), None);
+        // The capture app's own name: the index is in the overlay, read from
+        // the pixels, and the rest of this is a timestamp.
+        assert_eq!(from_filename("MAW_243_20260628_132305.jpg"), None);
+        // A name with no number in it names nothing.
+        assert_eq!(from_filename("front.jpg"), None);
+        assert_eq!(from_filename("scan.jpeg"), None);
     }
 
     #[test]

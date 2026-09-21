@@ -218,7 +218,23 @@ where
                         .into_iter()
                         .map(|r| r.text)
                         .collect();
-                    crate::assets::identifiers(&text)
+                    let mut found = crate::assets::identifiers(&text);
+                    // The file's own name, when it is a name and not a
+                    // camera's counter. A ticket number lives nowhere else:
+                    // the capture app never burnt it into the pixels, so
+                    // without this the two halves of a job — the before and
+                    // the after — are two unrelated photographs.
+                    let file_name = photo
+                        .file_path
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .unwrap_or(&photo.file_path);
+                    if let Some(ticket) = crate::assets::from_filename(file_name) {
+                        if !found.contains(&ticket) {
+                            found.push(ticket);
+                        }
+                    }
+                    found
                 }
             };
 

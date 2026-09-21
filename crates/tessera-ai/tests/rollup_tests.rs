@@ -30,6 +30,27 @@ impl Lib {
         }
     }
 
+    /// A photo filed under a particular name — the crew's, not the camera's.
+    fn add_named(&mut self, taken: Option<i64>, place: Option<&str>, name: &str) -> PhotoId {
+        let seed = self.next_seed;
+        self.next_seed += 1;
+        let mut p = NewPhoto::new(
+            ContentHash::from_bytes([seed; 32]),
+            format!("/lib/{name}"),
+            "image/jpeg",
+        );
+        p.taken_at = taken.map(Timestamp);
+        let id = self.store.insert_photo(&p).unwrap();
+        if let Some(place) = place {
+            let loc = Location {
+                place_name: Some(place.to_string()),
+                ..Location::default()
+            };
+            self.store.set_location(id, &loc).unwrap();
+        }
+        id
+    }
+
     fn add(&mut self, taken: Option<i64>, place: Option<&str>, caption: Option<&str>) -> PhotoId {
         let seed = self.next_seed;
         self.next_seed += 1;
@@ -563,4 +584,66 @@ fn a_library_with_no_identifiers_grows_no_assets() {
         .list_entities(Some(EntityKind::Object))
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn the_two_halves_of_a_job_find_each_other_through_the_file_name() {
+    // A crew photographs a pole before the work and after it, and files both
+    // under the ticket. Nothing in the pixels says they are the same job —
+    // the capture app burns in an index number, and on a real library the two
+    // frames came back with different ones, or with none.
+    use tessera_core::{NewOcrRegion, OcrStore};
+
+    let mut lib = Lib::new();
+    let day = 1_740_787_200_000;
+    let pre = lib.add_named(Some(day), Some("Dayton"), "NJUNS-7005116_Pre.jpg");
+    let post = lib.add_named(
+        Some(day + 7_200_000),
+        Some("Dayton"),
+        "NJUNS-7005116_Post.jpg",
+    );
+    // A different job the same morning, and a photo the camera named itself.
+    let other = lib.add_named(Some(day + 600_000), Some("Dayton"), "A01ZFNR-TW-2020.JPG");
+    let counter = lib.add_named(Some(day + 900_000), Some("Dayton"), "TC_01412.JPG");
+    // The before frame also carries a pole number in its overlay.
+    lib.store
+        .put_ocr(pre, 1, &[NewOcrRegion::text("Index number 4471")])
+        .unwrap();
+
+    RollupEngine::new(&lib.store).run().unwrap();
+
+    let by_label = |label: &str| -> Vec<PhotoId> {
+        let e = lib
+            .store
+            .list_entities(Some(EntityKind::Object))
+            .unwrap()
+            .into_iter()
+            .find(|e| e.label == label);
+        e.map(|e| lib.store.entity_photos(e.id).unwrap())
+            .unwrap_or_default()
+    };
+
+    // One ticket, both halves of the job.
+    let ticket = by_label("ticket NJUNS-7005116");
+    assert_eq!(ticket.len(), 2, "the job's two frames are not together");
+    assert!(ticket.contains(&pre) && ticket.contains(&post));
+
+    // The pole read off the pixels is still its own thing: a ticket is the
+    // work, an index number is the pole, and the photo is of both.
+    assert_eq!(by_label("index 4471"), vec![pre]);
+    assert_eq!(by_label("ticket A01ZFNR-TW-2020"), vec![other]);
+
+    // And the camera's own counter names nothing at all.
+    let labels: Vec<String> = lib
+        .store
+        .list_entities(Some(EntityKind::Object))
+        .unwrap()
+        .into_iter()
+        .map(|e| e.label)
+        .collect();
+    assert!(
+        !labels.iter().any(|l| l.contains("01412")),
+        "a camera counter became an asset: {labels:?}"
+    );
+    assert!(lib.store.photo_entities(counter).unwrap().is_empty());
 }
