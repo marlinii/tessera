@@ -102,7 +102,7 @@ guessed: [`docs/backlog.md`](docs/backlog.md).
 ## Development
 
 ```sh
-cargo test --workspace          # 210 tests
+cargo test --workspace          # 212 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cd apps/desktop && npm run dev  # UI with hot reload, proxying to the daemon
 ```
