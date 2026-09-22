@@ -26,7 +26,7 @@ fn insert_and_get_roundtrip() {
     assert_eq!(got.content_hash, hash(1));
     assert_eq!(got.mime, "image/jpeg");
     assert_eq!(got.sensitivity_tier, SensitivityTier::Personal);
-    assert!(!got.vaulted);
+    assert!(got.vault.is_none());
     assert_eq!(store.count().unwrap(), 1);
 
     assert!(store

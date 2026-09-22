@@ -47,6 +47,10 @@ int_id!(
     /// Row identity of an album.
     AlbumId
 );
+int_id!(
+    /// Row identity of a vault (spec §9.1).
+    VaultId
+);
 
 /// Stable identity of a device, derived from its public key.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -234,8 +238,13 @@ pub struct Photo {
     pub live_photo_pair_id: Option<String>,
     /// Privacy tier.
     pub sensitivity_tier: SensitivityTier,
-    /// Whether the photo is vaulted (hard-excluded from sharing/export).
-    pub vaulted: bool,
+    /// The vault this photo is in, if the owner has put it away.
+    ///
+    /// Being in a vault is not the same as being hidden: a vault the owner
+    /// has unlocked shows its photos like any others. See
+    /// [`crate::VaultStore::can_see`], which is where that question is
+    /// answered — and should be the only place it is.
+    pub vault: Option<VaultId>,
     /// Lifecycle status.
     pub status: PhotoStatus,
     /// Technical quality measured at ingest (spec §6 Pass 1), when the file
@@ -244,6 +253,14 @@ pub struct Photo {
 }
 
 impl Photo {
+    /// Whether this photo is in a vault at all.
+    ///
+    /// Not the same question as whether it can be seen: that one depends on
+    /// whether the vault is open, and only the store knows.
+    pub fn is_vaulted(&self) -> bool {
+        self.vault.is_some()
+    }
+
     /// Where this photo sits on the timeline.
     ///
     /// When it was taken, if that is known; otherwise when it arrived. A photo
@@ -280,8 +297,8 @@ pub struct NewPhoto {
     pub live_photo_pair_id: Option<String>,
     /// Privacy tier (defaults to `Personal`).
     pub sensitivity_tier: SensitivityTier,
-    /// Whether the photo is vaulted.
-    pub vaulted: bool,
+    /// The vault to import straight into, if any.
+    pub vault: Option<VaultId>,
     /// Quality measured at ingest, if the file could be decoded.
     pub quality: Option<crate::quality::Quality>,
 }
@@ -378,7 +395,7 @@ mod tests {
     fn new_photo_has_sane_defaults() {
         let p = NewPhoto::new(ContentHash::default(), "/x.jpg", "image/jpeg");
         assert_eq!(p.sensitivity_tier, SensitivityTier::Personal);
-        assert!(!p.vaulted);
+        assert!(p.vault.is_none());
         assert!(p.taken_at.is_none());
         assert!(p.imported_at.is_none());
     }

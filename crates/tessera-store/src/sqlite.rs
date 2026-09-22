@@ -1,13 +1,14 @@
 //! SQLite implementation of the `tessera-core` storage traits.
 
-use std::sync::{Mutex, MutexGuard};
+use std::collections::HashSet;
+use std::sync::{Mutex, MutexGuard, RwLock};
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tessera_core::{
     Album, AlbumId, AlbumKind, AlbumStore, ContentHash, DeviceId, Error, ExifEntry, Location,
     NearDuplicate, NewAlbum, NewPhoto, Phash, Photo, PhotoId, PhotoStatus, PhotoStore, Result,
-    SensitivityTier, Timestamp,
+    SensitivityTier, Timestamp, VaultId,
 };
 
 use crate::migrations;
@@ -15,13 +16,21 @@ use crate::migrations;
 /// The columns of `photo`, in the order [`map_raw`] expects.
 const PHOTO_COLS: &str = "id, content_hash, phash, file_path, taken_at, imported_at, width, \
                           height, mime, device_id, live_photo_pair_id, sensitivity_tier, \
-                          vaulted, status, quality_json";
+                          vault_id, status, quality_json";
 
 /// A SQLite-backed Tessera store. Cloneable access is via `&self`; the connection
 /// is guarded by a mutex so the type is `Send + Sync` for the future daemon.
 #[derive(Debug)]
 pub struct SqliteStore {
     conn: Mutex<Connection>,
+    /// The vaults that are open right now (spec §9.1).
+    ///
+    /// Kept in memory rather than read per query, because every view asks
+    /// this question and most libraries have no vaults at all. Seeded at open
+    /// from the vaults the owner said should not re-seal themselves; every
+    /// other vault starts locked, which is what makes a restart a way out of
+    /// having left one open.
+    unlocked: RwLock<HashSet<i64>>,
 }
 
 impl SqliteStore {
@@ -42,9 +51,58 @@ impl SqliteStore {
             .map_err(Error::storage)?;
         register_functions(&conn)?;
         migrations::run(&conn)?;
+        // A vault that re-seals itself always starts sealed; only one the
+        // owner deliberately left open comes back open.
+        let mut open = HashSet::new();
+        {
+            let mut stmt = conn
+                .prepare("SELECT id FROM vault WHERE relock_on_restart = 0 AND unlocked = 1")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, i64>(0))
+                .map_err(Error::storage)?;
+            for r in rows {
+                open.insert(r.map_err(Error::storage)?);
+            }
+        }
         Ok(Self {
             conn: Mutex::new(conn),
+            unlocked: RwLock::new(open),
         })
+    }
+
+    pub(crate) fn open_vaults(&self) -> HashSet<i64> {
+        self.unlocked
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn set_open_vaults(&self, f: impl FnOnce(&mut HashSet<i64>)) {
+        let mut guard = self.unlocked.write().unwrap_or_else(|e| e.into_inner());
+        f(&mut guard);
+    }
+
+    /// The condition that makes a query answer only with what can be seen.
+    ///
+    /// Every query that answers *what is in the library* carries this, and it
+    /// is written in exactly one place so the answer cannot drift between
+    /// them — which is how a vaulted frame once came to stand for a burst in
+    /// the grid while the same daemon refused its pixels.
+    ///
+    /// The ids are integers this process owns, so the list is built by
+    /// formatting rather than binding; there is nothing here a caller can
+    /// reach.
+    pub(crate) fn visible(&self, alias: &str) -> String {
+        let open = self.open_vaults();
+        if open.is_empty() {
+            return format!("{alias}.vault_id IS NULL");
+        }
+        let ids: Vec<String> = open.iter().map(|v| v.to_string()).collect();
+        format!(
+            "({alias}.vault_id IS NULL OR {alias}.vault_id IN ({}))",
+            ids.join(",")
+        )
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
@@ -192,7 +250,7 @@ struct RawPhoto {
     device_id: Option<String>,
     live_photo_pair_id: Option<String>,
     sensitivity_tier: String,
-    vaulted: i64,
+    vault_id: Option<i64>,
     status: String,
     quality_json: Option<String>,
 }
@@ -211,7 +269,7 @@ fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
         device_id: row.get(9)?,
         live_photo_pair_id: row.get(10)?,
         sensitivity_tier: row.get(11)?,
-        vaulted: row.get(12)?,
+        vault_id: row.get(12)?,
         status: row.get(13)?,
         quality_json: row.get(14)?,
     })
@@ -231,7 +289,7 @@ fn raw_to_photo(raw: RawPhoto) -> Result<Photo> {
         device_id: raw.device_id.map(DeviceId),
         live_photo_pair_id: raw.live_photo_pair_id,
         sensitivity_tier: SensitivityTier::parse(&raw.sensitivity_tier)?,
-        vaulted: raw.vaulted != 0,
+        vault: raw.vault_id.map(VaultId),
         status: PhotoStatus::parse(&raw.status)?,
         // Unreadable quality JSON is missing quality, not a broken photo:
         // an older row written before this existed is perfectly fine.
@@ -291,7 +349,7 @@ impl PhotoStore for SqliteStore {
         conn.execute(
             "INSERT INTO photo
                (content_hash, phash, file_path, taken_at, imported_at, width, height, mime,
-                device_id, live_photo_pair_id, sensitivity_tier, vaulted, status, quality_json)
+                device_id, live_photo_pair_id, sensitivity_tier, vault_id, status, quality_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 ch,
@@ -305,7 +363,7 @@ impl PhotoStore for SqliteStore {
                 device,
                 &new.live_photo_pair_id,
                 tier,
-                new.vaulted as i64,
+                new.vault.map(|v| v.0),
                 status,
                 new.quality
                     .as_ref()
@@ -380,9 +438,20 @@ impl PhotoStore for SqliteStore {
         if fts.is_empty() {
             return Ok(Vec::new());
         }
+        // A photo the owner has put away is still indexed — locking a vault
+        // hides a photo, it does not make the library forget what is in it —
+        // so the filter belongs on the answer, not on the index. Joining
+        // `photo` also means the limit counts photos the owner can see rather
+        // than rows the index happened to match.
+        let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
-            .prepare("SELECT rowid FROM photo_fts WHERE photo_fts MATCH ?1 ORDER BY rank LIMIT ?2")
+            .prepare(&format!(
+                "SELECT f.rowid FROM photo_fts f
+                 JOIN photo p ON p.id = f.rowid
+                 WHERE photo_fts MATCH ?1 AND {visible}
+                 ORDER BY rank LIMIT ?2"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map(params![fts, limit as i64], |row| row.get::<_, i64>(0))
@@ -449,6 +518,7 @@ impl PhotoStore for SqliteStore {
         before: Option<(Timestamp, PhotoId)>,
         limit: usize,
     ) -> Result<Vec<Photo>> {
+        let visible = self.visible("photo");
         let conn = self.lock();
         // The tie-break on id is what makes a burst pageable: a dozen photos
         // can share one timestamp, and ordering by time alone would let a page
@@ -460,7 +530,7 @@ impl PhotoStore for SqliteStore {
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {PHOTO_COLS} FROM photo
-                 WHERE status = 'active'
+                 WHERE status = 'active' AND {visible}
                    AND (COALESCE(taken_at, imported_at) < ?1
                         OR (COALESCE(taken_at, imported_at) = ?1 AND id < ?2))
                  ORDER BY COALESCE(taken_at, imported_at) DESC, id DESC
@@ -477,10 +547,15 @@ impl PhotoStore for SqliteStore {
         Ok(out)
     }
 
+    /// How many photos there are to look at.
+    ///
+    /// A count is a view like any other: "1,204 photos" over a timeline
+    /// holding 1,198 is the vault showing through as arithmetic.
     fn count_active(&self) -> Result<u64> {
+        let visible = self.visible("photo");
         let conn = self.lock();
         conn.query_row(
-            "SELECT COUNT(*) FROM photo WHERE status = 'active'",
+            &format!("SELECT COUNT(*) FROM photo WHERE status = 'active' AND {visible}"),
             [],
             |r| r.get::<_, i64>(0),
         )
@@ -594,19 +669,6 @@ impl PhotoStore for SqliteStore {
         Ok(())
     }
 
-    fn set_vaulted(&self, photo: PhotoId, vaulted: bool) -> Result<()> {
-        let conn = self.lock();
-        let changed = conn
-            .execute(
-                "UPDATE photo SET vaulted = ?2 WHERE id = ?1",
-                params![photo.0, vaulted as i64],
-            )
-            .map_err(Error::storage)?;
-        if changed == 0 {
-            return Err(Error::not_found("photo", photo.0));
-        }
-        Ok(())
-    }
 
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()> {
         let conn = self.lock();
@@ -619,6 +681,7 @@ impl PhotoStore for SqliteStore {
     }
 
     fn best_in_group(&self, group: &str) -> Result<Option<PhotoId>> {
+        let visible = self.visible("photo");
         let conn = self.lock();
         // Quality lives in a JSON column, so the ranking is done here rather
         // than in SQL: a burst is a handful of frames, and a JSON extract in
@@ -629,13 +692,13 @@ impl PhotoStore for SqliteStore {
                 // an ORDER BY, SQLite may hand back the frames in any order,
                 // and a burst of equally good frames would get an arbitrary —
                 // and unstable — keeper.
-                // `vaulted = 0`, because the keeper is the frame that
-                // stands for the burst in the grid and in every tool that
-                // mentions it. A vaulted frame standing there would be the
-                // vault showing through the one photo it is not allowed to
-                // show (Design Law 6).
+                // The visibility condition, because the keeper is the frame
+                // that stands for the burst in the grid and in every tool
+                // that mentions it. A frame from a sealed vault standing
+                // there would be the vault showing through the one photo it
+                // is not allowed to show (Design Law 6).
                 "SELECT {PHOTO_COLS} FROM photo
-                 WHERE live_photo_pair_id = ?1 AND status = 'active' AND vaulted = 0
+                 WHERE live_photo_pair_id = ?1 AND status = 'active' AND {visible}
                  ORDER BY taken_at, id"
             ))
             .map_err(Error::storage)?;
@@ -656,15 +719,18 @@ impl PhotoStore for SqliteStore {
     }
 
     fn photos_in_group(&self, group: &str) -> Result<Vec<PhotoId>> {
+        let visible = self.visible("photo");
         let conn = self.lock();
         let mut stmt = conn
             .prepare(
-                // The same two conditions as `best_in_group`, for the same
+                // The same conditions as `best_in_group`, for the same
                 // reason: this list is both what the burst opens into and, by
                 // its length, how big the burst says it is.
-                "SELECT id FROM photo
-                 WHERE live_photo_pair_id = ?1 AND status = 'active' AND vaulted = 0
-                 ORDER BY taken_at, id",
+                &format!(
+                    "SELECT id FROM photo
+                     WHERE live_photo_pair_id = ?1 AND status = 'active' AND {visible}
+                     ORDER BY taken_at, id"
+                ),
             )
             .map_err(Error::storage)?;
         let rows = stmt

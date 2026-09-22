@@ -7,7 +7,9 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use tessera_core::{CaptionStore, ContentHash, Location, NewPhoto, PhotoStore, Timestamp};
+use tessera_core::{
+    CaptionStore, ContentHash, Location, NewPhoto, PhotoStore, Timestamp, VaultStore,
+};
 use tessera_server::{
     app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,
     MockOcrReader, ObjectDetector, OcrReader, ServerEvent, ThumbnailCache,
@@ -207,7 +209,8 @@ async fn serves_photo_bytes_and_hides_vaulted() {
     let mut np = NewPhoto::new(ContentHash::from_bytes([9; 32]), path.clone(), "image/png");
     let id = store.insert_photo(&np).unwrap();
     np.content_hash = ContentHash::from_bytes([8; 32]);
-    np.vaulted = true;
+    let away = store.create_vault("Private").unwrap();
+    np.vault = Some(away);
     let vaulted_id = store.insert_photo(&np).unwrap();
 
     let router = app(AppState::new(
@@ -547,7 +550,14 @@ async fn brain_rebuild_exposes_events_and_rollups() {
         seed += 1;
         let mut np = photo(seed, &format!("/lib/{seed}.jpg"));
         np.taken_at = Some(Timestamp(taken));
-        np.vaulted = vaulted;
+        np.vault = vaulted.then(|| {
+            store
+                .list_vaults()
+                .unwrap()
+                .first()
+                .map(|v| v.id)
+                .unwrap_or_else(|| store.create_vault("Private").unwrap())
+        });
         let id = store.insert_photo(&np).unwrap();
         let loc = Location {
             place_name: Some(place.to_string()),
@@ -1409,7 +1419,8 @@ async fn the_owner_can_see_the_things_the_library_learned_it_has_photos_of() {
     let town_photo = store.insert_photo(&photo(50, "/lib/town.jpg")).unwrap();
     store.add_appearance(town, town_photo, 1.0).unwrap();
     let mut hidden = photo(60, "/lib/private.jpg");
-    hidden.vaulted = true;
+    let away = store.create_vault("Private").unwrap();
+    hidden.vault = Some(away);
     let hidden = store.insert_photo(&hidden).unwrap();
     store.add_appearance(secret, hidden, 1.0).unwrap();
 
@@ -1820,13 +1831,149 @@ async fn a_correction_can_be_taken_back() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
+/// A sealed vault is the same absence everywhere, and unlocking it is the
+/// same presence everywhere.
+///
+/// This is the whole point of a vault, and the thing the old boolean got
+/// wrong: it hid a photo's pixels and served its facts. The timeline and
+/// search listed it by path, `/api/photos/:id` returned its location, EXIF
+/// and text in full, and only the thumbnail and the file answered 404 — so
+/// the grid drew a tile with a hole in it and anything that could reach the
+/// daemon could read what the library had learned about a photo the owner
+/// had put away.
+#[tokio::test]
+async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
+    use tessera_core::CaptionStore;
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let base = 1_740_787_200_000i64;
+
+    let mut open = photo(1, "/lib/harbour.jpg");
+    open.taken_at = Some(Timestamp(base));
+    let open_id = store.insert_photo(&open).unwrap();
+
+    let mut secret = photo(2, "/lib/paperwork.jpg");
+    secret.taken_at = Some(Timestamp(base + 1_000));
+    let secret_id = store.insert_photo(&secret).unwrap();
+    store
+        .set_location(
+            secret_id,
+            &Location {
+                place_name: Some("Fenton".to_string()),
+                ..Location::default()
+            },
+        )
+        .unwrap();
+    store
+        .put_caption(secret_id, "mock-x", 1, "a letter about the settlement")
+        .unwrap();
+
+    let away = store.create_vault("Paperwork").unwrap();
+    store.put_in_vault(secret_id, Some(away)).unwrap();
+
+    let router = app(AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    /// Everywhere the library says what it holds.
+    async fn sightings(router: &axum::Router, secret: i64) -> Vec<&'static str> {
+        let mut seen = Vec::new();
+        let get = |path: String| {
+            let r = router.clone();
+            async move { r.oneshot(Request::get(&path).body(Body::empty()).unwrap()).await.unwrap() }
+        };
+
+        let timeline = body_json(get("/api/timeline?limit=50".into()).await).await;
+        if timeline["photos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == secret)
+        {
+            seen.push("timeline");
+        }
+        if timeline["total"].as_u64().unwrap() > 1 {
+            seen.push("timeline total");
+        }
+
+        let search = body_json(get("/api/search?q=paperwork".into()).await).await;
+        if !search.as_array().unwrap().is_empty() {
+            seen.push("search by name");
+        }
+        let search = body_json(get("/api/search?q=settlement".into()).await).await;
+        if !search.as_array().unwrap().is_empty() {
+            seen.push("search by caption");
+        }
+
+        let overview = body_json(get("/api/overview".into()).await).await;
+        if overview["photos"].as_u64().unwrap() > 1 {
+            seen.push("overview count");
+        }
+
+        if get(format!("/api/photos/{secret}")).await.status() == StatusCode::OK {
+            seen.push("details");
+        }
+        if get(format!("/api/photos/{secret}/file")).await.status() == StatusCode::OK {
+            seen.push("file");
+        }
+        seen
+    }
+
+    // Sealed: nothing anywhere mentions it, and nothing hints that anything
+    // is missing — the counts are the counts of what is there.
+    let seen = sightings(&router, secret_id.0).await;
+    assert!(seen.is_empty(), "a sealed vault showed through in {seen:?}");
+
+    // The photo that is not in a vault is unaffected throughout.
+    let timeline = body_json(
+        router
+            .clone()
+            .oneshot(
+                Request::get("/api/timeline?limit=50")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(timeline["photos"].as_array().unwrap().len(), 1);
+    assert_eq!(timeline["photos"][0]["id"], open_id.0);
+
+    // Open: everything the library knows is the owner's to see again.
+    store.unlock_vault(away).unwrap();
+    let seen = sightings(&router, secret_id.0).await;
+    for expected in [
+        "timeline",
+        "timeline total",
+        "search by name",
+        "search by caption",
+        "overview count",
+        "details",
+    ] {
+        assert!(seen.contains(&expected), "an open vault hid {expected}: {seen:?}");
+    }
+
+    // Sealed again, and it is as if it had never been open. Nothing the
+    // unlocking produced outlives it.
+    store.lock_vault(away).unwrap();
+    let seen = sightings(&router, secret_id.0).await;
+    assert!(seen.is_empty(), "locking again left {seen:?} behind");
+}
+
 #[tokio::test]
 async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
     use tessera_core::Quality;
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let away = store.create_vault("Private").unwrap();
     // Four frames of one burst. The third is the sharpest — and the owner has
-    // vaulted it, which is the hard case: the frame the library would have
+    // put it away, which is the hard case: the frame the library would have
     // chosen is the one it is not allowed to mention.
     let base = 1_740_787_200_000i64;
     let mut frames = Vec::new();
@@ -1834,7 +1981,7 @@ async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
         let mut p = photo(i + 1, &format!("/lib/vaulted_burst_{i}.jpg"));
         p.taken_at = Some(Timestamp(base + i64::from(i) * 2_000));
         p.quality = Some(Quality::new(if i == 2 { 0.99 } else { 0.2 }, 0.5, 1.0));
-        p.vaulted = i == 2;
+        p.vault = (i == 2).then_some(away);
         frames.push(store.insert_photo(&p).unwrap());
     }
     for id in &frames {

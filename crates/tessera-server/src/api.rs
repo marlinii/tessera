@@ -18,7 +18,7 @@ use tessera_ai::{RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, EditStore,
     Event as BrainEvent, EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore,
-    PolicyStore, RollupScope, SourceStore, TagStore, Timestamp,
+    PolicyStore, RollupScope, SourceStore, TagStore, Timestamp, VaultStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -164,7 +164,9 @@ struct PhotoSummary {
     height: Option<u32>,
     mime: String,
     sensitivity_tier: String,
-    vaulted: bool,
+    /// The vault this photo is in, when the owner is looking at an open one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vault: Option<i64>,
     group: Option<String>,
     /// How many frames the burst has in total — not how many are on this page.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -185,7 +187,7 @@ impl From<Photo> for PhotoSummary {
             height: p.height,
             mime: p.mime,
             sensitivity_tier: p.sensitivity_tier.as_str().to_string(),
-            vaulted: p.vaulted,
+            vault: p.vault.map(|v| v.0),
             group: p.live_photo_pair_id,
             group_size: None,
             group_best: None,
@@ -250,7 +252,10 @@ async fn overview(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let (photos, albums, entities, events, kinds) = blocking(move || {
         Ok((
-            store.count()?,
+            // `count_active`, so the number over the timeline is the number
+            // of photos in it: a header reading 1,204 above 1,198 tiles is
+            // the vault showing through as arithmetic.
+            store.count_active()?,
             store.list_albums()?.len() as u64,
             store.list_entities(None)?.len() as u64,
             store.list_events()?.len() as u64,
@@ -445,7 +450,12 @@ async fn photo_details(
     let store = st.store.clone();
     let detail = blocking(move || {
         let pid = PhotoId(id);
-        let Some(photo) = store.get_photo(pid)? else {
+        // `get_visible_photo`, not `get_photo`: everything below is what the
+        // library *learned* about this photo — where it was, what text is in
+        // it, what it was described as. Serving that for a photo the owner
+        // has sealed away, while refusing its pixels, was the vault hiding
+        // the picture and not the facts.
+        let Some(photo) = store.get_visible_photo(pid)? else {
             return Ok(None);
         };
         // What this photo is one frame of, if it is one of several.
@@ -551,7 +561,7 @@ async fn photo_file(State(st): State<AppState>, Path(id): Path<i64>) -> Result<R
     let store = st.store.clone();
     let photo = blocking(move || store.get_photo(PhotoId(id))).await?;
     let photo = match photo {
-        Some(p) if !p.vaulted => p,
+        Some(p) if st.store.can_see(&p).unwrap_or(false) => p,
         _ => return Err(ApiError::NotFound(format!("photo {id}"))),
     };
     let bytes = tokio::fs::read(&photo.file_path)
@@ -572,7 +582,7 @@ async fn photo_thumb(
         let Some(photo) = store.get_photo(PhotoId(id))? else {
             return Ok(None);
         };
-        if photo.vaulted {
+        if !st.store.can_see(&photo).unwrap_or(false) {
             return Ok(None);
         }
         let original = std::path::Path::new(&photo.file_path);
@@ -647,7 +657,7 @@ async fn get_brain_event(
         let photo_ids: Vec<i64> = store
             .list_active_by_time()?
             .into_iter()
-            .filter(|p| !p.vaulted)
+            .filter(|p| store.can_see(p).unwrap_or(false))
             .filter(|p| {
                 p.taken_at
                     .is_some_and(|t| t.0 >= event.time_start.0 && t.0 <= event.time_end.0)
@@ -784,7 +794,9 @@ async fn get_entity(
         for photo_id in store.entity_photos(entity_id)? {
             match store.get_photo(photo_id)? {
                 // The vault is invisible, here as everywhere (Design Law 6).
-                Some(p) if !p.vaulted => photos.push(PhotoSummary::from(p)),
+                Some(p) if store.can_see(&p).unwrap_or(false) => {
+                    photos.push(PhotoSummary::from(p))
+                }
                 _ => {}
             }
         }

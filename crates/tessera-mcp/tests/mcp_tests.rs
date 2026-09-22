@@ -3,8 +3,9 @@
 
 use serde_json::{json, Value};
 use tessera_core::{
-    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewOcrRegion, NewPhoto,
-    OcrStore, PhotoId, PhotoStore, PolicyStore, RollupScope, Timestamp, VectorStore,
+    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewOcrRegion,
+    NewPhoto, OcrStore, PhotoId, PhotoStore, PolicyStore, RollupScope, Timestamp, VaultStore,
+    VectorStore,
 };
 use tessera_mcp::McpServer;
 use tessera_store::SqliteStore;
@@ -42,13 +43,21 @@ fn add_photo(
     caption: &str,
     vaulted: bool,
 ) -> PhotoId {
+    // A vault to put things in, made once and reused: "vaulted" in these
+    // tests means "in a vault the owner has not opened".
+    let away = store
+        .list_vaults()
+        .unwrap()
+        .first()
+        .map(|v| v.id)
+        .unwrap_or_else(|| store.create_vault("Private").unwrap());
     let mut p = NewPhoto::new(
         ContentHash::from_bytes([seed; 32]),
         format!("/lib/{seed}.jpg"),
         "image/jpeg",
     );
     p.taken_at = Some(Timestamp(taken));
-    p.vaulted = vaulted;
+    p.vault = vaulted.then_some(away);
     let id = store.insert_photo(&p).unwrap();
     store
         .set_location(

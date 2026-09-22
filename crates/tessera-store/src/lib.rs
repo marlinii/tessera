@@ -19,6 +19,7 @@ mod provider;
 mod sources;
 mod sqlite;
 mod tags;
+mod vault;
 mod vectors;
 
 pub use sqlite::SqliteStore;

@@ -335,7 +335,7 @@ fn show_timeline<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResu
     let limit = tools::usize_arg(args, "limit", 50);
     let store = conn.store();
     let mut photos = store.list_active_by_time()?;
-    photos.retain(|p| !p.vaulted);
+    photos.retain(|p| !p.is_vaulted());
     photos.reverse();
     photos.truncate(limit);
     let mut out = Vec::new();

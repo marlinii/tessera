@@ -9,7 +9,8 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use tessera_core::{
-    ContentHash, EditStore, NewPhoto, PhotoId, PhotoStore, PolicyStore, SensitivityTier, Timestamp,
+    ContentHash, EditStore, NewPhoto, PhotoId, PhotoStore, PolicyStore, SensitivityTier,
+    Timestamp, VaultStore,
 };
 use tessera_server::{
     app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,
@@ -312,8 +313,9 @@ async fn vaulted_photos_cannot_be_edited_and_drafts_can_be_thrown_away() {
     let (err, _) = tool(&lib, "claude", "commit_edit", json!({ "token": token })).await;
     assert!(err);
 
-    // A vaulted photo is not editable, because it is not there at all.
-    lib.store.set_vaulted(photo, true).unwrap();
+    // A photo in a sealed vault is not editable, because it is not there.
+    let away = lib.store.create_vault("Private").unwrap();
+    lib.store.put_in_vault(photo, Some(away)).unwrap();
     let (err, refusal) = tool(
         &lib,
         "claude",
