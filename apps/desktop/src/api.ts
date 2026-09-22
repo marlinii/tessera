@@ -19,6 +19,8 @@ import type {
   TimelinePage,
   ToolInfo,
   UnreadableFile,
+  Vault,
+  VaultContents,
 } from './types';
 
 // Same origin by default: the daemon serves this app, so the API is wherever
@@ -29,6 +31,16 @@ const BASE: string = import.meta.env.VITE_TESSERA_API ?? '';
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`);
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return (await res.json()) as T;
+}
+
+async function patchJson<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return (await res.json()) as T;
 }
@@ -98,6 +110,48 @@ export const api = {
     fetch(`${BASE}/api/sources/${encodeURIComponent(path)}`, { method: 'DELETE' }).then((r) =>
       r.json(),
     ),
+  // Vaults (spec §9.1): the parts of the library the owner has put away.
+  vaults: (): Promise<{ vaults: Vault[] }> => getJson('/api/vaults'),
+  vault: (id: number): Promise<{ vault: Vault; photos: PhotoSummary[] }> =>
+    getJson(`/api/vaults/${id}`),
+  createVault: (name: string): Promise<{ id: number }> => postJson('/api/vaults', { name }),
+  renameVault: (id: number, name: string): Promise<{ status: string }> =>
+    patchJson(`/api/vaults/${id}`, { name }),
+  setVaultRelock: (id: number, relock: boolean): Promise<{ status: string }> =>
+    patchJson(`/api/vaults/${id}`, { relock_on_restart: relock }),
+  unlockVault: (id: number): Promise<{ status: string }> =>
+    postJson(`/api/vaults/${id}/unlock`, {}),
+  lockVault: (id: number): Promise<{ status: string }> => postJson(`/api/vaults/${id}/lock`, {}),
+  /** Seal everything — the one button for "I am done looking". */
+  lockAllVaults: (): Promise<{ status: string }> => postJson('/api/vaults/lock', {}),
+  putInVault: (id: number, photoId: number): Promise<{ status: string }> =>
+    postJson(`/api/vaults/${id}/photos`, { photo_id: photoId }),
+  takeOutOfVault: (id: number, photoId: number): Promise<unknown> =>
+    fetch(`${BASE}/api/vaults/${id}/photos/${photoId}`, { method: 'DELETE' }).then((r) => r.json()),
+  /**
+   * Delete a vault, saying what becomes of its photos.
+   *
+   * The disposition is not optional, here or in the daemon: "delete this
+   * vault" reads two opposite ways, and the library does not get to pick one
+   * on the owner's behalf.
+   */
+  deleteVault: (id: number, contents: VaultContents): Promise<{ photos: number }> => {
+    const params = new URLSearchParams({ contents: contents.contents });
+    if (contents.contents === 'move_to') params.set('to', String(contents.to));
+    return fetch(`${BASE}/api/vaults/${id}?${params.toString()}`, { method: 'DELETE' }).then(
+      (r) => {
+        if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+        return r.json() as Promise<{ photos: number }>;
+      },
+    );
+  },
+  shareVault: (id: number, peer: string): Promise<{ status: string }> =>
+    postJson(`/api/vaults/${id}/shares`, { peer }),
+  unshareVault: (id: number, peer: string): Promise<unknown> =>
+    fetch(`${BASE}/api/vaults/${id}/shares/${encodeURIComponent(peer)}`, {
+      method: 'DELETE',
+    }).then((r) => r.json()),
+
   brainEvents: (): Promise<BrainEvent[]> => getJson('/api/brain/events'),
   brainEvent: (id: number): Promise<BrainEventDetails> => getJson(`/api/brain/events/${id}`),
   rollups: (scope: string): Promise<Rollup[]> =>

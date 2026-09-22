@@ -17,7 +17,7 @@ impl FaceStore for SqliteStore {
         let conn = self.lock();
         conn.query_row(
             "SELECT COUNT(*) FROM photo p
-             WHERE p.status = 'active' AND p.vaulted = 0
+             WHERE p.status = 'active' AND p.vault_id IS NULL
                AND NOT EXISTS (SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id)
                AND NOT EXISTS (
                    SELECT 1 FROM face_scan s
@@ -85,12 +85,14 @@ impl FaceStore for SqliteStore {
 
     fn photos_needing_faces(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>> {
         let conn = self.lock();
-        // Vaulted photos never enter the face layer (Design Law 6): clusters
-        // are cross-photo, and membership would leak what the vault hides.
+        // A photo in a vault never enters the face layer, whether or not
+        // that vault is open (Design Law 6 and 7): clusters are cross-photo,
+        // so a face embedded while a vault was unlocked would still be in its
+        // cluster after it was sealed — membership outliving the lock.
         let mut stmt = conn
             .prepare(
                 "SELECT p.id FROM photo p
-                 WHERE p.status = 'active' AND p.vaulted = 0
+                 WHERE p.status = 'active' AND p.vault_id IS NULL
                    -- A file this build cannot decode is not work, it is a
                    -- fact: leaving it in the queue means retrying it forever.
                    AND NOT EXISTS (
@@ -154,18 +156,19 @@ impl FaceStore for SqliteStore {
     }
 
     fn list_people(&self) -> Result<Vec<FaceCluster>> {
+        let visible = self.visible("ph");
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT f.cluster_id, p.display_name, COUNT(*),
                         COUNT(DISTINCT ph.id)
                  FROM face f
-                 JOIN photo ph ON ph.id = f.photo_id AND ph.vaulted = 0
+                 JOIN photo ph ON ph.id = f.photo_id AND {visible}
                  LEFT JOIN person p ON p.cluster_id = f.cluster_id
                  WHERE f.cluster_id IS NOT NULL
                  GROUP BY f.cluster_id
-                 ORDER BY COUNT(*) DESC, f.cluster_id",
-            )
+                 ORDER BY COUNT(*) DESC, f.cluster_id"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([], |r| {
@@ -185,13 +188,16 @@ impl FaceStore for SqliteStore {
     }
 
     fn person_photos(&self, cluster: i64) -> Result<Vec<PhotoId>> {
+        let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT DISTINCT p.id FROM face f
-                 JOIN photo p ON p.id = f.photo_id
-                 WHERE f.cluster_id = ?1 AND p.vaulted = 0
-                 ORDER BY p.taken_at DESC, p.id DESC",
+                &format!(
+                    "SELECT DISTINCT p.id FROM face f
+                     JOIN photo p ON p.id = f.photo_id
+                     WHERE f.cluster_id = ?1 AND {visible}
+                     ORDER BY p.taken_at DESC, p.id DESC"
+                ),
             )
             .map_err(Error::storage)?;
         let rows = stmt

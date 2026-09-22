@@ -1,13 +1,15 @@
 //! Face storage: scan roundtrips, clustering bookkeeping, labels, and the
 //! vault exclusion.
 
-use tessera_core::{ContentHash, FaceStore, NewFace, NewPhoto, PhotoStore, Timestamp};
+use tessera_core::{
+    ContentHash, FaceStore, NewFace, NewPhoto, PhotoStore, Timestamp, VaultId, VaultStore,
+};
 use tessera_store::SqliteStore;
 
-fn photo_at(seed: u8, path: &str, taken_ms: i64, vaulted: bool) -> NewPhoto {
+fn photo_at(seed: u8, path: &str, taken_ms: i64, vault: Option<VaultId>) -> NewPhoto {
     let mut p = NewPhoto::new(ContentHash::from_bytes([seed; 32]), path, "image/jpeg");
     p.taken_at = Some(Timestamp(taken_ms));
-    p.vaulted = vaulted;
+    p.vault = vault;
     p
 }
 
@@ -22,10 +24,10 @@ fn face(bbox: &str, embedding: &[f32]) -> NewFace {
 fn faces_roundtrip_cluster_and_label() {
     let store = SqliteStore::open_in_memory().unwrap();
     let p1 = store
-        .insert_photo(&photo_at(1, "/x/a.jpg", 2_000, false))
+        .insert_photo(&photo_at(1, "/x/a.jpg", 2_000, None))
         .unwrap();
     let p2 = store
-        .insert_photo(&photo_at(2, "/x/b.jpg", 1_000, false))
+        .insert_photo(&photo_at(2, "/x/b.jpg", 1_000, None))
         .unwrap();
 
     assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![p1, p2]);
@@ -82,15 +84,19 @@ fn faces_roundtrip_cluster_and_label() {
 }
 
 #[test]
-fn vaulted_photos_never_enter_the_face_layer() {
+fn photos_in_a_vault_never_enter_the_face_layer() {
     let store = SqliteStore::open_in_memory().unwrap();
+    let away = store.create_vault("Private").unwrap();
     let open = store
-        .insert_photo(&photo_at(3, "/x/open.jpg", 1_000, false))
+        .insert_photo(&photo_at(3, "/x/open.jpg", 1_000, None))
         .unwrap();
     store
-        .insert_photo(&photo_at(4, "/x/hidden.jpg", 2_000, true))
+        .insert_photo(&photo_at(4, "/x/hidden.jpg", 2_000, Some(away)))
         .unwrap();
 
-    // The pass never even sees the vaulted photo.
+    // The pass never even sees it — and still does not once the vault is
+    // open, because a cluster outlives the unlocking that let it form.
+    assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![open]);
+    store.unlock_vault(away).unwrap();
     assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![open]);
 }

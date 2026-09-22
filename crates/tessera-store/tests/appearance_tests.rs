@@ -1,10 +1,7 @@
 //! Appearance storage: round-trip, pass-version staleness, highlights,
 //! palette/kind counts, and FTS folding of colors and kinds.
 
-use tessera_core::{
-    Appearance, AppearanceStore, ContentHash, MediaKind, NewAppearance, NewPhoto, PhotoStore,
-    Swatch, TagStore,
-};
+use tessera_core::{Appearance, AppearanceStore, ContentHash, MediaKind, NewAppearance, NewPhoto, PhotoStore, Swatch, TagStore, VaultStore};
 use tessera_store::SqliteStore;
 
 fn photo(seed: u8, path: &str) -> NewPhoto {
@@ -152,7 +149,8 @@ fn highlights_are_photographs_only_and_respect_the_vault() {
     store
         .put_appearance(secret, 1, &appearance(MediaKind::Photo, 0.95, vec![]))
         .unwrap();
-    store.set_vaulted(secret, true).unwrap();
+    let away = store.create_vault("Private").unwrap();
+    store.put_in_vault(secret, Some(away)).unwrap();
 
     assert_eq!(store.best_photos(10).unwrap(), vec![best, ok]);
     assert_eq!(store.best_photos(1).unwrap(), vec![best]);
@@ -197,7 +195,8 @@ fn palette_and_kind_counts_exclude_the_vault() {
             &appearance(MediaKind::Photo, 0.8, vec![swatch("red", "#dc1e1e", 0.9)]),
         )
         .unwrap();
-    store.set_vaulted(hidden, true).unwrap();
+    let away = store.create_vault("Private").unwrap();
+    store.put_in_vault(hidden, Some(away)).unwrap();
 
     let colors = store.color_counts(10).unwrap();
     let view: Vec<(&str, u64)> = colors.iter().map(|c| (c.name.as_str(), c.photos)).collect();

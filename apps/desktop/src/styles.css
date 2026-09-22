@@ -1318,3 +1318,171 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/*
+ * Vaults (spec §9.1).
+ *
+ * The one screen where the lock is the subject rather than a side effect. A
+ * sealed vault is listed and says how much it holds — you have to be able to
+ * find one to open it, and you need the number before you can answer what
+ * should become of it — and gives up nothing else.
+ */
+.vault-new {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.vault-new input {
+  flex: 1 1 340px;
+  max-width: 420px;
+}
+
+.lockall {
+  margin-left: auto;
+}
+
+.vaults {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.vault {
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* An open vault is showing what the owner put away. It should look like it. */
+.vault.open {
+  border-color: var(--accent-2);
+}
+
+.vault-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vault-name {
+  flex: 1;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.vault-rename {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+}
+
+.vault-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.vault-detail label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vault-shares {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sharechip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 4px 1px 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.sharechip button {
+  padding: 0 4px;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+}
+
+.linky {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  text-decoration: underline dotted;
+}
+
+.linky.danger,
+button.danger {
+  color: #f0857d;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* The question the library refuses to answer on the owner's behalf. */
+.vault-delete {
+  margin-top: 10px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.vault-delete-q {
+  margin: 0 0 8px;
+}
+
+.vault-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.vault-choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vault-choices label.disabled {
+  opacity: 0.5;
+}
+
+.vault-delete-do {
+  display: flex;
+  gap: 8px;
+}
+
+.vault-failed {
+  margin: 0 0 8px;
+  color: #f0857d;
+  font-size: 12px;
+}
+
+/* "🔓 Paperwork open" — never let the owner forget one is standing open. */
+.statlink.vaultopen {
+  color: var(--accent-2);
+}

@@ -169,7 +169,14 @@ where
         })
     }
 
-    /// Load every active, non-vaulted photo's time, place, and caption words.
+    /// Load every active photo's time, place, and caption words, skipping
+    /// anything in a vault.
+    ///
+    /// Skipped whether or not the vault is open, which is stronger than the
+    /// views need and deliberately so: a rollup is *written down*. A digest
+    /// generated while a vault happened to be unlocked would still be sitting
+    /// in the table, in prose, after it was sealed — the one place in the
+    /// library where locking again could not take something back.
     /// Vaulted photos never enter the brain (Design Law 6: rollups and graph
     /// reads must not leak what is hidden).
     ///
@@ -182,7 +189,7 @@ where
         let asset_members = self.asset_members()?;
         let mut out = Vec::new();
         for photo in self.store.list_active()? {
-            if photo.vaulted {
+            if photo.is_vaulted() {
                 continue;
             }
             let place = self

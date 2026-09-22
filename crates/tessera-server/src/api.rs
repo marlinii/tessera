@@ -18,7 +18,7 @@ use tessera_ai::{RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, EditStore,
     Event as BrainEvent, EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore,
-    PolicyStore, RollupScope, SourceStore, TagStore, Timestamp,
+    PolicyStore, RollupScope, SourceStore, TagStore, Timestamp, VaultStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -79,6 +79,18 @@ pub fn app(state: AppState) -> Router {
             get(list_corrections).post(record_correction),
         )
         .route("/api/corrections/:id", delete(undo_correction))
+        .route("/api/vaults", get(list_vaults).post(create_vault))
+        .route("/api/vaults/lock", post(lock_all_vaults))
+        .route(
+            "/api/vaults/:id",
+            get(get_vault).patch(update_vault).delete(delete_vault),
+        )
+        .route("/api/vaults/:id/lock", post(lock_vault))
+        .route("/api/vaults/:id/unlock", post(unlock_vault))
+        .route("/api/vaults/:id/photos", post(add_to_vault))
+        .route("/api/vaults/:id/photos/:photo", delete(take_out_of_vault))
+        .route("/api/vaults/:id/shares", post(share_vault))
+        .route("/api/vaults/:id/shares/:peer", delete(unshare_vault))
         .route("/api/entities", get(list_entities))
         .route("/api/entities/:id", get(get_entity))
         .route("/api/people", get(list_people))
@@ -164,7 +176,9 @@ struct PhotoSummary {
     height: Option<u32>,
     mime: String,
     sensitivity_tier: String,
-    vaulted: bool,
+    /// The vault this photo is in, when the owner is looking at an open one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vault: Option<i64>,
     group: Option<String>,
     /// How many frames the burst has in total — not how many are on this page.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -185,7 +199,7 @@ impl From<Photo> for PhotoSummary {
             height: p.height,
             mime: p.mime,
             sensitivity_tier: p.sensitivity_tier.as_str().to_string(),
-            vaulted: p.vaulted,
+            vault: p.vault.map(|v| v.0),
             group: p.live_photo_pair_id,
             group_size: None,
             group_best: None,
@@ -250,7 +264,10 @@ async fn overview(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let (photos, albums, entities, events, kinds) = blocking(move || {
         Ok((
-            store.count()?,
+            // `count_active`, so the number over the timeline is the number
+            // of photos in it: a header reading 1,204 above 1,198 tiles is
+            // the vault showing through as arithmetic.
+            store.count_active()?,
             store.list_albums()?.len() as u64,
             store.list_entities(None)?.len() as u64,
             store.list_events()?.len() as u64,
@@ -445,7 +462,12 @@ async fn photo_details(
     let store = st.store.clone();
     let detail = blocking(move || {
         let pid = PhotoId(id);
-        let Some(photo) = store.get_photo(pid)? else {
+        // `get_visible_photo`, not `get_photo`: everything below is what the
+        // library *learned* about this photo — where it was, what text is in
+        // it, what it was described as. Serving that for a photo the owner
+        // has sealed away, while refusing its pixels, was the vault hiding
+        // the picture and not the facts.
+        let Some(photo) = store.get_visible_photo(pid)? else {
             return Ok(None);
         };
         // What this photo is one frame of, if it is one of several.
@@ -551,7 +573,7 @@ async fn photo_file(State(st): State<AppState>, Path(id): Path<i64>) -> Result<R
     let store = st.store.clone();
     let photo = blocking(move || store.get_photo(PhotoId(id))).await?;
     let photo = match photo {
-        Some(p) if !p.vaulted => p,
+        Some(p) if st.store.can_see(&p).unwrap_or(false) => p,
         _ => return Err(ApiError::NotFound(format!("photo {id}"))),
     };
     let bytes = tokio::fs::read(&photo.file_path)
@@ -572,7 +594,7 @@ async fn photo_thumb(
         let Some(photo) = store.get_photo(PhotoId(id))? else {
             return Ok(None);
         };
-        if photo.vaulted {
+        if !st.store.can_see(&photo).unwrap_or(false) {
             return Ok(None);
         }
         let original = std::path::Path::new(&photo.file_path);
@@ -647,7 +669,7 @@ async fn get_brain_event(
         let photo_ids: Vec<i64> = store
             .list_active_by_time()?
             .into_iter()
-            .filter(|p| !p.vaulted)
+            .filter(|p| store.can_see(p).unwrap_or(false))
             .filter(|p| {
                 p.taken_at
                     .is_some_and(|t| t.0 >= event.time_start.0 && t.0 <= event.time_end.0)
@@ -784,7 +806,9 @@ async fn get_entity(
         for photo_id in store.entity_photos(entity_id)? {
             match store.get_photo(photo_id)? {
                 // The vault is invisible, here as everywhere (Design Law 6).
-                Some(p) if !p.vaulted => photos.push(PhotoSummary::from(p)),
+                Some(p) if store.can_see(&p).unwrap_or(false) => {
+                    photos.push(PhotoSummary::from(p))
+                }
                 _ => {}
             }
         }
@@ -1048,6 +1072,251 @@ async fn undo_correction(
         "events": report.events,
         "rollups": report.rollups,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// Vaults (spec §9.1): the parts of the library the owner has put away
+// ---------------------------------------------------------------------------
+
+/// A vault as the owner's control surface sees it.
+///
+/// The list is visible whether or not a vault is open — the owner has to be
+/// able to find one to unlock it — and so is how much it holds, because that
+/// is the number they need before answering what should become of it. What a
+/// sealed vault never gives up is what is *in* it.
+fn vault_dto(st: &AppState, v: &tessera_core::Vault) -> tessera_core::Result<Value> {
+    Ok(json!({
+        "id": v.id.0,
+        "name": v.name,
+        "created_at": v.created_at.0,
+        "unlocked": v.unlocked,
+        "relock_on_restart": v.relock_on_restart,
+        "photos": st.store.vault_photo_count(v.id)?,
+        "shared_with": st.store.vault_shares(v.id)?
+            .into_iter()
+            .map(|s| json!({ "peer": s.peer, "shared_at": s.shared_at.0 }))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+async fn list_vaults(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let out = blocking(move || {
+        let mut out = Vec::new();
+        for v in st.store.list_vaults()? {
+            out.push(vault_dto(&st, &v)?);
+        }
+        Ok::<_, tessera_core::Error>(out)
+    })
+    .await?;
+    Ok(Json(json!({ "vaults": out })))
+}
+
+#[derive(Deserialize)]
+struct NewVault {
+    name: String,
+}
+
+async fn create_vault(
+    State(st): State<AppState>,
+    Json(req): Json<NewVault>,
+) -> Result<Json<Value>, ApiError> {
+    let id = blocking(move || st.store.create_vault(&req.name)).await?;
+    Ok(Json(json!({ "id": id.0 })))
+}
+
+/// One vault, and what is in it — the photos only while it is open.
+async fn get_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    let out = blocking(move || {
+        let Some(vault) = st.store.get_vault(vid)? else {
+            return Ok(None);
+        };
+        let mut photos = Vec::new();
+        if vault.unlocked {
+            for pid in st.store.vault_photos(vid)? {
+                if let Some(p) = st.store.get_photo(pid)? {
+                    photos.push(PhotoSummary::from(p));
+                }
+            }
+            resolve_groups(&*st.store, &mut photos)?;
+        }
+        Ok(Some((vault_dto(&st, &vault)?, photos)))
+    })
+    .await?;
+    match out {
+        None => Err(ApiError::NotFound(format!("vault {id}"))),
+        Some((vault, photos)) => Ok(Json(json!({ "vault": vault, "photos": photos }))),
+    }
+}
+
+#[derive(Deserialize)]
+struct VaultEdit {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    relock_on_restart: Option<bool>,
+}
+
+async fn update_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<VaultEdit>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    let found = blocking(move || {
+        let mut found = st.store.get_vault(vid)?.is_some();
+        if let Some(name) = req.name.as_deref() {
+            found &= st.store.rename_vault(vid, name)?;
+        }
+        if let Some(relock) = req.relock_on_restart {
+            found &= st.store.set_relock_on_restart(vid, relock)?;
+        }
+        Ok(found)
+    })
+    .await?;
+    if !found {
+        return Err(ApiError::NotFound(format!("vault {id}")));
+    }
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+#[derive(Deserialize)]
+struct DeleteVault {
+    /// What becomes of the photos: `release`, `move_to`, or `forget`.
+    contents: String,
+    /// The vault to move them into, for `move_to`.
+    #[serde(default)]
+    to: Option<i64>,
+}
+
+/// Delete a vault, having been told what becomes of what is inside it.
+///
+/// The disposition is required and has no default. Deleting a container the
+/// owner filled on purpose is not a question the library gets to answer for
+/// them: one reading puts private photos back in the timeline and another
+/// drops them out of the library, and both are fair readings of the same
+/// button. So the button does not exist until they have said which.
+async fn delete_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Query(req): Query<DeleteVault>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    let contents = match (req.contents.as_str(), req.to) {
+        ("release", _) => tessera_core::VaultContents::Release,
+        ("forget", _) => tessera_core::VaultContents::Forget,
+        ("move_to", Some(to)) => tessera_core::VaultContents::MoveTo {
+            vault: tessera_core::VaultId(to),
+        },
+        ("move_to", None) => {
+            return Err(ApiError::NotFound("a vault to move them to".into()))
+        }
+        (other, _) => {
+            return Err(ApiError::NotFound(format!(
+                "“{other}” is not release, move_to or forget"
+            )))
+        }
+    };
+    let out = blocking(move || {
+        if st.store.get_vault(vid)?.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(st.store.delete_vault(vid, contents)?))
+    })
+    .await?;
+    match out {
+        None => Err(ApiError::NotFound(format!("vault {id}"))),
+        Some(photos) => Ok(Json(json!({ "status": "deleted", "photos": photos }))),
+    }
+}
+
+async fn unlock_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    let ok = blocking(move || st.store.unlock_vault(vid)).await?;
+    if !ok {
+        return Err(ApiError::NotFound(format!("vault {id}")));
+    }
+    Ok(Json(json!({ "status": "unlocked" })))
+}
+
+async fn lock_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    let ok = blocking(move || st.store.lock_vault(vid)).await?;
+    if !ok {
+        return Err(ApiError::NotFound(format!("vault {id}")));
+    }
+    Ok(Json(json!({ "status": "locked" })))
+}
+
+/// Seal everything — the one button for "I am done looking".
+async fn lock_all_vaults(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    blocking(move || st.store.lock_all_vaults()).await?;
+    Ok(Json(json!({ "status": "locked" })))
+}
+
+#[derive(Deserialize)]
+struct VaultPhoto {
+    photo_id: i64,
+}
+
+async fn add_to_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<VaultPhoto>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    blocking(move || st.store.put_in_vault(PhotoId(req.photo_id), Some(vid))).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+async fn take_out_of_vault(
+    State(st): State<AppState>,
+    Path((_id, photo)): Path<(i64, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    blocking(move || st.store.put_in_vault(PhotoId(photo), None)).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+#[derive(Deserialize)]
+struct NewShare {
+    peer: String,
+}
+
+/// Share a vault with someone.
+///
+/// This records the owner's intent. The transport is Phase 4
+/// (`tessera-share`, spec §16), and until it exists nothing leaves this
+/// machine — but the decision is the owner's to make and to look at, and a
+/// model that already holds it is one less thing for a peer layer to invent.
+async fn share_vault(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<NewShare>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    blocking(move || st.store.share_vault(vid, &req.peer)).await?;
+    Ok(Json(json!({ "status": "shared" })))
+}
+
+async fn unshare_vault(
+    State(st): State<AppState>,
+    Path((id, peer)): Path<(i64, String)>,
+) -> Result<Json<Value>, ApiError> {
+    let vid = tessera_core::VaultId(id);
+    let gone = blocking(move || st.store.unshare_vault(vid, &peer)).await?;
+    if !gone {
+        return Err(ApiError::NotFound("share".into()));
+    }
+    Ok(Json(json!({ "status": "stopped" })))
 }
 
 // ---------------------------------------------------------------------------

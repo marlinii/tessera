@@ -55,6 +55,9 @@ const MIGRATIONS: &[&str] = &[
     // v17 — the burst index: a timeline page asks which frames are in each
     //       burst it shows, and that was a full scan per question.
     include_str!("sql/0017_group_index.sql"),
+    // v18 — vaults (spec §9.1): named containers the owner creates, locks and
+    //       shares, replacing the single `photo.vaulted` boolean.
+    include_str!("sql/0018_vaults.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

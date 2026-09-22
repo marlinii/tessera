@@ -159,14 +159,15 @@ impl AppearanceStore for SqliteStore {
     }
 
     fn best_photos(&self, limit: usize) -> Result<Vec<PhotoId>> {
+        let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT a.photo_id FROM appearance a
                  JOIN photo p ON p.id = a.photo_id
-                 WHERE a.kind = 'photo' AND p.status = 'active' AND p.vaulted = 0
-                 ORDER BY a.aesthetic DESC, a.photo_id LIMIT ?1",
-            )
+                 WHERE a.kind = 'photo' AND p.status = 'active' AND {visible}
+                 ORDER BY a.aesthetic DESC, a.photo_id LIMIT ?1"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([limit as i64], |r| r.get::<_, i64>(0))
@@ -179,17 +180,20 @@ impl AppearanceStore for SqliteStore {
     }
 
     fn color_counts(&self, limit: usize) -> Result<Vec<ColorCount>> {
+        let visible = self.visible("p");
         let conn = self.lock();
         // `MAX(c.fraction)` makes SQLite take the bare `c.hex` from the row
         // that matched the aggregate — i.e. the most representative swatch.
         let mut stmt = conn
             .prepare(
-                "SELECT c.name, c.hex, COUNT(*) AS n, MAX(c.fraction)
-                 FROM photo_color c
-                 JOIN photo p ON p.id = c.photo_id
-                 WHERE p.status = 'active' AND p.vaulted = 0
-                 GROUP BY c.name
-                 ORDER BY n DESC, c.name LIMIT ?1",
+                &format!(
+                    "SELECT c.name, c.hex, COUNT(*) AS n, MAX(c.fraction)
+                     FROM photo_color c
+                     JOIN photo p ON p.id = c.photo_id
+                     WHERE p.status = 'active' AND {visible}
+                     GROUP BY c.name
+                     ORDER BY n DESC, c.name LIMIT ?1"
+                ),
             )
             .map_err(Error::storage)?;
         let rows = stmt
@@ -209,13 +213,16 @@ impl AppearanceStore for SqliteStore {
     }
 
     fn kind_counts(&self) -> Result<Vec<KindCount>> {
+        let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT a.kind, COUNT(*) AS n FROM appearance a
-                 JOIN photo p ON p.id = a.photo_id
-                 WHERE p.status = 'active' AND p.vaulted = 0
-                 GROUP BY a.kind ORDER BY n DESC, a.kind",
+                &format!(
+                    "SELECT a.kind, COUNT(*) AS n FROM appearance a
+                     JOIN photo p ON p.id = a.photo_id
+                     WHERE p.status = 'active' AND {visible}
+                     GROUP BY a.kind ORDER BY n DESC, a.kind"
+                ),
             )
             .map_err(Error::storage)?;
         let rows = stmt

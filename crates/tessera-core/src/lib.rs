@@ -26,6 +26,7 @@ pub mod quality;
 pub mod source;
 pub mod store;
 pub mod tag;
+pub mod vault;
 pub mod vector;
 
 pub use appearance::{
@@ -45,7 +46,7 @@ pub use hash::{ContentHash, Phash};
 pub use job::{Job, JobId, JobState, JobStore};
 pub use model::{
     Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,
-    PhotoId, PhotoStatus, SensitivityTier, Timestamp,
+    PhotoId, PhotoStatus, SensitivityTier, Timestamp, VaultId,
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
 pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};
@@ -54,4 +55,5 @@ pub use quality::Quality;
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
 pub use tag::{NewTag, Tag, TagCount, TagSource, TagStore};
+pub use vault::{Vault, VaultContents, VaultShare, VaultStore};
 pub use vector::{VectorHit, VectorStore};

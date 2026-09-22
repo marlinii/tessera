@@ -8,8 +8,9 @@
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore, Photo,
-    PhotoId, PhotoStore, RollupScope, SensitivityTier, TagStore, VectorStore,
+    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore,
+    Photo, PhotoId, PhotoStore, RollupScope, SensitivityTier, TagStore, VaultStore,
+    VectorStore,
 };
 
 /// How a tool call failed.
@@ -527,7 +528,7 @@ fn get_timeline<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
         }
         cursor = page.last().map(|p| (p.sort_key(), p.id));
         for photo in page {
-            if photo.vaulted {
+            if photo.is_vaulted() {
                 continue;
             }
             out.push(photo_summary(store, photo)?);
@@ -576,10 +577,15 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, args: &Value) -> ToolRes
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// The photo, if it exists and is not vaulted (Design Law 6: vaulted photos
-/// are invisible to agents, regardless of the query).
+/// The photo, if it exists and is not in a vault.
+///
+/// Stricter than what the owner sees, and deliberately so: unlocking a vault
+/// opens it to the person at the keyboard, not to everything that happens to
+/// be connected. Spec §9.1 allows a per-agent override — the owner granting
+/// one named agent vault visibility — which is not built; until it is, the
+/// honest behaviour is the one that cannot leak. See `docs/backlog.md`.
 pub(crate) fn visible<S: PhotoStore>(store: &S, id: PhotoId) -> Result<Option<Photo>, ToolError> {
-    Ok(store.get_photo(id)?.filter(|p| !p.vaulted))
+    Ok(store.get_photo(id)?.filter(|p| !p.is_vaulted()))
 }
 
 /// The compact record every list tool returns.
@@ -710,15 +716,45 @@ fn set_sensitivity<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     Ok(json!({ "photo_id": id.0, "tier": tier_str }))
 }
 
-fn vault_photo<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+/// Put a photo away, into a vault the owner already made.
+///
+/// One-way from an agent's side: an agent can hide a photo and can never take
+/// it back out, or see one that is already away (Design Law 6). It cannot
+/// make a vault either — where a photo goes is the owner's arrangement, and
+/// an agent that could invent one could make somewhere the owner never looks.
+fn vault_photo<S: PhotoStore + VaultStore>(store: &S, args: &Value) -> ToolResult {
     let id = PhotoId(i64_arg(args, "photo_id")?);
     if visible(store, id)?.is_none() {
         return Err(ToolError::Failed(format!("photo {} not found", id.0)));
     }
-    // One-way from an agent's side: vault only. Unvaulting is an owner act in
-    // the GUI (Design Law 6 — agents can hide, never reveal).
-    store.set_vaulted(id, true)?;
-    Ok(json!({ "photo_id": id.0, "vaulted": true }))
+    let vaults = store.list_vaults()?;
+    let named = args.get("vault").and_then(Value::as_str).map(str::trim);
+    let vault = match (named, vaults.len()) {
+        (Some(name), _) => vaults
+            .iter()
+            .find(|v| v.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| ToolError::Failed(format!("no vault called “{name}”")))?,
+        // Naming one is optional only while there is nothing to choose
+        // between; the moment there is, saying which is the agent's job.
+        (None, 1) => &vaults[0],
+        (None, 0) => {
+            return Err(ToolError::Failed(
+                "there are no vaults; the owner makes those".into(),
+            ))
+        }
+        (None, _) => {
+            return Err(ToolError::Failed(format!(
+                "say which vault: {}",
+                vaults
+                    .iter()
+                    .map(|v| format!("“{}”", v.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )))
+        }
+    };
+    store.put_in_vault(id, Some(vault.id))?;
+    Ok(json!({ "photo_id": id.0, "vault": vault.name }))
 }
 
 fn tag_photos<S: PhotoStore + TagStore>(store: &S, args: &Value) -> ToolResult {

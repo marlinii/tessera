@@ -202,14 +202,18 @@ impl BrainStore for SqliteStore {
     }
 
     fn entity_photos(&self, entity: EntityId) -> Result<Vec<PhotoId>> {
+        // Pass 4 indexes every photo, sealed or not — a vault the owner opens
+        // should already know what is in it. What a thing's photos *are*, to
+        // anyone asking, is only the ones that can be seen.
+        let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT a.photo_id FROM entity_appearance a
                  JOIN photo p ON p.id = a.photo_id
-                 WHERE a.entity_id = ?1
-                 ORDER BY p.taken_at DESC, p.id DESC",
-            )
+                 WHERE a.entity_id = ?1 AND p.status = 'active' AND {visible}
+                 ORDER BY p.taken_at DESC, p.id DESC"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([entity.0], |r| r.get::<_, i64>(0))
@@ -227,6 +231,7 @@ impl BrainStore for SqliteStore {
         like: Option<&str>,
         limit: usize,
     ) -> Result<Vec<EntityTally>> {
+        let visible = self.visible("p");
         let conn = self.lock();
         // `l.place_name` is a bare column beside a single MAX(): SQLite
         // answers it from the row that produced the maximum, so the place is
@@ -236,18 +241,20 @@ impl BrainStore for SqliteStore {
                     MAX(COALESCE(p.taken_at, p.imported_at)) AS last_seen, l.place_name
              FROM entity e
              JOIN entity_appearance a ON a.entity_id = e.id
-             JOIN photo p ON p.id = a.photo_id AND p.status = 'active' AND p.vaulted = 0
+             JOIN photo p ON p.id = a.photo_id AND p.status = 'active'
              LEFT JOIN location l ON l.photo_id = p.id",
         );
+        // An entity every photo of which is out of sight is not listed at
+        // all: listing it would be a promise the library cannot keep.
+        sql.push_str(&format!(" WHERE {visible}"));
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(k) = kind {
             args.push(Box::new(k.as_str().to_string()));
-            sql.push_str(&format!(" WHERE e.kind = ?{}", args.len()));
+            sql.push_str(&format!(" AND e.kind = ?{}", args.len()));
         }
         if let Some(needle) = like {
             args.push(Box::new(format!("%{}%", needle.to_lowercase())));
-            sql.push_str(if kind.is_some() { " AND" } else { " WHERE" });
-            sql.push_str(&format!(" LOWER(e.label) LIKE ?{}", args.len()));
+            sql.push_str(&format!(" AND LOWER(e.label) LIKE ?{}", args.len()));
         }
         args.push(Box::new(limit as i64));
         sql.push_str(&format!(

@@ -5,7 +5,7 @@
 use tessera_ai::RollupEngine;
 use tessera_core::{
     BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoId,
-    PhotoStore, RollupScope, TagStore, Timestamp,
+    PhotoStore, RollupScope, TagStore, Timestamp, VaultStore,
 };
 use tessera_store::SqliteStore;
 
@@ -86,7 +86,14 @@ impl Lib {
             "image/jpeg",
         );
         p.taken_at = Some(Timestamp(taken));
-        p.vaulted = true;
+        p.vault = Some(
+            self.store
+                .list_vaults()
+                .unwrap()
+                .first()
+                .map(|v| v.id)
+                .unwrap_or_else(|| self.store.create_vault("Private").unwrap()),
+        );
         let id = self.store.insert_photo(&p).unwrap();
         let loc = Location {
             place_name: Some(place.to_string()),

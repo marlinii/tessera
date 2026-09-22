@@ -22,7 +22,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use tessera_core::{EditStore, Error, PhotoId, PhotoStore, Result, SensitivityTier};
+use tessera_core::{
+    EditStore, Error, PhotoId, PhotoStore, Result, SensitivityTier, VaultStore,
+};
 use tessera_index::{EditWorkshop, Indexer, Outcome, ThumbnailCache};
 use tessera_mcp::{Committed, Draft};
 use tessera_store::SqliteStore;
@@ -59,7 +61,7 @@ impl Workshop {
         let photo = self
             .store
             .get_photo(photo_id)?
-            .filter(|p| !p.vaulted)
+            .filter(|p| self.store.can_see(p).unwrap_or(false))
             .ok_or_else(|| Error::not_found("photo", photo_id.0))?;
         let parsed = tessera_index::edit::parse_ops(ops)?;
         let preview = self
@@ -168,7 +170,7 @@ impl Workshop {
         let photo = self
             .store
             .get_photo(PhotoId(source_id))?
-            .filter(|p| !p.vaulted)
+            .filter(|p| self.store.can_see(p).unwrap_or(false))
             .ok_or_else(|| Error::not_found("photo", source_id))?;
         let ops_json = note.get("ops").cloned().unwrap_or(Value::Null).to_string();
         Ok((photo, ops_json))

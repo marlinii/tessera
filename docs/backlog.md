@@ -6,7 +6,7 @@ browser. Nothing here is speculative; each item names what was observed.
 
 Ordered by how much it costs the owner, not by how hard it is.
 
-Items 1–8, 10 and 12–19 have been built. They are kept below, marked **done**,
+Items 1–8, 10 and 12–20 have been built. They are kept below, marked **done**,
 with what the work turned up — several of them found a second bug on the way,
 and those are worth remembering.
 
@@ -235,26 +235,40 @@ queue. `ScanComplete` is what everything else waits on before asking what the
 walk did, and in that window the library answers "never walked" about a folder
 it has just finished walking. The write goes first now.
 
+### 20. The vault hid a photo's pixels and not its facts — done
+Measured on a running daemon: `/api/timeline` and `/api/search` both listed a
+vaulted photo by path, `/api/photos/:id` served its whole record — location,
+EXIF, recognised text, captions — and only the thumbnail and the file answered
+404. The grid drew a tile with a hole in it, and anything that could reach the
+daemon could read what the library had learned about a photo the owner had put
+away. MCP, the brain and the rollups were scrupulous; the owner's own HTTP API
+was the hole.
+
+`photo.vaulted` is gone. A vault is a container the owner makes, names, locks
+and shares, and the lock is the only thing that decides visibility — the same
+absence everywhere when sealed, ordinary photos when open. Enforcement is one
+predicate carried by every query that answers what is in the library, because
+the old rule was written by hand in nine queries and absent from thirty, which
+is exactly how it drifted. Deleting a vault asks what becomes of its photos and
+has no default. See [`vaults.md`](vaults.md) — including the two places this
+knowingly departs from the master spec.
+
 ## Next, from this round
 
-- **The vault hides pixels, not facts.** Measured: `/api/timeline` and
-  `/api/search` both list a vaulted photo by path, and `/api/photos/:id`
-  serves its whole record — location, EXIF, OCR text, captions — while
-  `/api/photos/:id/thumb` and `/file` answer 404. So the grid draws a tile
-  with a hole in it, and everything the library learned about a vaulted photo
-  is served to anything that can reach the daemon. MCP, the brain and the
-  rollups are scrupulous about this; the owner's own HTTP API is the hole.
-  Design Law 6 says vaulted photos do not exist to "agents, search, exports,
-  and the brain", and search is on that list. Not changed here because the
-  question underneath it is a product decision: does the owner's own timeline
-  show the vault behind a lock, or not at all? The spec says unvaulting is an
-  owner act in the GUI, which means the GUI has to show it *somewhere*.
-- **Undoing a face's first name leaves the label.** Naming a face is the one
-  correction that also writes outside the corrections table. Undo restores the
-  previous name when there was one; a cluster named for the first time has no
-  earlier name, and the store has no way to make one anonymous again. Faces
-  are opt-in, off by default and still behind a mock detector, so nothing
-  reaches this today.
+- **Sharing has no transport.** A vault records who it is shared with; nothing
+  carries it. `tessera-share` (spec §16, Phase 4) is where that lands, and the
+  model is built so it has something to ask rather than a decision to invent.
+  The rule it has to keep: a peer a vault is not shared with is never told it
+  is empty, or refused, or that it exists.
+- **No per-agent vault override.** Spec §9.1 allows the owner to grant one
+  named agent vault visibility, and it is not built — no agent sees a vault's
+  photos, open or not. That is the behaviour that cannot leak, but it is not
+  what the spec says, and the grant is the owner's option to have.
+- **Undoing a face's first name leaves the label.** Naming a face also writes
+  the cluster's display name. Undo restores the previous name when there was
+  one; a cluster named for the first time has no earlier name and the store has
+  no way to make one anonymous again. Faces are opt-in, off by default and
+  still behind a mock detector.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.
 - **Geocoding disagrees with the overlay** on rural photos: the library says

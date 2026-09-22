@@ -17,11 +17,13 @@ import type {
   ServerEvent,
   SourceFolder,
   TilePhoto,
+  Vault,
 } from './types';
 import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
 import { Corrections } from './components/Corrections';
+import { Vaults } from './components/Vaults';
 import { Enrichment } from './components/Enrichment';
 import { Unreadable } from './components/Unreadable';
 import { Link } from './components/Link';
@@ -44,6 +46,8 @@ type View =
   | { kind: 'assets' }
   // Everything the owner has told the library, and the way to take it back.
   | { kind: 'corrections' }
+  // The parts of the library the owner has put away (spec §9.1).
+  | { kind: 'vaults' }
   // What the library holds and cannot read (spec §5.1).
   | { kind: 'unreadable' }
   // The owner's control room over connected agents (spec §8.7).
@@ -76,6 +80,9 @@ export default function App() {
   const [people, setPeople] = useState<Person[]>([]);
   const [colors, setColors] = useState<ColorCount[]>([]);
   const [sources, setSources] = useState<SourceFolder[]>([]);
+  // Which vaults exist, and which are open. An open vault changes what every
+  // other view shows, so the app reloads itself whenever one is toggled.
+  const [vaults, setVaults] = useState<Vault[]>([]);
   // Where the timeline has read up to, and whether there is more behind it.
   const [more, setMore] = useState<{ before_ts: number; before_id: number } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -130,6 +137,13 @@ export default function App() {
 
   const loadSources = useCallback((): void => {
     api.sources().then((r) => setSources(r.sources)).catch(() => undefined);
+  }, []);
+
+  const loadVaults = useCallback((): void => {
+    api
+      .vaults()
+      .then((r) => setVaults(r.vaults))
+      .catch(() => undefined);
   }, []);
 
   const loadEntities = useCallback((): void => {
@@ -293,6 +307,7 @@ export default function App() {
     loadEntities();
     loadColors();
     loadSources();
+    loadVaults();
     loadPending();
   }, [
     refreshOverview,
@@ -302,6 +317,7 @@ export default function App() {
     loadEntities,
     loadColors,
     loadSources,
+    loadVaults,
     loadPending,
   ]);
 
@@ -335,6 +351,12 @@ export default function App() {
           setMore(null);
           setView({ kind: 'corrections' });
           break;
+        case 'vaults':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'vaults' });
+          loadVaults();
+          break;
         case 'unreadable':
           setPhotos([]);
           setMore(null);
@@ -364,6 +386,7 @@ export default function App() {
       showTimeline,
       showHighlights,
       loadEntities,
+      loadVaults,
       loadPending,
       runSearch,
       openAlbumById,
@@ -582,6 +605,11 @@ export default function App() {
 
   // Places and things are both entities; the owner thinks of them as two
   // lists, so the sidebar shows them as two.
+  // An open vault is showing photos the owner put away, and forgetting that
+  // is exactly the failure a vault exists to prevent. So it is said in the
+  // header, on every screen, with the way to close it right there.
+  const openVaults = vaults.filter((v) => v.unlocked);
+
   const places = entities.filter((e) => e.kind === 'place');
   const assets = entities.filter((e) => e.kind !== 'place');
 
@@ -645,6 +673,8 @@ export default function App() {
         return 'Assets';
       case 'corrections':
         return 'What you have told the library';
+      case 'vaults':
+        return 'Vaults';
       case 'unreadable':
         return 'Could not be read';
       case 'asset':
@@ -713,6 +743,32 @@ export default function App() {
           ) : null}
           {screenshots > 0 ? ` · ${screenshots} screenshots` : ''}
           {documents > 0 ? ` · ${documents} documents` : ''}
+          {openVaults.length > 0 ? (
+            <>
+              {' · '}
+              <button
+                className="statlink vaultopen"
+                title={`Open: ${openVaults
+                  .map((v) => v.name)
+                  .join(', ')} — click to seal everything`}
+                onClick={() => {
+                  api
+                    .lockAllVaults()
+                    .then(() => {
+                      loadVaults();
+                      refreshOverview();
+                      loadEntities();
+                      loadColors();
+                      openRoute(place.route);
+                    })
+                    .catch(() => undefined);
+                }}
+              >
+                🔓 {openVaults.length === 1 ? openVaults[0].name : `${openVaults.length} vaults`}{' '}
+                open
+              </button>
+            </>
+          ) : null}
         </div>
       </header>
 
@@ -792,6 +848,18 @@ export default function App() {
           ) : null}
           {view.kind === 'unreadable' ? (
             <Unreadable />
+          ) : view.kind === 'vaults' ? (
+            <Vaults
+              onChanged={() => {
+                // Opening or sealing a vault changes what every other view
+                // holds, so everything the app is showing is now stale.
+                loadVaults();
+                refreshOverview();
+                loadEntities();
+                loadColors();
+                openRoute(place.route);
+              }}
+            />
           ) : view.kind === 'corrections' ? (
             <Corrections
               onChanged={() => {
@@ -845,6 +913,12 @@ export default function App() {
         <PhotoDetail
           id={selected}
           albums={albums}
+          vaults={vaults}
+          onVaulted={() => {
+            loadVaults();
+            refreshOverview();
+            openRoute(place.route);
+          }}
           onClose={() => select(null)}
           onOpen={select}
           onChanged={() => {

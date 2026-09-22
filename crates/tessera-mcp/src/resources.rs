@@ -159,7 +159,7 @@ fn timeline<S: PhotoStore + BrainStore>(store: &S, year: &str) -> Result<Value, 
     let photos: Vec<Value> = store
         .list_active_by_time()?
         .into_iter()
-        .filter(|p| !p.vaulted)
+        .filter(|p| !p.is_vaulted())
         .filter(|p| {
             p.taken_at
                 .map(|t| ms_year(t.0).to_string() == year)
