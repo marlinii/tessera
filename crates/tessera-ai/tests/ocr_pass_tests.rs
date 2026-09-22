@@ -90,3 +90,91 @@ fn user_chosen_tiers_are_never_overridden() {
     // The text itself is still indexed — tiering and indexing are separate.
     assert_eq!(store.search("BANK", 10).unwrap(), vec![chosen]);
 }
+
+/// A reader that returns one real frame's recognised text, verbatim.
+///
+/// The lines and their boxes are what `ocrs` actually produced for a pole
+/// photograph in Gallatin County, Illinois — including the stray "M" between
+/// the town and the county, and the bar from the map inset that sits closer
+/// to the county line in reading order than the town does.
+struct StampedFrame;
+
+impl tessera_ai::ocr::OcrReader for StampedFrame {
+    fn provider(&self) -> &str {
+        "stamped-frame"
+    }
+
+    fn read_text(
+        &self,
+        _path: &std::path::Path,
+        _image: &image::DynamicImage,
+    ) -> tessera_core::Result<Vec<tessera_core::NewOcrRegion>> {
+        let rows: &[(&str, [i64; 4])] = &[
+            ("MAW", [2684, 2932, 313, 91]),
+            ("Index number 147", [1962, 3048, 1037, 104]),
+            ("37.71775506 88.18127449", [1452, 3319, 1512, 101]),
+            ("? East Logan Avenue", [1642, 3473, 1327, 110]),
+            ("Shawneetown", [2209, 3601, 786, 112]),
+            ("M", [2984, 3664, 11, 11]),
+            ("Belle Beauty Bar", [2, 3745, 334, 41]),
+            ("Gallatin County", [2146, 3752, 849, 99]),
+            ("lllinois", [2635, 3876, 352, 92]),
+        ];
+        Ok(rows
+            .iter()
+            .map(|(text, bbox)| tessera_core::NewOcrRegion {
+                text: (*text).to_string(),
+                bbox: Some(serde_json::to_string(bbox).unwrap()),
+                confidence: 1.0,
+            })
+            .collect())
+    }
+}
+
+/// The place comes off the face of the photo, and says so.
+///
+/// The bundled geocoder knows cities of 15,000 and up and will not name a
+/// place more than 50 km away, so for a village like this it names nothing —
+/// while the photo has been carrying the address in the corner all along.
+#[test]
+fn the_pass_takes_the_place_from_the_address_burnt_into_the_frame() {
+    use tessera_core::{Location, PlaceSource};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open_in_memory().unwrap();
+    let photo = add_photo(&store, dir.path(), 1, "MAW_147.png");
+
+    // What the library knows before the pass: where, but not what it is called.
+    store
+        .set_location(
+            photo,
+            &Location {
+                lat: Some(37.71775),
+                lon: Some(-88.18127),
+                ..Location::default()
+            },
+        )
+        .unwrap();
+
+    let reader = StampedFrame;
+    let report = OcrIndex::new(&reader, &store)
+        .index_pending(usize::MAX)
+        .unwrap();
+    assert_eq!(report.placed, 1);
+
+    let located = store.get_location(photo).unwrap().unwrap();
+    assert_eq!(located.place_name.as_deref(), Some("Shawneetown"));
+    assert_eq!(
+        located.admin_area.as_deref(),
+        Some("Gallatin County, Illinois")
+    );
+    assert_eq!(located.place_source, Some(PlaceSource::Photo));
+    // The coordinates are the EXIF's, untouched: the recogniser drops decimal
+    // points and turns 3 into 8, so the stamp names the place and never says
+    // where it is.
+    assert_eq!(located.lat, Some(37.71775));
+    assert_eq!(located.lon, Some(-88.18127));
+
+    // And the name is searchable, like any other thing the library learned.
+    assert_eq!(store.search("Shawneetown", 10).unwrap(), vec![photo]);
+}

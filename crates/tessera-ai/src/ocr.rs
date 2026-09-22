@@ -10,7 +10,9 @@
 use std::path::Path;
 
 use image::DynamicImage;
-use tessera_core::{NewOcrRegion, OcrStore, PhotoId, PhotoStore, Result, SensitivityTier};
+use tessera_core::{
+    NewOcrRegion, OcrStore, PhotoId, PhotoStore, PlaceSource, Result, SensitivityTier,
+};
 
 /// Reads text out of an image. The production implementation is an OCR model
 /// (ocrs-class, pure Rust on CPU); providers are swappable per spec §12.
@@ -166,6 +168,8 @@ pub struct OcrReport {
     pub with_text: u64,
     /// Photos auto-promoted to the `sensitive` tier.
     pub tiered_sensitive: u64,
+    /// Photos whose place was read off their own face.
+    pub placed: u64,
 }
 
 /// Ties an [`OcrReader`] to a store that is both a [`PhotoStore`] and an
@@ -234,6 +238,9 @@ where
                 continue;
             }
             report.with_text += 1;
+            if self.read_place_off_the_photo(id, &regions)? {
+                report.placed += 1;
+            }
             on_text(id, &regions);
             // Auto-tiering only ever promotes the default tier; a tier the
             // user set (or a vault) is never touched.
@@ -243,6 +250,46 @@ where
             }
         }
         Ok(report)
+    }
+
+    /// Take the place from the address the capture app burnt into the frame.
+    ///
+    /// The bundled geocoder knows cities of 15,000 and up and will not name a
+    /// place more than 50 km away, which is right — a wrong name is worse than
+    /// none. It also means that on rural work it names nothing, while the
+    /// photo itself is carrying the town, the county and the state in the
+    /// corner. Measured on the field library: the geocoder named no place at
+    /// all for any of the first eight frames; the stamp gave a full address
+    /// for six of them.
+    ///
+    /// The stamp wins where both have an answer. It was written by the device
+    /// that was standing there, from a geocoder with the whole world in it,
+    /// and the library's own is a 34,000-city list. Which source spoke is
+    /// stored either way, so the owner can weigh the name rather than take it.
+    ///
+    /// Coordinates are never taken from the stamp — the recogniser drops
+    /// decimal points and turns 3 into 8. The EXIF remains where the photo was
+    /// taken; this only ever supplies its name.
+    fn read_place_off_the_photo(&self, id: PhotoId, regions: &[NewOcrRegion]) -> Result<bool> {
+        let lines: Vec<tessera_index::overlay::Line<'_>> = regions
+            .iter()
+            .filter_map(|r| {
+                tessera_index::overlay::Line::from_region(&r.text, r.bbox.as_deref())
+            })
+            .collect();
+        let Some(place) = tessera_index::overlay::read_place(&lines) else {
+            return Ok(false);
+        };
+        let mut location = self.store.get_location(id)?.unwrap_or_default();
+        location.place_name = Some(place.town);
+        location.admin_area = Some(match &place.county {
+            Some(county) => format!("{county} County, {}", place.state),
+            None => place.state.to_string(),
+        });
+        location.country = Some("United States".to_string());
+        location.place_source = Some(PlaceSource::Photo);
+        self.store.set_location(id, &location)?;
+        Ok(true)
     }
 }
 

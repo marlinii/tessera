@@ -46,7 +46,7 @@ pub use hash::{ContentHash, Phash};
 pub use job::{Job, JobId, JobState, JobStore};
 pub use model::{
     Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,
-    PhotoId, PhotoStatus, SensitivityTier, Timestamp, VaultId,
+    PhotoId, PhotoStatus, PlaceSource, SensitivityTier, Timestamp, VaultId,
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
 pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};

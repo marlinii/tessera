@@ -13,6 +13,7 @@ pub mod geocode;
 pub mod grouping;
 pub mod hash;
 pub mod ingest;
+pub mod overlay;
 pub mod quality;
 pub mod thumbnail;
 pub mod walk;

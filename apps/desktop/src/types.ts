@@ -163,6 +163,15 @@ export interface GeoLocation {
   place_name: string | null;
   admin_area: string | null;
   country: string | null;
+  /**
+   * What named this place.
+   *
+   * `geocoder` is the bundled dataset, which knows cities of 15,000 and up
+   * and will not guess past 50 km. `photo` is the address a capture app burnt
+   * into the frame — better for the villages the dataset has never heard of,
+   * and read by a recogniser, so occasionally misspelt.
+   */
+  place_source: 'geocoder' | 'photo' | null;
 }
 
 /** Technical quality measured at ingest (spec §6 Pass 1). */

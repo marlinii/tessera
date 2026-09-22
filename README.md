@@ -51,6 +51,7 @@ cargo run --release -p tessera-mcp -- ~/tessera.db --agent claude
 | **Formats** | JPEG, PNG, GIF, BMP, TIFF, WebP, and camera **RAW** (CR2/CR3/NEF/ARW/DNG/RAF/ORF/RW2 and friends) read through the preview the camera wrote. A file this build cannot read is kept, counted and explained rather than half-imported — and picked up automatically when the decoder learns its format |
 | **Search** | Full-text over filenames, places, EXIF, captions, OCR text, tags and colors — and semantic search over CLIP embeddings |
 | **Understanding** | OCR (equipment tags, documents), object tags, aesthetic scoring and dominant colors, screenshot/document classification with automatic sensitivity tiering, VLM captions, and cross-photo rollups: trips, gatherings, places, months, years |
+| **Places** | Coordinates are named from a bundled dataset of cities of 15,000 and up, which will not guess past 50 km — so on rural work it names nothing. Where a capture app has burnt an address into the frame, the town, county and state are read off the photo instead, and the library says which of the two named it |
 | **Agents** | MCP over stdio and streamable HTTP: read tools, presentation tools that drive the screen, librarian writes, and non-destructive edits — each grantable per agent, every call audited |
 | **Vaults** | Named parts of the library you put away. Locked, their photos are absent everywhere; unlocked, they are ordinary photos. You make them, name them, lock them, and say who they are shared with — and deleting one asks what should become of what is inside |
 | **Faces** | Opt-in and off by default. No detector is attached unless the owner attaches one, and face data is never synced or shared |
@@ -102,7 +103,7 @@ guessed: [`docs/backlog.md`](docs/backlog.md).
 ## Development
 
 ```sh
-cargo test --workspace          # 212 tests
+cargo test --workspace          # 219 tests
 cargo clippy --workspace --all-targets -- -D warnings
 cd apps/desktop && npm run dev  # UI with hot reload, proxying to the daemon
 ```

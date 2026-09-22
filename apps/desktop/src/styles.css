@@ -1486,3 +1486,11 @@ button.danger {
 .statlink.vaultopen {
   color: var(--accent-2);
 }
+
+/* Where a place name came from, when it was read rather than looked up. */
+.placesrc {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}

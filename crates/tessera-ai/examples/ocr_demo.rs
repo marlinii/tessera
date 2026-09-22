@@ -20,8 +20,10 @@ fn main() -> tessera_core::Result<()> {
     let reader = OcrsReader::load()?;
     eprintln!("loaded in {:.1?}", start.elapsed());
 
-    let image = image::open(&path)
-        .map_err(|e| tessera_core::Error::InvalidData(format!("open {path}: {e}")))?;
+    // `decode::open`, not `image::open`: the pass reads photos through the
+    // decode seam, which applies EXIF orientation. A demo that skips it reads
+    // every phone photo sideways and says the recogniser is hopeless.
+    let image = tessera_index::decode::open(std::path::Path::new(&path))?;
     let start = std::time::Instant::now();
     let regions = reader.read_text(std::path::Path::new(&path), &image)?;
     eprintln!("recognized in {:.1?}", start.elapsed());

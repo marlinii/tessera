@@ -7,8 +7,8 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tessera_core::{
     Album, AlbumId, AlbumKind, AlbumStore, ContentHash, DeviceId, Error, ExifEntry, Location,
-    NearDuplicate, NewAlbum, NewPhoto, Phash, Photo, PhotoId, PhotoStatus, PhotoStore, Result,
-    SensitivityTier, Timestamp, VaultId,
+    NearDuplicate, NewAlbum, NewPhoto, Phash, Photo, PhotoId, PhotoStatus, PhotoStore,
+    PlaceSource, Result, SensitivityTier, Timestamp, VaultId,
 };
 
 use crate::migrations;
@@ -468,12 +468,14 @@ impl PhotoStore for SqliteStore {
         let conn = self.lock();
         conn.execute(
             "INSERT INTO location
-               (photo_id, lat, lon, alt, geohash, place_name, admin_area, country)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+               (photo_id, lat, lon, alt, geohash, place_name, admin_area, country,
+                place_source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(photo_id) DO UPDATE SET
                lat = excluded.lat, lon = excluded.lon, alt = excluded.alt,
                geohash = excluded.geohash, place_name = excluded.place_name,
-               admin_area = excluded.admin_area, country = excluded.country",
+               admin_area = excluded.admin_area, country = excluded.country,
+               place_source = excluded.place_source",
             params![
                 photo.0,
                 location.lat,
@@ -483,6 +485,7 @@ impl PhotoStore for SqliteStore {
                 &location.place_name,
                 &location.admin_area,
                 &location.country,
+                location.place_source.map(|s| s.as_str()),
             ],
         )
         .map_err(Error::storage)?;
@@ -746,7 +749,7 @@ impl PhotoStore for SqliteStore {
     fn get_location(&self, photo: PhotoId) -> Result<Option<Location>> {
         let conn = self.lock();
         conn.query_row(
-            "SELECT lat, lon, alt, geohash, place_name, admin_area, country
+            "SELECT lat, lon, alt, geohash, place_name, admin_area, country, place_source
              FROM location WHERE photo_id = ?1",
             [photo.0],
             |r| {
@@ -758,6 +761,10 @@ impl PhotoStore for SqliteStore {
                     place_name: r.get(4)?,
                     admin_area: r.get(5)?,
                     country: r.get(6)?,
+                    place_source: r
+                        .get::<_, Option<String>>(7)?
+                        .as_deref()
+                        .and_then(PlaceSource::parse),
                 })
             },
         )
