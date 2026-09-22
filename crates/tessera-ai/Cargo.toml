@@ -73,3 +73,7 @@ required-features = ["moondream"]
 [[example]]
 name = "ocr_demo"
 required-features = ["ocr"]
+
+[[example]]
+name = "overlay_survey"
+required-features = ["ocr"]

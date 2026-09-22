@@ -101,6 +101,7 @@ impl ReverseGeocoder {
                 location.place_name = Some(place.name.clone());
                 location.admin_area = Some(place.admin.clone());
                 location.country = Some(place.country.clone());
+                location.place_source = Some(tessera_core::PlaceSource::Geocoder);
             }
         }
     }

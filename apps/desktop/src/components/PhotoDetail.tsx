@@ -367,9 +367,27 @@ export function PhotoDetail({
                 {details.location?.place_name ? (
                   <>
                     <dt>Place</dt>
-                    <dd>
+                    <dd
+                      title={
+                        details.location.place_source === 'photo'
+                          ? 'Read off the photo itself — the address the capture app burnt into the frame'
+                          : details.location.place_source === 'geocoder'
+                            ? 'Looked up from the coordinates, in a dataset of cities of 15,000 and up'
+                            : undefined
+                      }
+                    >
                       {details.location.place_name}
-                      {details.location.country ? `, ${details.location.country}` : ''}
+                      {details.location.admin_area ? `, ${details.location.admin_area}` : ''}
+                      {/*
+                        * Which source named it. The two are good in different
+                        * places — the dataset has never heard of the villages
+                        * this library is full of, and the stamp is read by a
+                        * recogniser — so the owner should be able to weigh
+                        * the name rather than take it.
+                        */}
+                      {details.location.place_source === 'photo' ? (
+                        <span className="placesrc">read off the photo</span>
+                      ) : null}
                     </dd>
                   </>
                 ) : null}

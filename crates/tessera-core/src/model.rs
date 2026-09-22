@@ -209,6 +209,42 @@ pub struct Location {
     pub admin_area: Option<String>,
     /// Country name.
     pub country: Option<String>,
+    /// What named this place, when something did.
+    pub place_source: Option<PlaceSource>,
+}
+
+/// What named the place a photo was taken.
+///
+/// The two sources are good in different situations, so which one answered is
+/// worth keeping: the bundled dataset knows cities of 15,000 and up and will
+/// not guess beyond 50 km, while a capture app's stamp names the village it
+/// was standing in — and got it from a device that had the real thing.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaceSource {
+    /// The bundled reverse geocoder, from the photo's coordinates.
+    Geocoder,
+    /// Read off the face of the photo itself.
+    Photo,
+}
+
+impl PlaceSource {
+    /// The stored spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PlaceSource::Geocoder => "geocoder",
+            PlaceSource::Photo => "photo",
+        }
+    }
+
+    /// Parse the stored spelling; anything else is no source at all.
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "geocoder" => Some(PlaceSource::Geocoder),
+            "photo" => Some(PlaceSource::Photo),
+            _ => None,
+        }
+    }
 }
 
 /// A fully materialized photo row.

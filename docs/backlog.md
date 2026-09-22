@@ -6,7 +6,7 @@ browser. Nothing here is speculative; each item names what was observed.
 
 Ordered by how much it costs the owner, not by how hard it is.
 
-Items 1–8, 10 and 12–20 have been built. They are kept below, marked **done**,
+Items 1–8, 10, 12–20 and 21 have been built. They are kept below, marked **done**,
 with what the work turned up — several of them found a second bug on the way,
 and those are worth remembering.
 
@@ -253,25 +253,61 @@ is exactly how it drifted. Deleting a vault asks what becomes of its photos and
 has no default. See [`vaults.md`](vaults.md) — including the two places this
 knowingly departs from the master spec.
 
+### 21. The place was in the photo and nothing read it — done
+The complaint was that the library said "Cape Girardeau" where the burnt-in
+text said "Marble Hill, Bollinger County". Measured before changing anything,
+on twenty real field photos, it turned out to be worse and better than that:
+for the eight rural ones the geocoder named **nothing at all**. It knows
+cities of 15,000 and up and refuses to name a place more than 50 km away —
+which is right, and which means that out in Gallatin County it has no answer,
+while the photo has been carrying `Shawneetown · Gallatin County · Illinois`
+in the corner the whole time.
+
+The address is read as a *column*, not by reading order. Reading order does
+not work: on a real frame the line directly above "Gallatin County" was "M",
+and the one above that was a bar on the map inset. The stamp is a panel whose
+lines share an edge — every one ends within 1% of the frame's width of the
+others, while the map labels sit hundreds of pixels away — so the parser
+anchors on the one line whose shape is unmistakable (the coordinate pair) and
+takes the lines below that line up with it.
+
+After: **11 of 20 photos are named from their own face**, 7 from the geocoder,
+2 not at all. The six rural ones the geocoder could not name now have their
+villages — Shawneetown, Equality, Junction, Ridgway — and four in the St.
+Louis area are corrected from "East Saint Louis" to **Sauget**, the village
+they were actually in, which is the original complaint exactly.
+
+Coordinates are never taken from the stamp. The recogniser drops decimal
+points and turns 3 into 8 (`37.73` came back as `87.73`); the shape of that
+line says "the stamp starts here" and nothing more. The EXIF stays the source
+of where a photo was taken. `location.place_source` records which of the two
+named the place, and the photo view says "read off the photo" when it was.
+
+**Found on the way:** `ocr_demo` loaded images with `image::open`, which does
+not apply EXIF orientation — so the demo read every upright phone photo
+sideways and made the recogniser look useless. The pass itself was always
+correct.
+
 ## Next, from this round
 
+- **A misread town is stored as a place.** Measured: 1 of the 11 addresses
+  read came back as "Fast St. Louis" for East St. Louis. States are corrected
+  against a list of the fifty and counties are sanity-checked, but nothing can
+  validate a village name — that is the whole reason the geocoder could not
+  supply it. The owner can rename a place, and `place_source` marks which
+  names were read rather than looked up; corroborating a town across the
+  photos that share a county would do better.
 - **Sharing has no transport.** A vault records who it is shared with; nothing
-  carries it. `tessera-share` (spec §16, Phase 4) is where that lands, and the
-  model is built so it has something to ask rather than a decision to invent.
-  The rule it has to keep: a peer a vault is not shared with is never told it
-  is empty, or refused, or that it exists.
+  carries it. `tessera-share` (spec §16, Phase 4) is where that lands. The
+  rule it has to keep: a peer a vault is not shared with is never told it is
+  empty, or refused, or that it exists.
 - **No per-agent vault override.** Spec §9.1 allows the owner to grant one
   named agent vault visibility, and it is not built — no agent sees a vault's
   photos, open or not. That is the behaviour that cannot leak, but it is not
-  what the spec says, and the grant is the owner's option to have.
+  what the spec says.
 - **Undoing a face's first name leaves the label.** Naming a face also writes
   the cluster's display name. Undo restores the previous name when there was
   one; a cluster named for the first time has no earlier name and the store has
-  no way to make one anonymous again. Faces are opt-in, off by default and
-  still behind a mock detector.
+  no way to make one anonymous again.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.
-- **Geocoding disagrees with the overlay** on rural photos: the library says
-  "Cape Girardeau" where the burnt-in text says "Marble Hill, Bollinger
-  County", because the bundled dataset only knows cities of 15,000+. The photo
-  carries the better answer, and nothing reads it.

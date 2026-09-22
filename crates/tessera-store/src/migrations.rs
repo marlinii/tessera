@@ -58,6 +58,9 @@ const MIGRATIONS: &[&str] = &[
     // v18 — vaults (spec §9.1): named containers the owner creates, locks and
     //       shares, replacing the single `photo.vaulted` boolean.
     include_str!("sql/0018_vaults.sql"),
+    // v19 — where a place name came from: the bundled geocoder, or the
+    //       address the capture app burnt into the frame.
+    include_str!("sql/0019_place_source.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
