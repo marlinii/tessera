@@ -1966,6 +1966,213 @@ async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
     assert!(seen.is_empty(), "locking again left {seen:?} behind");
 }
 
+/// Making, opening, filling, sharing and deleting vaults — and above all,
+/// what deleting one does to what is inside it.
+///
+/// There is no default disposition, because the two obvious readings of
+/// "delete this vault" are opposites: one puts private photos back in the
+/// timeline, the other drops them out of the library.
+#[tokio::test]
+async fn the_owner_makes_opens_fills_and_deletes_vaults() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let ids: Vec<i64> = (1..=4u8)
+        .map(|i| store.insert_photo(&photo(i, &format!("/lib/v{i}.jpg"))).unwrap().0)
+        .collect();
+
+    let router = app(AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+
+    let post = |path: String, body: String| {
+        let r = router.clone();
+        async move {
+            r.oneshot(
+                Request::post(&path)
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+        }
+    };
+    let get = |path: String| {
+        let r = router.clone();
+        async move { r.oneshot(Request::get(&path).body(Body::empty()).unwrap()).await.unwrap() }
+    };
+    let del = |path: String| {
+        let r = router.clone();
+        async move {
+            r.oneshot(Request::delete(&path).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
+    };
+    let timeline_len = |r: axum::Router| async move {
+        let j = body_json(
+            r.oneshot(
+                Request::get("/api/timeline?limit=50")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        j["photos"].as_array().unwrap().len()
+    };
+
+    // Two vaults, and a name cannot be used twice.
+    let paperwork = body_json(post("/api/vaults".into(), r#"{"name":"Paperwork"}"#.into()).await)
+        .await["id"]
+        .as_i64()
+        .unwrap();
+    let keepsakes = body_json(post("/api/vaults".into(), r#"{"name":"Keepsakes"}"#.into()).await)
+        .await["id"]
+        .as_i64()
+        .unwrap();
+    assert_ne!(
+        post("/api/vaults".into(), r#"{"name":"Paperwork"}"#.into())
+            .await
+            .status(),
+        StatusCode::OK
+    );
+
+    // Fill one. Its photos leave the timeline as they go in.
+    for id in &ids[..3] {
+        assert_eq!(
+            post(
+                format!("/api/vaults/{paperwork}/photos"),
+                format!(r#"{{"photo_id":{id}}}"#)
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+    }
+    assert_eq!(timeline_len(router.clone()).await, 1);
+
+    // The vault is listed while sealed — the owner has to find it to open it
+    // — and says how much it holds, which is the number they need before
+    // answering what should become of it. What it does not give up is what
+    // is in it.
+    let listed = body_json(get("/api/vaults".into()).await).await;
+    let v = listed["vaults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == paperwork)
+        .unwrap()
+        .clone();
+    assert_eq!(v["photos"], 3);
+    assert_eq!(v["unlocked"], false);
+    let sealed = body_json(get(format!("/api/vaults/{paperwork}")).await).await;
+    assert!(sealed["photos"].as_array().unwrap().is_empty());
+
+    // Opened, it hands over its contents and they are in the timeline again.
+    assert_eq!(
+        post(format!("/api/vaults/{paperwork}/unlock"), "{}".into())
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let open = body_json(get(format!("/api/vaults/{paperwork}")).await).await;
+    assert_eq!(open["photos"].as_array().unwrap().len(), 3);
+    assert_eq!(timeline_len(router.clone()).await, 4);
+    post(format!("/api/vaults/{paperwork}/lock"), "{}".into()).await;
+    assert_eq!(timeline_len(router.clone()).await, 1);
+
+    // Sharing is recorded and can be taken back.
+    post(
+        format!("/api/vaults/{paperwork}/shares"),
+        r#"{"peer":"laura"}"#.into(),
+    )
+    .await;
+    let listed = body_json(get("/api/vaults".into()).await).await;
+    let v = listed["vaults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == paperwork)
+        .unwrap()
+        .clone();
+    assert_eq!(v["shared_with"][0]["peer"], "laura");
+    assert_eq!(
+        del(format!("/api/vaults/{paperwork}/shares/laura"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+
+    // Deleting says nothing about the photos, so it is refused.
+    assert_ne!(
+        del(format!("/api/vaults/{paperwork}")).await.status(),
+        StatusCode::OK
+    );
+    assert_ne!(
+        del(format!("/api/vaults/{paperwork}?contents=maybe"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    // …and "move them" with nowhere to move them to is refused too.
+    assert_ne!(
+        del(format!("/api/vaults/{paperwork}?contents=move_to"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+
+    // Move them: they are in the other vault, and still out of sight.
+    assert_eq!(
+        del(format!(
+            "/api/vaults/{paperwork}?contents=move_to&to={keepsakes}"
+        ))
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(timeline_len(router.clone()).await, 1);
+    assert!(get(format!("/api/vaults/{paperwork}")).await.status() == StatusCode::NOT_FOUND);
+    let listed = body_json(get("/api/vaults".into()).await).await;
+    assert_eq!(listed["vaults"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["vaults"][0]["photos"], 3);
+
+    // Release them: back in the library, visible like any other photo.
+    assert_eq!(
+        del(format!("/api/vaults/{keepsakes}?contents=release"))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(timeline_len(router.clone()).await, 4);
+    assert_eq!(store.count_active().unwrap(), 4);
+
+    // Forget them: out of the library altogether — and the files on disk are
+    // not this library's to delete, so they are not touched.
+    let scrap = body_json(post("/api/vaults".into(), r#"{"name":"Scrap"}"#.into()).await).await
+        ["id"]
+        .as_i64()
+        .unwrap();
+    post(
+        format!("/api/vaults/{scrap}/photos"),
+        format!(r#"{{"photo_id":{}}}"#, ids[0]),
+    )
+    .await;
+    let gone = body_json(del(format!("/api/vaults/{scrap}?contents=forget")).await).await;
+    assert_eq!(gone["photos"], 1);
+    assert_eq!(store.count_active().unwrap(), 3);
+    assert!(store
+        .get_photo(tessera_core::PhotoId(ids[0]))
+        .unwrap()
+        .is_none());
+}
+
 #[tokio::test]
 async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
     use tessera_core::Quality;
