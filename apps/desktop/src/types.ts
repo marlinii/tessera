@@ -20,7 +20,8 @@ export interface PhotoSummary extends TilePhoto {
   height: number | null;
   mime: string;
   sensitivity_tier: string;
-  vaulted: boolean;
+  /** Which vault it is in — only ever set while that vault is open. */
+  vault?: number | null;
   group: string | null;
   group_size?: number;
   group_best?: boolean;
@@ -105,6 +106,36 @@ export interface ColorCount {
   hex: string;
   photos: number;
 }
+
+/** Someone a vault has been shared with (transport is Phase 4). */
+export interface VaultShare {
+  peer: string;
+  shared_at: number;
+}
+
+/**
+ * A part of the library the owner has put away (spec §9.1).
+ *
+ * The list is visible whether or not a vault is open — you have to be able
+ * to find one to unlock it — and so is how much it holds. What a sealed
+ * vault never gives up is what is in it.
+ */
+export interface Vault {
+  id: number;
+  name: string;
+  created_at: number;
+  unlocked: boolean;
+  /** Whether it re-seals itself when the daemon restarts. */
+  relock_on_restart: boolean;
+  photos: number;
+  shared_with: VaultShare[];
+}
+
+/** What becomes of a vault's photos when the vault is deleted. */
+export type VaultContents =
+  | { contents: 'release' }
+  | { contents: 'move_to'; to: number }
+  | { contents: 'forget' };
 
 /** A folder the library watches (spec §5.1). */
 export interface SourceFolder {

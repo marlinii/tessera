@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from '../api';
-import type { Album, PhotoDetails, PhotoSummary } from '../types';
+import type { Album, PhotoDetails, PhotoSummary, Vault } from '../types';
 import { href } from '../route';
 import { Link } from './Link';
 
@@ -33,6 +33,8 @@ export function PhotoDetail({
   onClose,
   onChanged,
   onOpen,
+  vaults,
+  onVaulted,
 }: {
   id: number;
   albums: Album[];
@@ -40,6 +42,10 @@ export function PhotoDetail({
   onChanged: () => void;
   /** Open a different photo in place — the burst's other frames. */
   onOpen: (id: number) => void;
+  /** The vaults this photo could be put away in (spec §9.1). */
+  vaults: Vault[];
+  /** Called after it is put away or taken back out. */
+  onVaulted: () => void;
 }) {
   const [details, setDetails] = useState<PhotoDetails | null>(null);
   const [addTo, setAddTo] = useState<number | ''>('');
@@ -385,6 +391,43 @@ export function PhotoDetail({
                   </>
                 ) : null}
               </dl>
+
+              {/*
+                * Putting a photo away is one control, not a menu of them:
+                * which vault, or none. A photo can only be put into a vault
+                * that is open — putting it somewhere sealed would mean
+                * watching it vanish with no way to check it landed.
+                */}
+              {vaults.length > 0 ? (
+                <div className="addrow">
+                  <select
+                    value={details.photo.vault ?? ''}
+                    disabled={!fresh}
+                    onChange={(e) => {
+                      const to = e.target.value === '' ? null : Number(e.target.value);
+                      const was = details.photo.vault ?? null;
+                      const done = (): void => {
+                        onVaulted();
+                        if (to !== null) onClose();
+                      };
+                      const call =
+                        to === null
+                          ? api.takeOutOfVault(was ?? 0, id)
+                          : api.putInVault(to, id);
+                      call.then(done).catch(() => undefined);
+                    }}
+                  >
+                    <option value="">Not put away</option>
+                    {vaults
+                      .filter((v) => v.unlocked || v.id === details.photo.vault)
+                      .map((v) => (
+                        <option key={v.id} value={v.id}>
+                          Put away in {v.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              ) : null}
 
               <div className="addrow">
                 <select
