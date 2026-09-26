@@ -7,12 +7,28 @@ it is your AI's memory of your life — over MCP, under your rules, on your
 machine. Nothing leaves it unless you say so. Master specification:
 [`../Idea/Tessera-master-spec.md`](../Idea/Tessera-master-spec.md).
 
-## Run it
+## Install it (Linux)
+
+```sh
+tools/package/linux/build.sh      # → target/package/tessera-<version>-linux-<arch>.tar.gz
+```
+
+The tarball is the whole program — daemon with semantic search and text
+reading, MCP server, interface, launcher — and installs for one user with no
+Rust, Node or root: unpack it and run `./install.sh` (add `--autostart` to
+start at login). Then open **Tessera** from the applications menu, or run
+`tessera`. The library lives in `~/.local/share/tessera`; uninstalling leaves
+it there. See the bundle's `README.txt` for the rest.
+
+## Run it from source
 
 ```sh
 cd apps/desktop && npm install && npm run build   # build the app once
-cd ../.. && cargo run --release -p tessera-server -- ~/tessera.db
+cd ../.. && cargo run --release -p tessera-server
 ```
+
+With no path, the library is `~/.local/share/tessera/tessera.db` (or
+`$TESSERA_DATA`); pass a database path to use another.
 
 Open the address it prints (default <http://127.0.0.1:4321>). One process
 serves the library, the app, and the agent endpoint on one port, bound to
@@ -22,13 +38,15 @@ keeps watching for what arrives.
 With the AI passes (downloads model weights on first run, then cached):
 
 ```sh
-cargo run --release -p tessera-server --features ai -- ~/tessera.db
+cargo run --release -p tessera-server --features ai
 ```
 
 Without those features the passes run on **stand-ins**: weight-free
 implementations that let the whole pipeline be verified without downloads, and
 that find almost nothing. The daemon says so at startup — naming each provider
-and the flag that replaces it — and the app's header says so too, because a
+and either the flag that replaces it or, when the model is built in but could
+not load (no network on the first run), that it did not load — and the app's
+header says so too, because a
 library enriched by stand-ins otherwise looks exactly like a library whose
 photos contain no text.
 
@@ -40,7 +58,7 @@ and your own tags, albums and corrections are never touched.
 For agents over stdio instead of HTTP:
 
 ```sh
-cargo run --release -p tessera-mcp -- ~/tessera.db --agent claude
+cargo run --release -p tessera-mcp -- --agent claude
 ```
 
 ## What works today

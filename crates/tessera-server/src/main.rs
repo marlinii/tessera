@@ -1,8 +1,9 @@
 //! The Tessera daemon binary — the whole application in one process.
 //!
 //! Usage: `tessera-server [db-path] [listen-addr] [--ui <dir> | --no-ui]`
-//! Defaults: `tessera.db`, `127.0.0.1:4321`, and the built GUI if one can be
-//! found next to the binary or in the source tree.
+//! Defaults: `tessera.db` in the library folder (`$TESSERA_DATA`, else
+//! `~/.local/share/tessera`), `127.0.0.1:4321`, and the built GUI if one can
+//! be found next to the binary or in the source tree.
 //!
 //! Open the address it prints and Tessera is there: library, agents, and the
 //! MCP endpoint all on one port, all on this machine.
@@ -26,10 +27,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             other => positional.push(other.to_string()),
         }
     }
-    let db = positional
-        .first()
-        .cloned()
-        .unwrap_or_else(|| "tessera.db".to_string());
+    let db = match positional.first() {
+        Some(db) => db.clone(),
+        None => {
+            let dir = tessera_core::config::default_data_dir();
+            std::fs::create_dir_all(&dir)?;
+            dir.join("tessera.db").to_string_lossy().into_owned()
+        }
+    };
     let addr = positional
         .get(1)
         .cloned()
@@ -42,10 +47,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| std::path::Path::new("."))
         .join("tessera-thumbnails");
 
+    // A model that cannot load — first run with no network, a full disk — is
+    // a stand-in for now, not a library that will not open. The passes record
+    // which provider produced their facts, so the real model redoes the work
+    // by itself on the first start where it loads.
     #[cfg(feature = "clip")]
     let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> = {
         eprintln!("loading CLIP embedder (first run downloads weights)…");
-        Arc::new(tessera_ai::ClipEmbedder::load()?)
+        match tessera_ai::ClipEmbedder::load() {
+            Ok(clip) => Arc::new(clip),
+            Err(e) => {
+                eprintln!("  CLIP unavailable ({e}); semantic search runs on a stand-in until it loads");
+                Arc::new(tessera_ai::MockEmbedder::new())
+            }
+        }
     };
     #[cfg(not(feature = "clip"))]
     let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> =
@@ -54,7 +69,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "moondream")]
     let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> = {
         eprintln!("loading Moondream captioner (first run downloads weights)…");
-        Arc::new(tessera_ai::MoondreamCaptioner::load()?)
+        match tessera_ai::MoondreamCaptioner::load() {
+            Ok(moondream) => Arc::new(moondream),
+            Err(e) => {
+                eprintln!("  Moondream unavailable ({e}); captions run on a stand-in until it loads");
+                Arc::new(tessera_ai::MockCaptioner::new())
+            }
+        }
     };
     #[cfg(not(feature = "moondream"))]
     let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> =
@@ -63,7 +84,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "ocr")]
     let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> = {
         eprintln!("loading ocrs text reader (first run downloads ~20MB)…");
-        Arc::new(tessera_ai::OcrsReader::load()?)
+        match tessera_ai::OcrsReader::load() {
+            Ok(ocrs) => Arc::new(ocrs),
+            Err(e) => {
+                eprintln!("  ocrs unavailable ({e}); text reading runs on a stand-in until it loads");
+                Arc::new(tessera_ai::MockOcrReader::new())
+            }
+        }
     };
     #[cfg(not(feature = "ocr"))]
     let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> =

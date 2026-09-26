@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Tessera
+GenericName=Photo library
+Comment=Your photos, understood — on this machine
+Exec=@PREFIX@/tessera
+Icon=tessera
+Terminal=false
+Categories=Graphics;Photography;Viewer;
+Keywords=photos;pictures;library;search;
+StartupNotify=false

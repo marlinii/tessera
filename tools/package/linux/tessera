@@ -1,0 +1,183 @@
+#!/bin/sh
+# Tessera — start the library and open it.
+#
+#   tessera            start it if it is not running, then open it in the browser
+#   tessera start      start it in the background, without opening anything
+#   tessera stop       stop it
+#   tessera restart    stop it, then start it
+#   tessera status     say whether it is running, and where
+#   tessera run        run it in the foreground (what the login service uses)
+#   tessera log        follow its log
+#   tessera mcp [--agent NAME]
+#                      speak MCP over stdio, for an agent harness
+#
+# Everything the library writes lives in one folder: $TESSERA_DATA, else
+# ~/.local/share/tessera. Your photo folders are only ever read.
+#
+# Settings, all optional:
+#   TESSERA_DATA       where the library lives
+#   TESSERA_ADDR       where it listens (default 127.0.0.1:4321 — this machine only)
+#   TESSERA_HUB_NAME   what other hubs see it called (default: this machine's name)
+
+set -eu
+
+HERE=$(dirname "$(readlink -f "$0")")
+BIN="$HERE/bin"
+ADDR="${TESSERA_ADDR:-127.0.0.1:4321}"
+DATA="${TESSERA_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/tessera}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/tessera"
+PIDFILE="$STATE/tessera.pid"
+LOG="$STATE/tessera.log"
+URL="http://$ADDR"
+
+mkdir -p "$DATA" "$STATE"
+touch "$LOG"
+export TESSERA_DATA="$DATA"
+
+# When the owner chose to start Tessera at login, systemd owns the process:
+# starting and stopping go through it, or it would start a second copy — or
+# restart the one just stopped.
+managed() {
+    command -v systemctl >/dev/null 2>&1 &&
+        systemctl --user is-enabled tessera.service >/dev/null 2>&1
+}
+
+running() {
+    [ -f "$PIDFILE" ] || return 1
+    pid=$(cat "$PIDFILE" 2>/dev/null) || return 1
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+# Wait for the daemon to say it is listening — in *this* run's part of the
+# log, not a line left over from the last one. The first start can take a
+# while: the AI models download once, and a big library has a lot to open.
+wait_ready() {
+    from=$1
+    i=0
+    while [ $i -lt 600 ]; do
+        if tail -c +"$((from + 1))" "$LOG" 2>/dev/null | grep -q "Tessera is at"; then
+            return 0
+        fi
+        if ! running; then
+            echo "Tessera stopped while starting. The end of its log ($LOG):" >&2
+            tail -n 20 "$LOG" >&2
+            return 1
+        fi
+        if [ $i -eq 20 ]; then
+            echo "Still starting — the first run downloads the AI models. Watching: $LOG"
+        fi
+        i=$((i + 1))
+        sleep 0.5
+    done
+    echo "Tessera has not finished starting after five minutes; it is still running. Log: $LOG" >&2
+    return 1
+}
+
+start() {
+    if running; then
+        return 0
+    fi
+    from=$(wc -c < "$LOG")
+    if managed; then
+        systemctl --user start tessera.service
+        # `run` writes the pid file as it starts; give it a moment to exist.
+        i=0
+        while ! running && [ $i -lt 20 ]; do
+            i=$((i + 1))
+            sleep 0.25
+        done
+    else
+        echo "--- $(date) starting" >> "$LOG"
+        nohup "$BIN/tessera-server" "$DATA/tessera.db" "$ADDR" >> "$LOG" 2>&1 &
+        echo $! > "$PIDFILE"
+    fi
+    wait_ready "$from"
+}
+
+stop() {
+    if ! running; then
+        rm -f "$PIDFILE"
+        echo "Tessera is not running."
+        return 0
+    fi
+    pid=$(cat "$PIDFILE")
+    if managed; then
+        systemctl --user stop tessera.service
+        rm -f "$PIDFILE"
+        echo "Tessera stopped."
+        return 0
+    fi
+    kill "$pid"
+    i=0
+    while kill -0 "$pid" 2>/dev/null && [ $i -lt 50 ]; do
+        i=$((i + 1))
+        sleep 0.2
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -9 "$pid"
+    fi
+    rm -f "$PIDFILE"
+    echo "Tessera stopped."
+}
+
+open_browser() {
+    if command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$URL" >/dev/null 2>&1 &
+    else
+        echo "Open $URL in your browser."
+    fi
+}
+
+case "${1:-open}" in
+    open)
+        start
+        open_browser
+        ;;
+    start)
+        start
+        echo "Tessera is running at $URL"
+        ;;
+    stop)
+        stop
+        ;;
+    restart)
+        stop
+        start
+        echo "Tessera is running at $URL"
+        ;;
+    status)
+        if running; then
+            echo "Tessera is running at $URL (pid $(cat "$PIDFILE"))"
+            echo "  library: $DATA"
+            echo "  log:     $LOG"
+        else
+            echo "Tessera is not running."
+            exit 3
+        fi
+        ;;
+    run)
+        # The pid is this shell's, and `exec` keeps it: the login service and
+        # the commands above then agree on which process is Tessera.
+        if running; then
+            echo "Tessera is already running (pid $(cat "$PIDFILE"))." >&2
+            exit 1
+        fi
+        echo $$ > "$PIDFILE"
+        echo "--- $(date) starting (foreground)" >> "$LOG"
+        exec "$BIN/tessera-server" "$DATA/tessera.db" "$ADDR" >> "$LOG" 2>&1
+        ;;
+    log)
+        exec tail -n 50 -f "$LOG"
+        ;;
+    mcp)
+        shift
+        exec "$BIN/tessera-mcp" "$DATA/tessera.db" "$@"
+        ;;
+    -h | --help | help)
+        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        echo "Unknown command: $1 (try: tessera help)" >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,54 @@
+TESSERA — your photo library, understood, on this machine
+=========================================================
+
+INSTALL
+    ./install.sh               for this user; no root needed
+    ./install.sh --autostart   …and start it whenever you log in
+
+    Then open Tessera from your applications menu, or run:  tessera
+    It opens in your browser at http://127.0.0.1:4321 — this machine only.
+
+    Or try it without installing:  ./tessera
+
+FIRST RUN
+    Type a photo folder into the box at the top and press Watch. Tessera
+    reads it — it never changes, moves or deletes your photos — and keeps
+    watching it for new ones.
+
+    The first start downloads the AI models once (about 600 MB, from
+    Hugging Face) for searching by description and reading text in photos.
+    With no internet it still starts: those passes wait, and catch up by
+    themselves the first time the models can load.
+
+WHERE THINGS ARE
+    Program:   ~/.local/opt/tessera
+    Library:   ~/.local/share/tessera   (database, previews, this hub's key,
+                                         photos other hubs sent you)
+    Log:       ~/.local/state/tessera/tessera.log
+
+    Back up the library folder. The file hub.key in it is this library's
+    identity to the hubs it shares with; lose it and they must pair again.
+
+COMMANDS
+    tessera            start it if needed and open it
+    tessera stop       stop it          tessera status    is it running?
+    tessera log        follow the log   tessera help      everything else
+
+SETTINGS (environment variables, all optional)
+    TESSERA_DATA       put the library somewhere else
+    TESSERA_ADDR       listen elsewhere (default 127.0.0.1:4321)
+    TESSERA_HUB_NAME   what other hubs see this one called
+
+SHARING
+    Sharing with other Tessera hubs goes peer to peer over iroh, end to end
+    encrypted; relays only ever carry ciphertext. Nothing is shared until
+    you share it, one album with one paired hub at a time.
+
+UNINSTALL
+    ~/.local/opt/tessera/uninstall.sh
+    Removes the program. Your library stays until you delete it yourself.
+
+LICENSE
+    GNU Affero General Public License v3 — see LICENSE. The source is at
+    the address you got this from; ask for it if you did not. Bundled data
+    and fonts carry their own notices, in licenses/.

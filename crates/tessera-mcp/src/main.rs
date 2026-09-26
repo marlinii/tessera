@@ -1,7 +1,8 @@
 //! The Tessera MCP server binary (stdio transport).
 //!
-//! Usage: `tessera-mcp [db-path] [--agent NAME]` — default `tessera.db` and
-//! agent `default`. Point an agent harness's MCP config at this binary and it
+//! Usage: `tessera-mcp [db-path] [--agent NAME]` — default the library the
+//! daemon uses (`$TESSERA_DATA`, else `~/.local/share/tessera`) and agent
+//! `default`. Point an agent harness's MCP config at this binary and it
 //! speaks newline-delimited JSON-RPC over stdin/stdout. The agent name keys
 //! the permission engine and the audit log (spec §8), so give each connected
 //! harness its own name.
@@ -10,7 +11,10 @@ use tessera_mcp::McpServer;
 use tessera_store::SqliteStore;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut db = "tessera.db".to_string();
+    let mut db = tessera_core::config::default_data_dir()
+        .join("tessera.db")
+        .to_string_lossy()
+        .into_owned();
     let mut agent = "default".to_string();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -21,6 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
+    if let Some(dir) = std::path::Path::new(&db).parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let store = SqliteStore::open(&db)?;
     // Logs go to stderr: stdout is the protocol channel.
     eprintln!("tessera-mcp serving over stdio (db: {db}, agent: {agent})");
