@@ -21,8 +21,29 @@ use crate::state::AppState;
 struct Row {
     pass: &'static str,
     provider: String,
-    /// What to rebuild with, when this is a stand-in that has a real version.
-    remedy: Option<&'static str>,
+    /// What to do about it, if it turns out to be a stand-in.
+    remedy: Remedy,
+}
+
+/// Why a pass is on a stand-in, which decides what the owner is told to do.
+enum Remedy {
+    /// The real model is not in this build: rebuild with this flag.
+    Rebuild(&'static str),
+    /// The real model is built in and did not load — no network on the first
+    /// run, say. Rebuilding would not help, and saying so would send the
+    /// owner to fix the wrong thing; the reason is in the log just above.
+    Built,
+    /// There is no real version yet.
+    Nothing,
+}
+
+/// The remedy for a pass whose real model needs `feature`.
+fn needs(feature: &'static str, built: bool) -> Remedy {
+    if built {
+        Remedy::Built
+    } else {
+        Remedy::Rebuild(feature)
+    }
 }
 
 /// Every provider this daemon is running, stand-ins included.
@@ -31,27 +52,27 @@ fn rows(st: &AppState) -> Vec<Row> {
         Row {
             pass: "search",
             provider: st.embedder.model_id().to_string(),
-            remedy: Some("--features clip"),
+            remedy: needs("--features clip", cfg!(feature = "clip")),
         },
         Row {
             pass: "text",
             provider: st.ocr.provider().to_string(),
-            remedy: Some("--features ocr"),
+            remedy: needs("--features ocr", cfg!(feature = "ocr")),
         },
         Row {
             pass: "objects",
             provider: st.objects.provider().to_string(),
-            remedy: Some("--features clip"),
+            remedy: needs("--features clip", cfg!(feature = "clip")),
         },
         Row {
             pass: "captions",
             provider: st.captioner.model_id().to_string(),
-            remedy: Some("--features moondream"),
+            remedy: needs("--features moondream", cfg!(feature = "moondream")),
         },
         Row {
             pass: "appearance",
             provider: st.appearance.provider().to_string(),
-            remedy: None,
+            remedy: Remedy::Nothing,
         },
     ];
     if let Some(faces) = st.faces.as_ref() {
@@ -60,7 +81,7 @@ fn rows(st: &AppState) -> Vec<Row> {
             provider: faces.provider().to_string(),
             // No flag for this one: a real detector is Phase 4 work, and
             // pretending a rebuild would fix it would be a lie.
-            remedy: None,
+            remedy: Remedy::Nothing,
         });
     }
     rows
@@ -76,10 +97,11 @@ pub fn report(st: &AppState) {
     eprintln!("providers:");
     for row in &rows {
         if tessera_ai::is_stand_in(&row.provider) {
-            let remedy = row
-                .remedy
-                .map(|f| format!("  — stand-in, rebuild with {f}"))
-                .unwrap_or_else(|| "  — stand-in".to_string());
+            let remedy = match row.remedy {
+                Remedy::Rebuild(flag) => format!("  — stand-in, rebuild with {flag}"),
+                Remedy::Built => "  — stand-in: the real model did not load (see above)".into(),
+                Remedy::Nothing => "  — stand-in".into(),
+            };
             eprintln!("  {:<11}{}{}", row.pass, row.provider, remedy);
         } else {
             eprintln!("  {:<11}{}", row.pass, row.provider);
@@ -87,9 +109,9 @@ pub fn report(st: &AppState) {
     }
     if stand_ins > 0 {
         eprintln!(
-            "  {stand_ins} pass(es) have no real model in this build. They will \
+            "  {stand_ins} pass(es) are running without a real model. They will \
              produce little or nothing, and the library will redo them by itself \
-             once a real one is installed."
+             once a real one is running."
         );
     }
 }
