@@ -115,6 +115,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/mcp/grants", post(set_mcp_grant))
         .route("/api/mcp/grants/:agent/:tool", delete(clear_mcp_grant))
         .route("/api/events", get(event_stream))
+        .merge(crate::share_api::routes())
         .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
         .layer(CorsLayer::permissive().expose_headers(tower_http::cors::Any))
         .with_state(state)

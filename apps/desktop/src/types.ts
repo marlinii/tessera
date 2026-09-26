@@ -416,3 +416,71 @@ export type ServerEvent =
   | { type: 'places_corroborated'; refiled: number }
   | { type: 'brain_updated'; entities: number; events: number; rollups: number }
   | { type: 'present'; agent: string; view: PresentView };
+
+// ---------------------------------------------------------------------------
+// Sharing between hubs (spec §9.2–§9.3)
+// ---------------------------------------------------------------------------
+
+export type ShareRole = 'view' | 'contribute' | 'admin';
+export type ContentLevel = 'none' | 'thumbnails' | 'full';
+export type MemoryLevel = 'none' | 'facts' | 'rich';
+
+/** A hub this library has paired with. Its key is its identity. */
+export interface Peer {
+  id: number;
+  endpoint: string;
+  name: string;
+  addr_hint: string | null;
+  paired_at: number;
+}
+
+/** An album this library shares with a peer. */
+export interface OutgoingShare {
+  id: number;
+  album: number;
+  album_name: string | null;
+  peer: number;
+  role: ShareRole;
+  content: ContentLevel;
+  memory: MemoryLevel;
+  created_at: number;
+  revoked_at: number | null;
+}
+
+export interface SharingOverview {
+  /** `null` when sharing is not running in this daemon. */
+  hub: { id: string; name: string } | null;
+  peers: Peer[];
+  shares: OutgoingShare[];
+}
+
+/** A share another hub grants this one, as that hub describes it. */
+export interface RemoteShare {
+  id: number;
+  album: string | null;
+  role: ShareRole;
+  content: ContentLevel;
+  memory: MemoryLevel;
+  photos: number;
+}
+
+/** A photo in a remote share: only as much as the share carries. */
+export interface RemotePhoto {
+  photo: string;
+  taken_at: number | null;
+  mime: string;
+  width: number | null;
+  height: number | null;
+  place?: string | null;
+  area?: string | null;
+  caption?: string | null;
+}
+
+export interface PeerAuditEntry {
+  id: number;
+  request: string;
+  share: number | null;
+  allowed: boolean;
+  detail: string;
+  created_at: number;
+}

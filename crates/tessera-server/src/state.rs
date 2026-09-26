@@ -60,6 +60,10 @@ pub struct AppState {
     /// The face detector — **`None` unless the owner opted in** (Design Law
     /// 7: faces are off by default). When absent, the face pass never runs.
     pub faces: Option<Arc<dyn FaceDetector + Send + Sync>>,
+    /// This library's presence on the network (spec §9.3), once started.
+    /// Empty when sharing could not start — no network, say — which leaves
+    /// everything else working and the sharing endpoints saying why.
+    pub hub: Arc<std::sync::OnceLock<Arc<tessera_share::Hub<SqliteStore>>>>,
 }
 
 impl AppState {
@@ -97,7 +101,37 @@ impl AppState {
             appearance: Arc::new(PixelAnalyzer::new()),
             enrichment: Arc::new(std::sync::Mutex::new(None)),
             faces: None,
+            hub: Arc::new(std::sync::OnceLock::new()),
         }
+    }
+
+    /// Join the network as this library's hub (spec §9.3).
+    ///
+    /// The key lives beside the database as `hub.key` and is made on first
+    /// start; it is the library's identity to every peer. Received photos go
+    /// to `received/` beside it — never into the owner's photo folders.
+    pub async fn start_hub(
+        &self,
+        library_root: &std::path::Path,
+        name: String,
+        network: tessera_share::Network,
+    ) -> Result<(), tessera_share::ShareError> {
+        let key = tessera_share::load_or_create_key(&library_root.join("hub.key"))?;
+        let hub = tessera_share::Hub::start(
+            self.store.clone(),
+            key,
+            tessera_share::HubConfig {
+                name,
+                places: tessera_share::Places {
+                    thumbs: self.thumbs.clone(),
+                    received: library_root.join("received"),
+                },
+                network,
+            },
+        )
+        .await?;
+        let _ = self.hub.set(Arc::new(hub));
+        Ok(())
     }
 
     /// Start the enrichment worker for this state, if one is not running.

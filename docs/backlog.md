@@ -365,9 +365,8 @@ moved to: the owner granted a vault, not its contents.
 
 ## Next, from this round
 
-- **Sharing has no transport.** A vault records who it is shared with; nothing
-  carries it. `tessera-share` (spec §16, Phase 4) is where that lands. The
-  rule it has to keep: a peer a vault is not shared with is never told it is
-  empty, or refused, or that it exists.
+- **Phase 4 goes on.** Pairing, album shares and revocation work in the daemon
+  and the interface; `docs/sharing.md` lists what does not yet — relay queues
+  and per-collection keys, scopes beyond an album, shared vaults, spaces.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

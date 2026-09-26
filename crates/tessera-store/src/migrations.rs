@@ -65,6 +65,10 @@ const MIGRATIONS: &[&str] = &[
     //       is filed under, so its neighbours can correct the one without
     //       losing the other.
     include_str!("sql/0020_place_reading.sql"),
+    // v21 — sharing between hubs: pinned peers, one-time invites, album
+    //       shares with their role/content/memory dials, contributions, and
+    //       the per-peer audit log (spec §9.2–§9.3).
+    include_str!("sql/0021_sharing.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

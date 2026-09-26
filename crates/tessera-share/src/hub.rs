@@ -1,0 +1,430 @@
+//! A hub on the network: one iroh endpoint, answering peers and asking them.
+//!
+//! The endpoint's key *is* the hub's identity (spec §9.3). Every connection
+//! is mutually authenticated by the transport, so the answering side knows
+//! which key is asking before it reads a byte, and the asking side knows it
+//! reached the key it dialled. Nothing above this layer ever takes a peer's
+//! word for who it is.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use iroh::endpoint::{presets, Connection};
+use iroh::protocol::{AcceptError, ProtocolHandler, Router};
+use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tessera_core::{ContentLevel, MemoryLevel, Peer, Role, Timestamp};
+
+use crate::invite::{hex, secret_hash, Invite};
+use crate::policy::{self, Places, ShareLibrary, NOT_PAIRED};
+use crate::wire::{read_frame, write_frame, Request, Size, ALPN, MAX_BODY};
+use crate::ShareError;
+
+/// How long an invite stays good when nobody says otherwise.
+pub const DEFAULT_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// Which network a hub joins.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Network {
+    /// The internet: iroh's relays and address lookup, so peers find each
+    /// other by key from anywhere. Relays only ever forward ciphertext.
+    Internet,
+    /// This machine only, no relays, no lookup: for tests and for two hubs
+    /// on one box. Peers must be dialled by an address they gave.
+    Loopback,
+}
+
+/// What a hub is called and where it keeps things.
+#[derive(Clone, Debug)]
+pub struct HubConfig {
+    /// The name peers see.
+    pub name: String,
+    /// Previews and received photos.
+    pub places: Places,
+    /// Which network to join.
+    pub network: Network,
+}
+
+/// The hub's secret key, from `path`, made on first use.
+///
+/// Written owner-read-only. Losing it is losing the hub's identity: every
+/// peer would have to pair again, which is the right failure — the
+/// alternative is a key that can be recovered by someone else.
+pub fn load_or_create_key(path: &Path) -> Result<SecretKey, ShareError> {
+    if let Ok(bytes) = std::fs::read(path) {
+        let bytes: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| ShareError::Invalid(format!("{} is not a hub key", path.display())))?;
+        return Ok(SecretKey::from_bytes(&bytes));
+    }
+    let key = SecretKey::generate();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(path)?, &key.to_bytes())?;
+    Ok(key)
+}
+
+/// A share as the receiving side sees it.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct RemoteShare {
+    /// The share's id on the owner's hub.
+    pub id: i64,
+    /// The album's name there.
+    pub album: Option<String>,
+    /// What we may do.
+    pub role: Role,
+    /// How much of the pixels we get.
+    pub content: ContentLevel,
+    /// How much of the library's knowledge we get.
+    pub memory: MemoryLevel,
+    /// How many photos it holds, when listed.
+    #[serde(default)]
+    pub photos: usize,
+}
+
+/// A photo in a remote share, as much of it as the share carries.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct RemotePhoto {
+    /// The content hash — the only name a photo has between hubs.
+    pub photo: String,
+    /// When it was taken.
+    pub taken_at: Option<i64>,
+    /// Its type.
+    pub mime: String,
+    /// Pixel width.
+    pub width: Option<u32>,
+    /// Pixel height.
+    pub height: Option<u32>,
+    /// The place, when the share carries facts.
+    #[serde(default)]
+    pub place: Option<String>,
+    /// The county/state, when the share carries facts.
+    #[serde(default)]
+    pub area: Option<String>,
+    /// A description, when the share carries rich memory.
+    #[serde(default)]
+    pub caption: Option<String>,
+}
+
+/// The answering side.
+struct Service<S> {
+    store: Arc<S>,
+    places: Places,
+    name: String,
+}
+
+impl<S> std::fmt::Debug for Service<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Service")
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S: ShareLibrary + Send + Sync + 'static> Service<S> {
+    /// Answer one stream: one request in, one reply out, audited either way.
+    async fn serve(
+        self: Arc<Self>,
+        endpoint: String,
+        mut send: iroh::endpoint::SendStream,
+        mut recv: iroh::endpoint::RecvStream,
+    ) -> Result<(), ShareError> {
+        let (header, body) = read_frame(&mut recv, MAX_BODY).await?;
+        let service = self.clone();
+        let reply = tokio::task::spawn_blocking(move || service.decide(&endpoint, header, body))
+            .await
+            .map_err(|e| ShareError::Invalid(e.to_string()))??;
+        write_frame(&mut send, &reply.header, &reply.body).await
+    }
+
+    /// Everything that touches the store, in one blocking call.
+    fn decide(
+        &self,
+        endpoint: &str,
+        header: Value,
+        body: Vec<u8>,
+    ) -> Result<policy::Reply, ShareError> {
+        let store = self.store.as_ref();
+        let request: Request = match serde_json::from_value(header) {
+            Ok(r) => r,
+            Err(e) => {
+                store.record_peer_audit(
+                    None,
+                    endpoint,
+                    "malformed",
+                    None,
+                    false,
+                    &e.to_string(),
+                )?;
+                return Ok(refusal("that request is not understood"));
+            }
+        };
+        let known = store.peer_by_endpoint(endpoint)?;
+        let (peer, reply) = match (&request, known) {
+            (Request::Pair { secret, name, addr }, None) => {
+                policy::pair(store, endpoint, secret, name, addr.as_deref(), &self.name)?
+            }
+            (_, None) => (None, refusal(NOT_PAIRED)),
+            (_, Some(peer)) => {
+                let reply = policy::answer(store, &self.places, &peer, &request, body)?;
+                (Some(peer), reply)
+            }
+        };
+        store.record_peer_audit(
+            peer.map(|p| p.id),
+            endpoint,
+            request.name(),
+            request.share().map(tessera_core::ShareId),
+            reply.allowed,
+            &reply.detail,
+        )?;
+        Ok(reply)
+    }
+}
+
+fn refusal(message: &str) -> policy::Reply {
+    policy::Reply {
+        header: json!({ "ok": false, "error": message }),
+        body: Vec::new(),
+        detail: message.to_string(),
+        allowed: false,
+    }
+}
+
+/// The transport's view of a service: every connection, every stream.
+struct Handler<S>(Arc<Service<S>>);
+
+impl<S> std::fmt::Debug for Handler<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<S: ShareLibrary + Send + Sync + 'static> ProtocolHandler for Handler<S> {
+    async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        let endpoint = connection.remote_id().to_string();
+        // A peer may ask several things over one connection; each is its own
+        // stream, answered in turn until it hangs up.
+        while let Ok((send, recv)) = connection.accept_bi().await {
+            // A failed stream is that request's problem, not the connection's.
+            let _ = self.0.clone().serve(endpoint.clone(), send, recv).await;
+        }
+        Ok(())
+    }
+}
+
+/// A running hub.
+pub struct Hub<S> {
+    router: Router,
+    service: Arc<Service<S>>,
+}
+
+impl<S> std::fmt::Debug for Hub<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Hub")
+            .field("name", &self.service.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
+    /// Join the network as `key`, answering peers from `store`.
+    pub async fn start(
+        store: Arc<S>,
+        key: SecretKey,
+        config: HubConfig,
+    ) -> Result<Self, ShareError> {
+        let endpoint = match config.network {
+            Network::Internet => Endpoint::builder(presets::N0).secret_key(key).bind().await,
+            Network::Loopback => {
+                Endpoint::builder(presets::Minimal)
+                    .secret_key(key)
+                    .bind_addr("127.0.0.1:0")
+                    .map_err(ShareError::transport)?
+                    .bind()
+                    .await
+            }
+        }
+        .map_err(ShareError::transport)?;
+        let service = Arc::new(Service {
+            store,
+            places: config.places,
+            name: config.name,
+        });
+        let router = Router::builder(endpoint)
+            .accept(ALPN, Handler(service.clone()))
+            .spawn();
+        Ok(Hub { router, service })
+    }
+
+    /// This hub's public key, hex: its identity to every peer.
+    pub fn id(&self) -> String {
+        self.router.endpoint().id().to_string()
+    }
+
+    /// Where this hub can be reached right now.
+    pub fn addr(&self) -> EndpointAddr {
+        self.router.endpoint().addr()
+    }
+
+    /// What this hub calls itself.
+    pub fn name(&self) -> &str {
+        &self.service.name
+    }
+
+    /// Make a one-time invite, good for `ttl`.
+    pub fn invite(&self, ttl: Duration) -> Result<String, ShareError> {
+        let invite = Invite::new(self.addr(), &self.service.name)?;
+        let expires = Timestamp(Timestamp::now().0 + ttl.as_millis() as i64);
+        self.service
+            .store
+            .create_invite(&secret_hash(&invite.secret), expires)?;
+        Ok(invite.encode())
+    }
+
+    /// Redeem someone else's invite, pinning them as a peer here and us as
+    /// one there.
+    pub async fn accept_invite(&self, text: &str) -> Result<Peer, ShareError> {
+        let invite = Invite::decode(text)?;
+        if invite.addr.id == self.router.endpoint().id() {
+            return Err(ShareError::Invalid("that invite is this hub's own".into()));
+        }
+        let my_addr = serde_json::to_string(&self.addr()).ok();
+        let (header, _) = self
+            .ask(
+                invite.addr.clone(),
+                &Request::Pair {
+                    secret: hex(&invite.secret),
+                    name: self.service.name.clone(),
+                    addr: my_addr,
+                },
+                &[],
+            )
+            .await?;
+        let name = header["name"].as_str().unwrap_or(&invite.name).to_string();
+        let hint = serde_json::to_string(&invite.addr).ok();
+        let store = self.service.store.clone();
+        let endpoint = invite.addr.id.to_string();
+        blocking(move || {
+            let id = store.pin_peer(&endpoint, &name, hint.as_deref())?;
+            store
+                .get_peer(id)?
+                .ok_or_else(|| ShareError::Invalid("the peer vanished".into()))
+        })
+        .await
+    }
+
+    /// What `peer` shares with us.
+    pub async fn remote_shares(&self, peer: &Peer) -> Result<Vec<RemoteShare>, ShareError> {
+        let (header, _) = self.ask(dial(peer)?, &Request::Shares, &[]).await?;
+        serde_json::from_value(header["shares"].clone())
+            .map_err(|e| ShareError::Invalid(e.to_string()))
+    }
+
+    /// What one of `peer`'s shares holds.
+    pub async fn remote_list(
+        &self,
+        peer: &Peer,
+        share: i64,
+    ) -> Result<Vec<RemotePhoto>, ShareError> {
+        let (header, _) = self.ask(dial(peer)?, &Request::List { share }, &[]).await?;
+        serde_json::from_value(header["photos"].clone())
+            .map_err(|e| ShareError::Invalid(e.to_string()))
+    }
+
+    /// One photo from one of `peer`'s shares.
+    pub async fn fetch(
+        &self,
+        peer: &Peer,
+        share: i64,
+        photo: &str,
+        size: Size,
+    ) -> Result<Vec<u8>, ShareError> {
+        let request = Request::Fetch {
+            share,
+            photo: photo.to_string(),
+            size,
+        };
+        Ok(self.ask(dial(peer)?, &request, &[]).await?.1)
+    }
+
+    /// Send a photo into one of `peer`'s shares. Returns its content hash.
+    pub async fn contribute(
+        &self,
+        peer: &Peer,
+        share: i64,
+        filename: &str,
+        bytes: &[u8],
+    ) -> Result<String, ShareError> {
+        let request = Request::Contribute {
+            share,
+            filename: filename.to_string(),
+        };
+        let (header, _) = self.ask(dial(peer)?, &request, bytes).await?;
+        Ok(header["photo"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// One request, one reply. A refusal comes back as [`ShareError::Refused`]
+    /// with the owner's words.
+    async fn ask(
+        &self,
+        addr: EndpointAddr,
+        request: &Request,
+        body: &[u8],
+    ) -> Result<(Value, Vec<u8>), ShareError> {
+        let connection = self
+            .router
+            .endpoint()
+            .connect(addr, ALPN)
+            .await
+            .map_err(ShareError::transport)?;
+        let (mut send, mut recv) = connection.open_bi().await.map_err(ShareError::transport)?;
+        let header =
+            serde_json::to_value(request).map_err(|e| ShareError::Invalid(e.to_string()))?;
+        write_frame(&mut send, &header, body).await?;
+        let (reply, bytes) = read_frame(&mut recv, MAX_BODY).await?;
+        connection.close(0u32.into(), b"done");
+        if reply["ok"].as_bool() != Some(true) {
+            let message = reply["error"].as_str().unwrap_or("refused").to_string();
+            return Err(ShareError::Refused(message));
+        }
+        Ok((reply, bytes))
+    }
+
+    /// Leave the network, letting open connections close cleanly.
+    pub async fn shutdown(self) {
+        let _ = self.router.shutdown().await;
+    }
+}
+
+/// Where to reach a pinned peer: the address it last gave, or — on the
+/// internet — just its key, for address lookup to resolve.
+fn dial(peer: &Peer) -> Result<EndpointAddr, ShareError> {
+    if let Some(addr) = peer
+        .addr_hint
+        .as_deref()
+        .and_then(|h| serde_json::from_str::<EndpointAddr>(h).ok())
+    {
+        return Ok(addr);
+    }
+    let id: EndpointId = peer
+        .endpoint
+        .parse()
+        .map_err(|_| ShareError::Invalid(format!("peer {} has no key", peer.name)))?;
+    Ok(EndpointAddr::new(id))
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, ShareError> + Send + 'static,
+) -> Result<T, ShareError> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ShareError::Invalid(e.to_string()))?
+}

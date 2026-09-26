@@ -154,6 +154,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    // Join the network as this library's hub (spec §9.3). Sharing is the one
+    // thing here that needs the outside world, so a library with no network
+    // starts without it rather than not at all.
+    let network = match std::env::var("TESSERA_NETWORK").as_deref() {
+        Ok("loopback") => tessera_share::Network::Loopback,
+        _ => tessera_share::Network::Internet,
+    };
+    match state.start_hub(&library_root, hub_name(), network).await {
+        Ok(()) => {
+            if let Some(hub) = state.hub.get() {
+                eprintln!("sharing as “{}” ({}…)", hub.name(), &hub.id()[..16]);
+            }
+        }
+        Err(e) => eprintln!("sharing unavailable ({e}); everything else works"),
+    }
+
     let ui = if no_ui {
         None
     } else {
@@ -193,4 +209,14 @@ fn find_ui() -> Option<std::path::PathBuf> {
         .into_iter()
         .find(|dir| dir.join("index.html").is_file())
         .map(|dir| dir.canonicalize().unwrap_or(dir))
+}
+
+/// What peers see this hub called: `TESSERA_HUB_NAME`, or the machine's name.
+fn hub_name() -> String {
+    std::env::var("TESSERA_HUB_NAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "Tessera hub".to_string())
 }
