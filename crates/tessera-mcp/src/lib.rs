@@ -9,7 +9,9 @@
 //! v1 ships the granted-by-default **read tools** (spec §8.1); the tiered
 //! contract (§7.2) makes `get_overview` / `get_summary` the natural cheap
 //! first calls. Vaulted photos are invisible through every tool, regardless
-//! of arguments (Design Law 6).
+//! of arguments (Design Law 6) — unless the owner has let this agent into
+//! that vault and it is unlocked, and then only through the read tools
+//! (spec §9.1).
 //!
 //! The protocol is transport-free: [`dispatch`] takes a JSON-RPC message and
 //! returns one. [`McpServer`] frames it over stdio for local harnesses; the

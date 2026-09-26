@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../api';
-import type { AgentInfo, AuditEntry, Correction, GrantInfo, ToolInfo } from '../types';
+import type { AgentInfo, AuditEntry, Correction, GrantInfo, ToolInfo, Vault } from '../types';
 
 const CATEGORY_ORDER: ToolInfo['category'][] = ['read', 'presentation', 'edit', 'write', 'faces'];
 
@@ -36,6 +36,7 @@ export function Agents() {
   const [grants, setGrants] = useState<GrantInfo[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [corrections, setCorrections] = useState<Correction[]>([]);
+  const [vaults, setVaults] = useState<Vault[]>([]);
 
   const loadAgents = useCallback((): void => {
     api
@@ -66,6 +67,10 @@ export function Agents() {
     api
       .corrections()
       .then((r) => setCorrections(r.corrections))
+      .catch(() => undefined);
+    api
+      .vaults()
+      .then((r) => setVaults(r.vaults))
       .catch(() => undefined);
     loadAgents();
   }, [loadAgents]);
@@ -180,6 +185,39 @@ export function Agents() {
               </section>
             );
           })}
+
+          {vaults.length > 0 ? (
+            <section className="tool-group">
+              <div className="side-h">Your vaults</div>
+              <p className="tool-desc">
+                Hidden from every agent unless you let this one in — and even then only
+                while the vault is unlocked. Letting it in means it can find and read those
+                photos; it still cannot change them, edit them or put them on your screen.
+              </p>
+              {vaults.map((v) => {
+                const tool = `vault:${v.id}`;
+                const letIn = explicit(tool) === true;
+                return (
+                  <div className="tool-row" key={v.id}>
+                    <div className="tool-name">
+                      <code>{v.name}</code>
+                      <span className={`state ${letIn && v.unlocked ? 'allowed' : 'refused'}`}>
+                        {letIn ? (v.unlocked ? 'can see in' : 'let in — vault locked') : 'hidden'}
+                      </span>
+                    </div>
+                    <div className="tool-actions">
+                      <button className={letIn ? 'on' : ''} onClick={() => setRule(tool, true)}>
+                        Let in
+                      </button>
+                      <button className={letIn ? '' : 'on'} onClick={() => setRule(tool, null)}>
+                        Hidden
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </section>
+          ) : null}
 
           <div className="side-h">What {selected} has done</div>
           {audit.length === 0 ? (

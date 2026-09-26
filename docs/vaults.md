@@ -60,8 +60,17 @@ hides a photo; it does not make the library stop understanding it.
   one: a rollup is written down. A digest generated while a vault happened to
   be open would sit in the table, in prose, afterwards — the one place where
   locking again could not take something back.
-- **Agents.** No agent sees a photo in a vault, open or not. Unlocking is for
-  the person at the keyboard, not for everything that happens to be connected.
+- **Agents.** By default no agent sees a photo in a vault, open or not.
+  Unlocking is for the person at the keyboard, not for everything that happens
+  to be connected. The owner can let one named agent into one vault (spec
+  §9.1), from that agent's page: it is stored as a grant, `vault:{id}`, beside
+  the agent's tool rules and cleared with them. Even then the agent sees in
+  only while the vault is unlocked — the grant says *who* may look, the lock
+  says *whether anyone can* — and only through the read tools: it cannot tag,
+  edit, re-tier or put on the owner's screen what it can see, and the
+  knowledge graph and the context resources never contain a vaulted photo to
+  begin with. Deleting a vault deletes every grant into it, so a later vault
+  given the same id inherits nothing.
 
 ## Two choices the library refuses to make for you
 
@@ -80,6 +89,3 @@ hides a photo; it does not make the library stop understanding it.
 - **The transport.** Sharing records who a vault is shared with and nothing
   more; `tessera-share` (spec §16, Phase 4) is what will carry it. Nothing
   leaves this machine today.
-- **The per-agent override.** Spec §9.1 allows the owner to grant one named
-  agent vault visibility. Until that exists, no agent sees a vault's photos at
-  all, which is the behaviour that cannot leak.

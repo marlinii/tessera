@@ -57,6 +57,21 @@ pub struct AgentSummary {
     pub rules: u64,
 }
 
+/// The rule that lets one agent see into one vault (spec §9.1).
+///
+/// Vaulted photos are hidden from every agent by default; the owner can grant
+/// one named agent visibility into one vault. It is stored as a grant like
+/// any tool's — the same table, the same audit, the same "clear everything
+/// for this agent" — under a name no tool can have. Absent means denied, and
+/// it only ever reaches photos while their vault is unlocked: the lock
+/// decides for agents as it does for the owner.
+pub fn vault_grant(vault: crate::model::VaultId) -> String {
+    format!("{VAULT_GRANT_PREFIX}{}", vault.0)
+}
+
+/// What every [`vault_grant`] name starts with.
+pub const VAULT_GRANT_PREFIX: &str = "vault:";
+
 /// Storage for agent grants and the audit trail. Explicit rules override each
 /// tool's built-in default; absence of a rule means "use the default".
 pub trait PolicyStore {

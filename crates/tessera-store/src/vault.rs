@@ -165,6 +165,16 @@ impl VaultStore for SqliteStore {
         };
         tx.execute("DELETE FROM vault WHERE id = ?1", [id.0])
             .map_err(Error::storage)?;
+        // An agent's grant into this vault goes with it. Left behind, it
+        // would be waiting for whatever vault is next given this id — and a
+        // grant the owner never made for that vault is a leak. Nor does it
+        // follow the photos to a vault they are moved into: the owner granted
+        // a vault, not its contents.
+        tx.execute(
+            "DELETE FROM mcp_grant WHERE tool = ?1",
+            [tessera_core::vault_grant(id)],
+        )
+        .map_err(Error::storage)?;
         tx.commit().map_err(Error::storage)?;
         drop(conn);
         self.set_open_vaults(|open| {
