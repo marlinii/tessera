@@ -1035,25 +1035,19 @@ async fn undo_correction(
     let store = st.store.clone();
     let (gone, report) = blocking(move || {
         // Naming a face is the one correction that also writes outside the
-        // corrections table, so undoing it has to put that back. Everything
-        // else the owner can say is derived by the fold below and returns on
-        // its own. A cluster named for the first time has no earlier name to
-        // restore, and the store has no way to make one anonymous again — the
-        // correction goes, the label stays. Recorded in docs/backlog.md.
-        let was_named = store
+        // corrections table, so undoing it has to put the label right too.
+        // Everything else the owner can say is derived by the fold below and
+        // returns on its own.
+        let cluster = store
             .corrections_for("person:")?
             .into_iter()
             .find(|c| c.id == id)
-            .and_then(|c| {
-                let cluster = c.target.strip_prefix("person:")?.parse::<i64>().ok()?;
-                let before = serde_json::from_str::<Value>(c.before_json.as_deref()?).ok()?;
-                Some((cluster, before["name"].as_str()?.to_string()))
-            });
+            .and_then(|c| c.target.strip_prefix("person:")?.parse::<i64>().ok());
         if !store.delete_correction(id)? {
             return Ok((false, Default::default()));
         }
-        if let Some((cluster, name)) = was_named {
-            store.name_person(cluster, &name)?;
+        if let Some(cluster) = cluster {
+            settle_person_name(store.as_ref(), cluster)?;
         }
         Ok((true, RollupEngine::new(store.as_ref()).run()?))
     })
@@ -1072,6 +1066,34 @@ async fn undo_correction(
         "events": report.events,
         "rollups": report.rollups,
     })))
+}
+
+/// Put a cluster's label back to what its remaining corrections say.
+///
+/// Not the undone correction's `before`: that is only right when the undone
+/// one was the latest. Named A, then B, then C — taking back the B leaves C
+/// standing, and restoring its `before` would have put A over it. So the
+/// label is the last name still on record, and a cluster with none left is
+/// anonymous again, which is what it was before anyone named it.
+fn settle_person_name<S: FaceStore + BrainStore>(
+    store: &S,
+    cluster: i64,
+) -> tessera_core::Result<()> {
+    let target = format!("person:{cluster}");
+    let latest = store
+        .corrections_for(&target)?
+        .into_iter()
+        // A prefix: `person:1` also finds `person:12`.
+        .filter(|c| c.target == target)
+        .filter_map(|c| {
+            let after = serde_json::from_str::<Value>(c.after_json.as_deref()?).ok()?;
+            Some(after["name"].as_str()?.to_string())
+        })
+        .next_back();
+    match latest {
+        Some(name) => store.name_person(cluster, &name),
+        None => store.unname_person(cluster),
+    }
 }
 
 // ---------------------------------------------------------------------------
