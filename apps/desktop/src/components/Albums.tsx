@@ -109,6 +109,9 @@ export function AlbumsPanel({
       <Link to={href({ kind: 'vaults' })} className={nav({ kind: 'vaults' }, '')}>
         🔒 Vaults
       </Link>
+      <Link to={href({ kind: 'sharing' })} className={nav({ kind: 'sharing' }, '')}>
+        🤝 Sharing
+      </Link>
       {colors.length > 0 ? (
         <>
           <div className="side-h">Colors</div>

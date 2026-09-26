@@ -67,12 +67,31 @@ and an optional run of raw bytes each way (`wire.rs`), so an original photo
 is never base64'd into JSON. Headers are capped at 16 MB, bodies at 256 MB,
 checked before anything is allocated.
 
+## In the daemon
+
+The daemon joins the network at start-up as the library's hub, with its key
+in `hub.key` beside the database and received photos in `received/`. Peers
+see it as `TESSERA_HUB_NAME`, or the machine's name. `TESSERA_NETWORK=loopback`
+keeps it on this machine (no relays, no lookup) — for tests, and for two
+hubs on one box. A library that cannot reach the network starts without
+sharing; the endpoints then answer 503 and say so, and nothing else is
+affected.
+
+The owner's endpoints are under `/api/share` (`share_api.rs`): invite, pair,
+unpair, share an album on the three dials, stop sharing, read a peer's
+audit — and, the other way, ask a peer what it shares, look through it
+(photos stream through this daemon and are not stored), and send photos
+into it. A refusal from the other hub comes back as a 403 in its owner's
+words. The **Sharing** screen does all of it.
+
 ## What is not built yet
 
-- **The daemon, the API and the interface.** This is the library and its
-  tests: two real hubs over real iroh connections on one machine. Starting
-  the hub with the daemon, the owner's endpoints and a sharing screen come
-  next.
+- **Audit is per request.** Opening a shared album logs its list and every
+  preview separately — honest, and noisy. Grouping a burst of fetches into
+  one line is for the screen, not the log.
+- **Contributions import before they answer.** The sender waits while the
+  owner's hub decodes and previews the photo; in a debug build a 12 MP JPEG
+  takes seconds. Fine for a handful; a batch wants a queue.
 - **Encrypted collections and relay queues.** iroh encrypts every connection
   end to end, and relays only ever see ciphertext, so today both hubs must be
   online at once. The spec's per-collection keys (wrapped to each peer, and

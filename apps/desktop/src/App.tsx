@@ -23,6 +23,7 @@ import { go, href, onPlaceChange, parse, type Place, type Route } from './route'
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
 import { Corrections } from './components/Corrections';
+import { Sharing } from './components/Sharing';
 import { Vaults } from './components/Vaults';
 import { Enrichment } from './components/Enrichment';
 import { Unreadable } from './components/Unreadable';
@@ -48,6 +49,8 @@ type View =
   | { kind: 'corrections' }
   // The parts of the library the owner has put away (spec §9.1).
   | { kind: 'vaults' }
+  // Sharing with other hubs (spec §9.2–§9.3).
+  | { kind: 'sharing' }
   // What the library holds and cannot read (spec §5.1).
   | { kind: 'unreadable' }
   // The owner's control room over connected agents (spec §8.7).
@@ -356,6 +359,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'vaults' });
           loadVaults();
+          break;
+        case 'sharing':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'sharing' });
           break;
         case 'unreadable':
           setPhotos([]);
@@ -675,6 +683,8 @@ export default function App() {
         return 'What you have told the library';
       case 'vaults':
         return 'Vaults';
+      case 'sharing':
+        return 'Sharing';
       case 'unreadable':
         return 'Could not be read';
       case 'asset':
@@ -848,6 +858,8 @@ export default function App() {
           ) : null}
           {view.kind === 'unreadable' ? (
             <Unreadable />
+          ) : view.kind === 'sharing' ? (
+            <Sharing />
           ) : view.kind === 'vaults' ? (
             <Vaults
               onChanged={() => {

@@ -1,6 +1,14 @@
 import type {
   AgentInfo,
   Album,
+  ContentLevel,
+  MemoryLevel,
+  Peer,
+  PeerAuditEntry,
+  RemotePhoto,
+  RemoteShare,
+  ShareRole,
+  SharingOverview,
   AuditEntry,
   BrainEvent,
   BrainEventDetails,
@@ -53,6 +61,24 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   });
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return (await res.json()) as T;
+}
+
+/**
+ * A request whose refusal matters to the owner in its own words.
+ *
+ * Sharing answers come from *another* hub, decided by its owner: "no such
+ * share" after a revocation, "this share carries previews only". A bare
+ * "403 Forbidden" would throw that away.
+ */
+async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(json.error ?? `${res.status} ${res.statusText}`);
+  return json as T;
 }
 
 /** Typed client for the tessera-server HTTP API + SSE event stream. */
@@ -226,6 +252,33 @@ export const api = {
       before: { label },
       after: { label: to },
     }),
+
+  // Sharing between hubs (spec §9.2–§9.3).
+  sharing: (): Promise<SharingOverview> => sendJson('GET', '/api/share'),
+  createInvite: (minutes = 10): Promise<{ invite: string; minutes: number }> =>
+    sendJson('POST', '/api/share/invites', { minutes }),
+  pair: (invite: string): Promise<{ peer: Peer }> =>
+    sendJson('POST', '/api/share/pair', { invite }),
+  unpair: (peer: number): Promise<unknown> => sendJson('DELETE', `/api/share/peers/${peer}`),
+  peerAudit: (peer: number): Promise<{ entries: PeerAuditEntry[] }> =>
+    sendJson('GET', `/api/share/peers/${peer}/audit`),
+  shareAlbum: (share: {
+    album: number;
+    peer: number;
+    role: ShareRole;
+    content: ContentLevel;
+    memory: MemoryLevel;
+  }): Promise<{ share: number }> => sendJson('POST', '/api/share/shares', share),
+  revokeShare: (share: number): Promise<unknown> =>
+    sendJson('DELETE', `/api/share/shares/${share}`),
+  remoteShares: (peer: number): Promise<{ shares: RemoteShare[] }> =>
+    sendJson('GET', `/api/share/peers/${peer}/remote`),
+  remotePhotos: (peer: number, share: number): Promise<{ photos: RemotePhoto[] }> =>
+    sendJson('GET', `/api/share/peers/${peer}/remote/${share}`),
+  remotePhotoUrl: (peer: number, share: number, photo: string, size: 'thumb' | 'full'): string =>
+    `${BASE}/api/share/peers/${peer}/remote/${share}/photos/${photo}?size=${size}`,
+  contribute: (peer: number, share: number, photo: number): Promise<{ photo: string }> =>
+    sendJson('POST', `/api/share/peers/${peer}/remote/${share}/contribute`, { photo }),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

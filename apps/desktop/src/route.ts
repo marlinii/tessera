@@ -18,6 +18,7 @@ export type Route =
   | { kind: 'assets' }
   | { kind: 'corrections' }
   | { kind: 'vaults' }
+  | { kind: 'sharing' }
   | { kind: 'unreadable' }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -56,6 +57,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'corrections' };
       case 'vaults':
         return { kind: 'vaults' };
+      case 'sharing':
+        return { kind: 'sharing' };
       case 'unreadable':
         return { kind: 'unreadable' };
       case 'search': {

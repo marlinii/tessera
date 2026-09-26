@@ -365,9 +365,8 @@ moved to: the owner granted a vault, not its contents.
 
 ## Next, from this round
 
-- **Sharing is a library, not yet a feature.** `tessera-share` carries the
-  Phase 4 milestone in its tests (two hubs, a contribute album, revocation),
-  but the daemon does not start a hub, there is no owner API and no screen.
-  See `docs/sharing.md` for what else is not built.
+- **Phase 4 goes on.** Pairing, album shares and revocation work in the daemon
+  and the interface; `docs/sharing.md` lists what does not yet — relay queues
+  and per-collection keys, scopes beyond an album, shared vaults, spaces.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

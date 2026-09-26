@@ -1,0 +1,320 @@
+//! The owner's side of sharing (spec §9.2–§9.3), over HTTP.
+//!
+//! Two directions, one screen. **Outgoing:** invite a hub, pair with one,
+//! share an album with a peer on three dials, take it back, read what each
+//! peer asked for. **Incoming:** see what a peer shares with this library,
+//! look through it, and add a photo to it when the share allows.
+//!
+//! Every answer about *outgoing* shares is local. Every *incoming* one is a
+//! live question to the other hub, decided there by its owner's rules; a
+//! refusal comes back in their words, as a 403.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tessera_core::{
+    AlbumId, AlbumStore, ContentLevel, MemoryLevel, Peer, PeerId, PhotoId, Role, ShareId,
+    ShareStore, VaultStore,
+};
+use tessera_share::{Hub, ShareError, Size};
+use tessera_store::SqliteStore;
+
+use crate::state::AppState;
+
+/// The sharing routes, merged into the main router.
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/share", get(overview))
+        .route("/api/share/invites", post(invite))
+        .route("/api/share/pair", post(pair))
+        .route("/api/share/peers/:id", delete(unpair))
+        .route("/api/share/peers/:id/audit", get(audit))
+        .route("/api/share/shares", post(create_share))
+        .route("/api/share/shares/:id", delete(revoke))
+        .route("/api/share/peers/:id/remote", get(remote_shares))
+        .route("/api/share/peers/:id/remote/:share", get(remote_list))
+        .route(
+            "/api/share/peers/:id/remote/:share/photos/:photo",
+            get(remote_photo),
+        )
+        .route(
+            "/api/share/peers/:id/remote/:share/contribute",
+            post(contribute),
+        )
+}
+
+/// Why a sharing request failed, as a status the interface can act on.
+enum ShareApiError {
+    /// Sharing is not running in this daemon.
+    Offline,
+    /// No such peer, share or photo here.
+    NotFound(String),
+    /// The request itself was wrong.
+    Bad(String),
+    /// The other hub said no; the words are theirs.
+    Refused(String),
+    /// The other hub could not be reached.
+    Unreachable(String),
+    /// Something failed here.
+    Internal(String),
+}
+
+impl IntoResponse for ShareApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            ShareApiError::Offline => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "sharing is not running on this library".to_string(),
+            ),
+            ShareApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            ShareApiError::Bad(m) => (StatusCode::BAD_REQUEST, m),
+            ShareApiError::Refused(m) => (StatusCode::FORBIDDEN, m),
+            ShareApiError::Unreachable(m) => (StatusCode::BAD_GATEWAY, m),
+            ShareApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+        };
+        (status, Json(json!({ "error": message }))).into_response()
+    }
+}
+
+impl From<tessera_core::Error> for ShareApiError {
+    fn from(e: tessera_core::Error) -> Self {
+        match e {
+            tessera_core::Error::NotFound { .. } => ShareApiError::NotFound(e.to_string()),
+            other => ShareApiError::Internal(other.to_string()),
+        }
+    }
+}
+
+impl From<ShareError> for ShareApiError {
+    fn from(e: ShareError) -> Self {
+        match e {
+            ShareError::Refused(m) => ShareApiError::Refused(m),
+            ShareError::Transport(m) => ShareApiError::Unreachable(m),
+            ShareError::Invalid(m) => ShareApiError::Bad(m),
+            ShareError::Store(e) => e.into(),
+            ShareError::Io(e) => ShareApiError::Internal(e.to_string()),
+        }
+    }
+}
+
+type ApiResult<T> = Result<T, ShareApiError>;
+
+fn hub(st: &AppState) -> ApiResult<Arc<Hub<SqliteStore>>> {
+    st.hub.get().cloned().ok_or(ShareApiError::Offline)
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> tessera_core::Result<T> + Send + 'static,
+) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| ShareApiError::Internal(e.to_string()))?
+        .map_err(Into::into)
+}
+
+/// A paired peer, or 404. An unpaired one no longer counts.
+async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
+    let store = st.store.clone();
+    blocking(move || store.get_peer(PeerId(id)))
+        .await?
+        .filter(|p| !p.endpoint.starts_with("unpaired:"))
+        .ok_or_else(|| ShareApiError::NotFound(format!("peer {id}")))
+}
+
+/// This hub, its peers, and everything it has shared.
+async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    let (peers, shares, albums) = blocking(move || {
+        Ok((
+            store.list_peers()?,
+            store.list_shares()?,
+            store.list_albums()?,
+        ))
+    })
+    .await?;
+    let peers: Vec<Peer> = peers
+        .into_iter()
+        .filter(|p| !p.endpoint.starts_with("unpaired:"))
+        .collect();
+    let name_of_album = |id: AlbumId| albums.iter().find(|a| a.id == id).map(|a| a.name.clone());
+    let shares: Vec<Value> = shares
+        .into_iter()
+        .map(|s| {
+            let mut v = serde_json::to_value(&s).unwrap_or(Value::Null);
+            v["album_name"] = json!(name_of_album(s.album));
+            v
+        })
+        .collect();
+    let hub = st
+        .hub
+        .get()
+        .map(|h| json!({ "id": h.id(), "name": h.name() }));
+    Ok(Json(
+        json!({ "hub": hub, "peers": peers, "shares": shares }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct InviteRequest {
+    /// Minutes the invite stays good; ten if not said, an hour at most.
+    minutes: Option<u64>,
+}
+
+async fn invite(
+    State(st): State<AppState>,
+    body: Option<Json<InviteRequest>>,
+) -> ApiResult<Json<Value>> {
+    let hub = hub(&st)?;
+    let minutes = body.and_then(|b| b.minutes).unwrap_or(10).clamp(1, 60);
+    let text = tokio::task::spawn_blocking(move || {
+        hub.invite(std::time::Duration::from_secs(minutes * 60))
+    })
+    .await
+    .map_err(|e| ShareApiError::Internal(e.to_string()))??;
+    Ok(Json(json!({ "invite": text, "minutes": minutes })))
+}
+
+#[derive(Deserialize)]
+struct PairRequest {
+    invite: String,
+}
+
+async fn pair(State(st): State<AppState>, Json(req): Json<PairRequest>) -> ApiResult<Json<Value>> {
+    let peer = hub(&st)?.accept_invite(&req.invite).await?;
+    Ok(Json(json!({ "peer": peer })))
+}
+
+async fn unpair(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.unpair_peer(PeerId(id))).await? {
+        return Err(ShareApiError::NotFound(format!("peer {id}")));
+    }
+    Ok(Json(json!({ "status": "unpaired" })))
+}
+
+async fn audit(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    let entries = blocking(move || store.peer_audit(PeerId(id), 200)).await?;
+    Ok(Json(json!({ "entries": entries })))
+}
+
+#[derive(Deserialize)]
+struct NewShare {
+    album: i64,
+    peer: i64,
+    role: Role,
+    content: ContentLevel,
+    memory: MemoryLevel,
+}
+
+async fn create_share(
+    State(st): State<AppState>,
+    Json(req): Json<NewShare>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, req.peer).await?;
+    let store = st.store.clone();
+    let id = blocking(move || {
+        if store.get_album(AlbumId(req.album))?.is_none() {
+            return Err(tessera_core::Error::not_found("album", req.album));
+        }
+        store.create_share(
+            AlbumId(req.album),
+            peer.id,
+            req.role,
+            req.content,
+            req.memory,
+        )
+    })
+    .await?;
+    Ok(Json(json!({ "share": id.0 })))
+}
+
+async fn revoke(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.revoke_share(ShareId(id))).await? {
+        return Err(ShareApiError::NotFound(format!("live share {id}")));
+    }
+    Ok(Json(json!({ "status": "revoked" })))
+}
+
+async fn remote_shares(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, id).await?;
+    let shares = hub(&st)?.remote_shares(&peer).await?;
+    Ok(Json(json!({ "peer": peer, "shares": shares })))
+}
+
+async fn remote_list(
+    State(st): State<AppState>,
+    Path((id, share)): Path<(i64, i64)>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, id).await?;
+    let photos = hub(&st)?.remote_list(&peer, share).await?;
+    Ok(Json(json!({ "photos": photos })))
+}
+
+#[derive(Deserialize)]
+struct PhotoQuery {
+    size: Option<Size>,
+}
+
+/// A photo from a peer's share, streamed through — never stored here.
+async fn remote_photo(
+    State(st): State<AppState>,
+    Path((id, share, photo)): Path<(i64, i64, String)>,
+    Query(q): Query<PhotoQuery>,
+) -> ApiResult<Response> {
+    let peer = peer(&st, id).await?;
+    let size = q.size.unwrap_or(Size::Thumb);
+    let bytes = hub(&st)?.fetch(&peer, share, &photo, size).await?;
+    let mime = match size {
+        Size::Thumb => "image/jpeg",
+        // The bytes say what they are; the browser sniffs originals.
+        Size::Full => "application/octet-stream",
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, max-age=300"),
+        ],
+        Body::from(bytes),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct Contribution {
+    photo: i64,
+}
+
+/// Send one of this library's photos into a peer's share.
+async fn contribute(
+    State(st): State<AppState>,
+    Path((id, share)): Path<(i64, i64)>,
+    Json(req): Json<Contribution>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, id).await?;
+    let store = st.store.clone();
+    // Only what the owner can see right now: a photo in a locked vault is not
+    // something to send anywhere.
+    let (name, bytes) = blocking(move || {
+        let photo = store
+            .get_visible_photo(PhotoId(req.photo))?
+            .ok_or_else(|| tessera_core::Error::not_found("photo", req.photo))?;
+        let path = std::path::PathBuf::from(&photo.file_path);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "photo".into());
+        Ok((name, std::fs::read(&path)?))
+    })
+    .await?;
+    let hash = hub(&st)?.contribute(&peer, share, &name, &bytes).await?;
+    Ok(Json(json!({ "photo": hash })))
+}

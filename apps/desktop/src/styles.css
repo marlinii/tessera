@@ -1494,3 +1494,142 @@ button.danger {
   color: var(--muted);
   font-size: 11px;
 }
+
+/* Sharing between hubs (spec §9.2–§9.3). */
+.sharing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 860px;
+}
+
+.hub-card,
+.peer {
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.peer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.peer-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.peer-key {
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.peer-unpair {
+  margin-left: auto;
+}
+
+.share-invite,
+.share-join {
+  margin-top: 10px;
+}
+
+.share-invite textarea,
+.share-join textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  word-break: break-all;
+}
+
+.share-actions,
+.share-new {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.share-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.share-album {
+  font-weight: 600;
+}
+
+.share-dials,
+.share-note,
+.share-waiting {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.share-row button {
+  margin-left: auto;
+}
+
+.share-failed {
+  color: #ff8b8b;
+  font-size: 12px;
+}
+
+.remote-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.remote-photo {
+  margin: 0;
+}
+
+.remote-photo img,
+.remote-blank {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  background: var(--panel-2);
+  border-radius: 4px;
+  display: block;
+}
+
+.remote-blank {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.remote-photo figcaption {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+.remote-caption {
+  display: block;
+  color: var(--text);
+}
+
+.sharing select {
+  padding: 7px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}

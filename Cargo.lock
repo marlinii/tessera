@@ -4555,6 +4555,7 @@ dependencies = [
  "tessera-core",
  "tessera-index",
  "tessera-mcp",
+ "tessera-share",
  "tessera-store",
  "tokio",
  "tokio-stream",
