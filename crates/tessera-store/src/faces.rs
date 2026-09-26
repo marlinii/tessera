@@ -220,6 +220,13 @@ impl FaceStore for SqliteStore {
         Ok(())
     }
 
+    fn unname_person(&self, cluster: i64) -> Result<()> {
+        let conn = self.lock();
+        conn.execute("DELETE FROM person WHERE cluster_id = ?1", [cluster])
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
     fn face_count(&self) -> Result<u64> {
         let conn = self.lock();
         let n: i64 = conn

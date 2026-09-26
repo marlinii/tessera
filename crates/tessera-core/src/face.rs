@@ -102,6 +102,13 @@ pub trait FaceStore {
     /// Label a cluster (one-tap naming; upserts the `person` row).
     fn name_person(&self, cluster: i64, name: &str) -> Result<()>;
 
+    /// Make a cluster anonymous again. A no-op for one that has no name.
+    ///
+    /// Undo needs it: the first name a cluster is given has nothing before it
+    /// to go back to, and without this the label outlived the correction that
+    /// put it there.
+    fn unname_person(&self, cluster: i64) -> Result<()>;
+
     /// Total stored faces.
     fn face_count(&self) -> Result<u64>;
 }

@@ -331,6 +331,17 @@ neighbours to outvote it (`Kirkwooc`, one photo), one too mangled to be
 recognisably the same name (`DaVior` for Dayton), and a town split across
 two lines (`Washington Court` / `House`, filed as `House`).
 
+### 23. Undoing a face's name put back the wrong one — done
+Filed as "undoing a first name leaves the label", which it did: the store had
+no way to make a cluster anonymous again. Looking at it found the worse half.
+Undo restored the undone correction's `before`, which is only right when the
+undone one was the latest. Named Al, then Bo, then Cy — taking back the Bo
+put **Al** over Cy, who was still on record. Undo now sets the label to the
+last name still on record for that cluster (the same fold every other
+correction gets), and `FaceStore::unname_person` makes it anonymous when
+none is left. The target is matched exactly, since `person:1` is a prefix of
+`person:12`.
+
 ## Next, from this round
 
 - **Sharing has no transport.** A vault records who it is shared with; nothing
@@ -341,9 +352,5 @@ two lines (`Washington Court` / `House`, filed as `House`).
   named agent vault visibility, and it is not built — no agent sees a vault's
   photos, open or not. That is the behaviour that cannot leak, but it is not
   what the spec says.
-- **Undoing a face's first name leaves the label.** Naming a face also writes
-  the cluster's display name. Undo restores the previous name when there was
-  one; a cluster named for the first time has no earlier name and the store has
-  no way to make one anonymous again.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

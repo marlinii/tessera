@@ -893,6 +893,78 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     assert_eq!(j["person"]["display_name"], "Al");
     assert_eq!(j["photo_ids"].as_array().unwrap().len(), 2);
 
+    // Renamed twice more, then taken back out of order. The label is always
+    // the last name still on record — never the `before` of whatever was
+    // undone — and with none left the person is anonymous again.
+    let name = |who: &'static str| {
+        let router = router.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::post(format!("/api/people/{al}/name"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(format!(r#"{{"name":"{who}"}}"#)))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+    };
+    let label = || {
+        let router = router.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::get(format!("/api/people/{al}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            body_json(resp).await["person"]["display_name"].clone()
+        }
+    };
+    let undo = |id: i64| {
+        let router = router.clone();
+        async move {
+            let resp = router
+                .oneshot(
+                    Request::delete(format!("/api/corrections/{id}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(resp.status(), StatusCode::OK);
+        }
+    };
+    name("Bo").await;
+    name("Cy").await;
+    let resp = router
+        .clone()
+        .oneshot(Request::get("/api/corrections").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    // Newest first: Cy, Bo, Al.
+    let ids: Vec<i64> = body_json(resp).await["corrections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    undo(ids[1]).await;
+    assert_eq!(label().await, "Cy", "a later name still stands");
+    undo(ids[0]).await;
+    assert_eq!(label().await, "Al");
+    undo(ids[2]).await;
+    assert_eq!(
+        label().await,
+        serde_json::Value::Null,
+        "a first name taken back leaves no name"
+    );
+
     // Unknown clusters are 404s.
     let resp = router
         .oneshot(Request::get("/api/people/999").body(Body::empty()).unwrap())
