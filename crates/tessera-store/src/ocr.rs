@@ -3,7 +3,10 @@
 //! becomes keyword-searchable immediately.
 
 use rusqlite::params;
-use tessera_core::{Error, NewOcrRegion, OcrRegion, OcrStore, PhotoId, Result, Timestamp};
+use tessera_core::{
+    Error, NewOcrRegion, OcrRegion, OcrStore, PhotoId, PlaceReading, Result, StoredPlaceReading,
+    Timestamp,
+};
 
 use crate::sqlite::SqliteStore;
 
@@ -124,5 +127,52 @@ impl OcrStore for SqliteStore {
             })
             .map_err(Error::storage)?;
         Ok(n as u64)
+    }
+
+    fn put_place_reading(&self, photo: PhotoId, reading: &PlaceReading) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO place_reading (photo_id, town, county, state)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![photo.0, reading.town, reading.county, reading.state],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn place_readings(&self) -> Result<Vec<StoredPlaceReading>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT r.photo_id, r.town, r.county, r.state,
+                        l.lat, l.lon, l.place_name, l.admin_area
+                 FROM place_reading r
+                 JOIN photo p ON p.id = r.photo_id
+                 JOIN location l ON l.photo_id = r.photo_id
+                 WHERE p.status = 'active'
+                   AND p.vault_id IS NULL
+                   AND l.place_source = 'photo'
+                 ORDER BY r.photo_id",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| {
+                let lat: Option<f64> = r.get(4)?;
+                let lon: Option<f64> = r.get(5)?;
+                Ok(StoredPlaceReading {
+                    photo_id: PhotoId(r.get(0)?),
+                    reading: PlaceReading {
+                        town: r.get(1)?,
+                        county: r.get(2)?,
+                        state: r.get(3)?,
+                    },
+                    at: lat.zip(lon),
+                    place_name: r.get(6)?,
+                    admin_area: r.get(7)?,
+                })
+            })
+            .map_err(Error::storage)?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Error::storage)
     }
 }

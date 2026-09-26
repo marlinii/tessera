@@ -46,6 +46,36 @@ impl NewOcrRegion {
     }
 }
 
+/// An address as read off the face of a photo, before anything corrected it.
+///
+/// Kept apart from the photo's [`crate::Location`], which carries the name the
+/// library settled on: the reading is the evidence, and a later look at the
+/// photos around it may spell the same place better (spec §6 Pass 2).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PlaceReading {
+    /// The town, as read.
+    pub town: String,
+    /// The county, as read, when the stamp carried one.
+    pub county: Option<String>,
+    /// The state, canonically spelled.
+    pub state: String,
+}
+
+/// A stored reading, with what weighing it against its neighbours needs.
+#[derive(Clone, PartialEq, Debug)]
+pub struct StoredPlaceReading {
+    /// The photo it was read off.
+    pub photo_id: PhotoId,
+    /// What was read.
+    pub reading: PlaceReading,
+    /// Where the photo was taken, from its EXIF.
+    pub at: Option<(f64, f64)>,
+    /// The town the photo is filed under now.
+    pub place_name: Option<String>,
+    /// The county and state it is filed under now.
+    pub admin_area: Option<String>,
+}
+
 /// Storage for per-photo OCR results. Implementations fold recognized text
 /// into full-text search, so an equipment tag is findable by keyword with
 /// zero AI in the query path.
@@ -74,4 +104,13 @@ pub trait OcrStore {
 
     /// Number of photos with at least one region of recognized text.
     fn photos_with_text(&self) -> Result<u64>;
+
+    /// Record the address read off `photo`, replacing any earlier reading.
+    fn put_place_reading(&self, photo: PhotoId, reading: &PlaceReading) -> Result<()>;
+
+    /// Every reading whose photo is still filed under a name read off it.
+    ///
+    /// Active photos outside any vault only: a vaulted photo's place is
+    /// neither corrected by its neighbours nor lets them know it is there.
+    fn place_readings(&self) -> Result<Vec<StoredPlaceReading>>;
 }

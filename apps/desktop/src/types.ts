@@ -413,5 +413,6 @@ export type ServerEvent =
   | { type: 'caption_complete'; captioned: number }
   | { type: 'embed_complete'; embedded: number }
   | { type: 'bursts_grouped'; groups: number }
+  | { type: 'places_corroborated'; refiled: number }
   | { type: 'brain_updated'; entities: number; events: number; rollups: number }
   | { type: 'present'; agent: string; view: PresentView };
