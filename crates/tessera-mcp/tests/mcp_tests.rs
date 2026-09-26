@@ -1038,3 +1038,94 @@ fn an_agent_can_name_a_thing_instead_of_guessing_at_text() {
     let (_, hidden_one) = call_tool(&server, "get_entity", json!({ "id": hidden.0 }));
     assert!(hidden_one["photos"].as_array().unwrap().is_empty());
 }
+
+/// The ids a list tool returned.
+fn ids_of(result: &Value) -> Vec<i64> {
+    result["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect()
+}
+
+/// Spec §9.1: vaulted photos are hidden from every agent, unless the owner
+/// lets one named agent into one vault — and even then only while it is
+/// unlocked. The grant says who may look; the lock says whether anyone can.
+#[test]
+fn one_agent_can_be_let_into_one_vault_while_it_is_open() {
+    let (server, a, _, vaulted, _) = seeded();
+    let store = server.store();
+    let vault = store.list_vaults().unwrap()[0].id;
+    let search = |server| {
+        ids_of(&call_tool(server, "search_photos", json!({ "query": "secret" })).1)
+    };
+
+    // Let in, but locked: nothing. The grant is not a key.
+    store
+        .set_grant("default", &tessera_core::vault_grant(vault), true)
+        .unwrap();
+    assert!(search(&server).is_empty());
+
+    // Unlocked: every read tool sees in.
+    store.unlock_vault(vault).unwrap();
+    assert_eq!(search(&server), vec![vaulted.0]);
+    let (err, details) = call_tool(&server, "get_photo_details", json!({ "id": vaulted.0 }));
+    assert!(!err);
+    assert_eq!(details["captions"][0]["text"], "secret");
+    let (_, timeline) = call_tool(&server, "get_timeline", json!({ "limit": 10 }));
+    assert!(ids_of(&timeline).contains(&vaulted.0));
+    let (_, similar) = call_tool(&server, "find_similar", json!({ "id": a.0 }));
+    assert_eq!(ids_of(&similar)[0], vaulted.0, "the near-twin ranks first");
+
+    // To look is not to act: writes still cannot reach it.
+    store.set_grant("default", "tag_photos", true).unwrap();
+    let (err, msg) = call_tool(
+        &server,
+        "tag_photos",
+        json!({ "photo_ids": [vaulted.0], "tag": "x" }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("not found"));
+
+    // Locked again: gone again, with the grant still standing.
+    store.lock_vault(vault).unwrap();
+    assert!(search(&server).is_empty());
+    let (err, _) = call_tool(&server, "get_photo_details", json!({ "id": vaulted.0 }));
+    assert!(err);
+
+    // Deleting the vault takes the grant with it, so no later vault given
+    // the same id inherits a permission the owner never gave it.
+    store
+        .delete_vault(vault, tessera_core::VaultContents::Release)
+        .unwrap();
+    assert!(store
+        .list_grants("default")
+        .unwrap()
+        .iter()
+        .all(|g| g.tool != tessera_core::vault_grant(vault)));
+    // And the id *is* handed out again.
+    let next = store.create_vault("Medical").unwrap();
+    assert_eq!(next, vault, "SQLite reuses the id of a deleted last row");
+    store.put_in_vault(vaulted, Some(next)).unwrap();
+    store.unlock_vault(next).unwrap();
+    assert!(search(&server).is_empty(), "the new vault inherits nothing");
+}
+
+/// A second agent on the same library, with the vault open and let into by
+/// someone else, is still refused.
+#[test]
+fn a_vault_grant_belongs_to_one_agent() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let hidden = add_photo(&store, 1, MARCH, "Fenton", "secret", true);
+    let vault = store.list_vaults().unwrap()[0].id;
+    store.unlock_vault(vault).unwrap();
+    store
+        .set_grant("trusted", &tessera_core::vault_grant(vault), true)
+        .unwrap();
+    let server = McpServer::with_agent(store, "stranger");
+    let (_, found) = call_tool(&server, "search_photos", json!({ "query": "secret" }));
+    assert!(ids_of(&found).is_empty());
+    let (err, _) = call_tool(&server, "get_photo_details", json!({ "id": hidden.0 }));
+    assert!(err);
+}

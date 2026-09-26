@@ -49,7 +49,7 @@ pub use model::{
     PhotoId, PhotoStatus, PlaceSource, SensitivityTier, Timestamp, VaultId,
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore, PlaceReading, StoredPlaceReading};
-pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};
+pub use policy::{vault_grant, AgentSummary, AuditEntry, Grant, PolicyStore, VAULT_GRANT_PREFIX};
 pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
 pub use source::{SourceFolder, SourceStore};

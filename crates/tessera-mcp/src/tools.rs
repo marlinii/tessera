@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use tessera_core::{
     AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore,
-    Photo, PhotoId, PhotoStore, RollupScope, SensitivityTier, TagStore, VaultStore,
+    Photo, PhotoId, PhotoStore, PolicyStore, RollupScope, SensitivityTier, TagStore, VaultStore,
     VectorStore,
 };
 
@@ -306,19 +306,20 @@ pub fn call<S: crate::Library>(
         return result;
     }
     let (store, agent) = (conn.store(), conn.agent());
+    let sight = || Sight::of(store, agent);
     match name {
         "get_overview" => get_overview(store),
         "get_summary" => get_summary(store, args),
-        "search_photos" => search_photos(store, args),
-        "get_photo_details" => get_photo_details(store, args),
+        "search_photos" => search_photos(store, &sight()?, args),
+        "get_photo_details" => get_photo_details(store, &sight()?, args),
         "get_events" => get_events(store, args),
-        "get_timeline" => get_timeline(store, args),
-        "get_highlights" => get_highlights(store, args),
-        "find_entity" => find_entity(store, args),
-        "get_entity" => get_entity(store, args),
-        "find_similar" => find_similar(store, args),
+        "get_timeline" => get_timeline(store, &sight()?, args),
+        "get_highlights" => get_highlights(store, &sight()?, args),
+        "find_entity" => find_entity(store, &sight()?, args),
+        "get_entity" => get_entity(store, &sight()?, args),
+        "find_similar" => find_similar(store, &sight()?, args),
         "get_person_clusters" => get_person_clusters(store),
-        "get_person" => get_person(store, args),
+        "get_person" => get_person(store, &sight()?, args),
         "record_correction" => record_correction(store, agent, args),
         "label_cluster" => label_cluster(store, agent, args),
         "create_album" => create_album(store, args),
@@ -390,12 +391,12 @@ fn get_summary<S: BrainStore>(store: &S, args: &Value) -> ToolResult {
     }))
 }
 
-fn search_photos<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+fn search_photos<S: PhotoStore>(store: &S, sight: &Sight, args: &Value) -> ToolResult {
     let query = str_arg(args, "query")?;
     let limit = usize_arg(args, "limit", 25);
     let mut out = Vec::new();
     for id in store.search(query, limit)? {
-        if let Some(photo) = visible(store, id)? {
+        if let Some(photo) = sight.photo(store, id)? {
             out.push(photo_summary(store, photo)?);
         }
     }
@@ -404,10 +405,11 @@ fn search_photos<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
 
 fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore + AppearanceStore>(
     store: &S,
+    sight: &Sight,
     args: &Value,
 ) -> ToolResult {
     let id = PhotoId(i64_arg(args, "id")?);
-    let Some(photo) = visible(store, id)? else {
+    let Some(photo) = sight.photo(store, id)? else {
         return Err(ToolError::Failed(format!("photo {} not found", id.0)));
     };
     let photo_quality = photo.quality;
@@ -434,7 +436,7 @@ fn get_photo_details<S: PhotoStore + CaptionStore + OcrStore + TagStore + Appear
 }
 
 /// Things the library knows, matched by name.
-fn find_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResult {
+fn find_entity<S: PhotoStore + BrainStore>(store: &S, sight: &Sight, args: &Value) -> ToolResult {
     let query = str_arg(args, "query")?.trim().to_lowercase();
     if query.is_empty() {
         return Err(ToolError::Failed("find_entity needs a query".into()));
@@ -449,7 +451,7 @@ fn find_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResul
         // vaulted is not a thing this agent knows about (Design Law 6).
         let mut photos = 0;
         for id in store.entity_photos(entity.id)? {
-            if visible(store, id)?.is_some() {
+            if sight.photo(store, id)?.is_some() {
                 photos += 1;
             }
         }
@@ -470,7 +472,7 @@ fn find_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResul
 }
 
 /// One thing, and every photo of it.
-fn get_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResult {
+fn get_entity<S: PhotoStore + BrainStore>(store: &S, sight: &Sight, args: &Value) -> ToolResult {
     let id = tessera_core::EntityId(i64_arg(args, "id")?);
     let entity = store
         .list_entities(None)?
@@ -479,7 +481,7 @@ fn get_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResult
         .ok_or_else(|| ToolError::Failed(format!("no entity {}", id.0)))?;
     let mut photos = Vec::new();
     for photo_id in store.entity_photos(id)? {
-        if let Some(photo) = visible(store, photo_id)? {
+        if let Some(photo) = sight.photo(store, photo_id)? {
             photos.push(photo_summary(store, photo)?);
         }
     }
@@ -491,11 +493,15 @@ fn get_entity<S: PhotoStore + BrainStore>(store: &S, args: &Value) -> ToolResult
 
 /// The highlight reel. Ranking happened at write time (Design Law 4), so this
 /// is a cheap ordered read rather than something the agent has to judge.
-fn get_highlights<S: PhotoStore + AppearanceStore>(store: &S, args: &Value) -> ToolResult {
+fn get_highlights<S: PhotoStore + AppearanceStore>(
+    store: &S,
+    sight: &Sight,
+    args: &Value,
+) -> ToolResult {
     let limit = usize_arg(args, "limit", 20);
     let mut out = Vec::new();
     for id in store.best_photos(limit)? {
-        if let Some(photo) = visible(store, id)? {
+        if let Some(photo) = sight.photo(store, id)? {
             out.push(photo_summary(store, photo)?);
         }
     }
@@ -513,7 +519,7 @@ fn get_events<S: BrainStore>(store: &S, args: &Value) -> ToolResult {
     Ok(json!({ "events": events }))
 }
 
-fn get_timeline<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
+fn get_timeline<S: PhotoStore>(store: &S, sight: &Sight, args: &Value) -> ToolResult {
     let limit = usize_arg(args, "limit", 50);
     // Paged, not whole-library: at 50k photos the old read cost 140ms and
     // touched every row to answer a question about the most recent fifty.
@@ -528,7 +534,7 @@ fn get_timeline<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
         }
         cursor = page.last().map(|p| (p.sort_key(), p.id));
         for photo in page {
-            if photo.is_vaulted() {
+            if !sight.sees(&photo) {
                 continue;
             }
             out.push(photo_summary(store, photo)?);
@@ -540,10 +546,10 @@ fn get_timeline<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
     Ok(json!({ "photos": out }))
 }
 
-fn find_similar<S: PhotoStore + VectorStore>(store: &S, args: &Value) -> ToolResult {
+fn find_similar<S: PhotoStore + VectorStore>(store: &S, sight: &Sight, args: &Value) -> ToolResult {
     let id = PhotoId(i64_arg(args, "id")?);
     let limit = usize_arg(args, "limit", 10);
-    if visible(store, id)?.is_none() {
+    if sight.photo(store, id)?.is_none() {
         return Err(ToolError::Failed(format!("photo {} not found", id.0)));
     }
     for model in store.embedding_models()? {
@@ -556,7 +562,7 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, args: &Value) -> ToolRes
             if hit.photo_id == id {
                 continue;
             }
-            if let Some(photo) = visible(store, hit.photo_id)? {
+            if let Some(photo) = sight.photo(store, hit.photo_id)? {
                 let mut summary = photo_summary(store, photo)?;
                 summary["score"] = json!(hit.score);
                 hits.push(summary);
@@ -577,13 +583,52 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, args: &Value) -> ToolRes
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// The photo, if it exists and is not in a vault.
+/// Which vaults one agent can see into, for the length of one call.
 ///
 /// Stricter than what the owner sees, and deliberately so: unlocking a vault
 /// opens it to the person at the keyboard, not to everything that happens to
-/// be connected. Spec §9.1 allows a per-agent override — the owner granting
-/// one named agent vault visibility — which is not built; until it is, the
-/// honest behaviour is the one that cannot leak. See `docs/backlog.md`.
+/// be connected. The owner can grant one named agent one vault (spec §9.1,
+/// [`tessera_core::vault_grant`]), and even then only while it is unlocked —
+/// the grant says *who* may look, the lock says *whether anyone can*.
+///
+/// Only the read tools take a sight. Writing to, editing, or putting on the
+/// owner's screen a photo in a vault stays out of every agent's reach: a
+/// grant to look is not a grant to act, and the knowledge graph never
+/// contains a vaulted photo to begin with.
+pub(crate) struct Sight(std::collections::HashSet<tessera_core::VaultId>);
+
+impl Sight {
+    /// What `agent` may see into right now: granted, and unlocked.
+    pub(crate) fn of<S: PolicyStore + VaultStore>(
+        store: &S,
+        agent: &str,
+    ) -> Result<Self, ToolError> {
+        let mut open = std::collections::HashSet::new();
+        for vault in store.unlocked_vaults()? {
+            if store.grant_for(agent, &tessera_core::vault_grant(vault))? == Some(true) {
+                open.insert(vault);
+            }
+        }
+        Ok(Sight(open))
+    }
+
+    /// Whether this photo is in view.
+    pub(crate) fn sees(&self, photo: &Photo) -> bool {
+        photo.vault.map_or(true, |v| self.0.contains(&v))
+    }
+
+    /// The photo, if it exists and is in view.
+    pub(crate) fn photo<S: PhotoStore>(
+        &self,
+        store: &S,
+        id: PhotoId,
+    ) -> Result<Option<Photo>, ToolError> {
+        Ok(store.get_photo(id)?.filter(|p| self.sees(p)))
+    }
+}
+
+/// The photo, if it exists and is not in a vault — what the write, edit and
+/// presentation tools act on, whatever the agent may be allowed to see.
 pub(crate) fn visible<S: PhotoStore>(store: &S, id: PhotoId) -> Result<Option<Photo>, ToolError> {
     Ok(store.get_photo(id)?.filter(|p| !p.is_vaulted()))
 }
@@ -625,7 +670,7 @@ fn get_person_clusters<S: FaceStore>(store: &S) -> ToolResult {
     Ok(json!({ "people": people }))
 }
 
-fn get_person<S: PhotoStore + FaceStore>(store: &S, args: &Value) -> ToolResult {
+fn get_person<S: PhotoStore + FaceStore>(store: &S, sight: &Sight, args: &Value) -> ToolResult {
     let cluster = i64_arg(args, "cluster_id")?;
     let Some(person) = store
         .list_people()?
@@ -636,7 +681,7 @@ fn get_person<S: PhotoStore + FaceStore>(store: &S, args: &Value) -> ToolResult 
     };
     let mut photos = Vec::new();
     for id in store.person_photos(cluster)? {
-        if let Some(photo) = visible(store, id)? {
+        if let Some(photo) = sight.photo(store, id)? {
             photos.push(photo_summary(store, photo)?);
         }
     }

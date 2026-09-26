@@ -342,15 +342,32 @@ correction gets), and `FaceStore::unname_person` makes it anonymous when
 none is left. The target is matched exactly, since `person:1` is a prefix of
 `person:12`.
 
+### 24. No agent could be let into a vault — done
+Spec §9.1 says vaulted photos are hidden from local agents by default *with a
+per-agent override*; only the first half was built. The owner can now let
+one named agent into one vault, from that agent's page. It is a grant like
+any tool's — `vault:{id}` in the same table, audited the same way, cleared by
+"Reset to defaults" — and it reaches photos only while their vault is
+unlocked: the grant says who may look, the lock says whether anyone can.
+
+The ten places the MCP tools each filtered out vaulted photos on their own
+became one `Sight`, worked out once per call from the agent's grants and the
+vaults open right now. Only the read tools take it. Tagging, re-tiering,
+editing and presenting a vaulted photo stay out of every agent's reach —
+a grant to look is not a grant to act — and the graph and the context
+resources never held a vaulted photo to begin with.
+
+**Found on the way:** a vault's id can be handed out again once the vault is
+deleted. A grant left behind would have been waiting for whatever vault came
+next with that number, so deleting a vault now deletes every grant into it,
+in the same transaction. It does not follow the photos into a vault they are
+moved to: the owner granted a vault, not its contents.
+
 ## Next, from this round
 
 - **Sharing has no transport.** A vault records who it is shared with; nothing
   carries it. `tessera-share` (spec §16, Phase 4) is where that lands. The
   rule it has to keep: a peer a vault is not shared with is never told it is
   empty, or refused, or that it exists.
-- **No per-agent vault override.** Spec §9.1 allows the owner to grant one
-  named agent vault visibility, and it is not built — no agent sees a vault's
-  photos, open or not. That is the behaviour that cannot leak, but it is not
-  what the spec says.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.
