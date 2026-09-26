@@ -16,6 +16,7 @@ mod migrations;
 mod ocr;
 mod policy;
 mod provider;
+mod share;
 mod sources;
 mod sqlite;
 mod tags;

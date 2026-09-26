@@ -365,9 +365,9 @@ moved to: the owner granted a vault, not its contents.
 
 ## Next, from this round
 
-- **Sharing has no transport.** A vault records who it is shared with; nothing
-  carries it. `tessera-share` (spec §16, Phase 4) is where that lands. The
-  rule it has to keep: a peer a vault is not shared with is never told it is
-  empty, or refused, or that it exists.
+- **Sharing is a library, not yet a feature.** `tessera-share` carries the
+  Phase 4 milestone in its tests (two hubs, a contribute album, revocation),
+  but the daemon does not start a hub, there is no owner API and no screen.
+  See `docs/sharing.md` for what else is not built.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.
