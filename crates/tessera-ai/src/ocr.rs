@@ -11,7 +11,7 @@ use std::path::Path;
 
 use image::DynamicImage;
 use tessera_core::{
-    NewOcrRegion, OcrStore, PhotoId, PhotoStore, PlaceSource, Result, SensitivityTier,
+    NewOcrRegion, OcrStore, PhotoId, PhotoStore, PlaceReading, PlaceSource, Result, SensitivityTier,
 };
 
 /// Reads text out of an image. The production implementation is an OCR model
@@ -280,16 +280,69 @@ where
         let Some(place) = tessera_index::overlay::read_place(&lines) else {
             return Ok(false);
         };
+        self.store.put_place_reading(
+            id,
+            &PlaceReading {
+                town: place.town.clone(),
+                county: place.county.clone(),
+                state: place.state.to_string(),
+            },
+        )?;
         let mut location = self.store.get_location(id)?.unwrap_or_default();
         location.place_name = Some(place.town);
-        location.admin_area = Some(match &place.county {
-            Some(county) => format!("{county} County, {}", place.state),
-            None => place.state.to_string(),
-        });
+        location.admin_area = Some(admin_area(place.county.as_deref(), place.state));
         location.country = Some("United States".to_string());
         location.place_source = Some(PlaceSource::Photo);
         self.store.set_location(id, &location)?;
         Ok(true)
+    }
+
+    /// Re-spell every place read off a photo by the photos taken around it.
+    ///
+    /// The recogniser gets about one address in five wrong, and never the
+    /// same way twice, so a misreading is outvoted by its neighbours — see
+    /// [`tessera_index::overlay::corroborate`] for the rules and what they
+    /// were measured on. Always works from what was read, never from an
+    /// earlier correction, so running it again changes nothing and a photo
+    /// whose neighbours are deleted goes back to its own reading.
+    ///
+    /// Returns how many photos were re-filed.
+    pub fn corroborate_places(&self) -> Result<u64> {
+        let stored = self.store.place_readings()?;
+        let sightings: Vec<tessera_index::overlay::Sighting<'_>> = stored
+            .iter()
+            .map(|s| tessera_index::overlay::Sighting {
+                town: &s.reading.town,
+                county: s.reading.county.as_deref(),
+                state: &s.reading.state,
+                at: s.at,
+            })
+            .collect();
+        let agreed = tessera_index::overlay::corroborate(&sightings);
+        let mut refiled = 0;
+        for (s, a) in stored.iter().zip(agreed) {
+            let area = admin_area(a.county.as_deref(), &s.reading.state);
+            if s.place_name.as_deref() == Some(a.town.as_str())
+                && s.admin_area.as_deref() == Some(area.as_str())
+            {
+                continue;
+            }
+            let mut location = self.store.get_location(s.photo_id)?.unwrap_or_default();
+            location.place_name = Some(a.town);
+            location.admin_area = Some(area);
+            self.store.set_location(s.photo_id, &location)?;
+            refiled += 1;
+        }
+        Ok(refiled)
+    }
+}
+
+/// How a stamped address is filed: `{county} County, {state}`, or the state
+/// alone when the stamp carried no county.
+fn admin_area(county: Option<&str>, state: &str) -> String {
+    match county {
+        Some(county) => format!("{county} County, {state}"),
+        None => state.to_string(),
     }
 }
 

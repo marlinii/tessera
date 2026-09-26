@@ -74,6 +74,11 @@ pub enum ServerEvent {
         /// How many groups exist after this pass.
         groups: u64,
     },
+    /// Places misread off photos were re-spelled by the photos around them.
+    PlacesCorroborated {
+        /// How many photos were re-filed under a corrected name.
+        refiled: u64,
+    },
     /// The OCR pass has begun over photos lacking an up-to-date scan.
     OcrStarted {
         /// How many photos will be scanned.

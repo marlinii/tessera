@@ -1,8 +1,11 @@
 //! What the overlay says, and what the geocoder says, side by side.
 //!
 //! ```sh
-//! cargo run --release --example overlay_survey --features ocr -- <dir> [limit]
+//! cargo run --release --example overlay_survey --features ocr -- <dir> [limit] [stride]
 //! ```
+//!
+//! `stride` takes every Nth file, so a small sample still spans the whole
+//! library rather than its first folder.
 //!
 //! The capture apps used in the field burn an index number, a timestamp, a
 //! coordinate and a postal address into every frame. The bundled reverse
@@ -18,15 +21,22 @@ use tessera_ai::OcrsReader;
 use tessera_index::geocode::ReverseGeocoder;
 
 fn main() -> tessera_core::Result<()> {
-    let dir = std::env::args().nth(1).expect("usage: overlay_survey <dir>");
+    let dir = std::env::args()
+        .nth(1)
+        .expect("usage: overlay_survey <dir>");
     let limit: usize = std::env::args()
         .nth(2)
         .and_then(|n| n.parse().ok())
         .unwrap_or(20);
+    let stride: usize = std::env::args()
+        .nth(3)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1)
+        .max(1);
 
     let mut files = walkdir(Path::new(&dir));
     files.sort();
-    files.truncate(limit);
+    let files: Vec<_> = files.into_iter().step_by(stride).take(limit).collect();
 
     let reader = OcrsReader::load()?;
     let geo = ReverseGeocoder::bundled();
@@ -41,7 +51,12 @@ fn main() -> tessera_core::Result<()> {
         geo.enrich(&mut located);
 
         let regions = reader.read_text(f, &image)?;
-        let lines: Vec<String> = regions.into_iter().map(|r| r.text).collect();
+        let stamp: Vec<tessera_index::overlay::Line<'_>> = regions
+            .iter()
+            .filter_map(|r| tessera_index::overlay::Line::from_region(&r.text, r.bbox.as_deref()))
+            .collect();
+        let read = tessera_index::overlay::read_place(&stamp);
+        let lines: Vec<&str> = regions.iter().map(|r| r.text.as_str()).collect();
 
         println!("=== {}", f.file_name().unwrap().to_string_lossy());
         match (located.lat, located.lon) {
@@ -54,6 +69,15 @@ fn main() -> tessera_core::Result<()> {
             located.admin_area.as_deref().unwrap_or("-"),
             located.country.as_deref().unwrap_or("-")
         );
+        match read {
+            Some(p) => println!(
+                "  read     {} / {} / {}",
+                p.town,
+                p.county.as_deref().unwrap_or("-"),
+                p.state
+            ),
+            None => println!("  read     -"),
+        }
         println!("  overlay  {}", lines.join(" | "));
     }
     Ok(())
@@ -69,7 +93,10 @@ fn walkdir(dir: &Path) -> Vec<std::path::PathBuf> {
         if p.is_dir() {
             out.extend(walkdir(&p));
         } else if matches!(
-            p.extension().and_then(|e| e.to_str()).map(str::to_lowercase).as_deref(),
+            p.extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_lowercase)
+                .as_deref(),
             Some("jpg") | Some("jpeg")
         ) {
             out.push(p);

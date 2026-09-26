@@ -60,6 +60,15 @@ pub(crate) fn group_bursts(st: &AppState) -> u64 {
     .unwrap_or(0) as u64
 }
 
+/// Places read off photos, re-spelled by the photos taken around them.
+/// Unbatched for the same reason as grouping: every reading is weighed
+/// against its neighbours, so it is one walk over all of them.
+pub(crate) fn corroborate_places(st: &AppState) -> u64 {
+    OcrIndex::new(st.ocr.as_ref(), st.store.as_ref())
+        .corroborate_places()
+        .unwrap_or(0)
+}
+
 /// Text in the pixels, and the sensitivity auto-tiering that rides on it.
 pub(crate) fn ocr(st: &AppState, batch: usize) -> OcrReport {
     OcrIndex::new(st.ocr.as_ref(), st.store.as_ref())

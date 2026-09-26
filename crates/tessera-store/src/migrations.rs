@@ -61,6 +61,10 @@ const MIGRATIONS: &[&str] = &[
     // v19 — where a place name came from: the bundled geocoder, or the
     //       address the capture app burnt into the frame.
     include_str!("sql/0019_place_source.sql"),
+    // v20 — the address as read off the photo, kept apart from the name it
+    //       is filed under, so its neighbours can correct the one without
+    //       losing the other.
+    include_str!("sql/0020_place_reading.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
@@ -80,4 +84,50 @@ pub fn run(conn: &Connection) -> Result<()> {
         .map_err(Error::storage)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Before v20 the reading and the name were one thing, written as
+    /// `{county} County, {state}`; the migration splits it back out, and
+    /// leaves the geocoder's names alone.
+    #[test]
+    fn v20_recovers_what_was_read_from_what_was_filed() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..19] {
+            conn.execute_batch(sql).unwrap();
+        }
+        // Only the rows matter here, not the photos they would belong to.
+        conn.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             INSERT INTO location (photo_id, place_name, admin_area, place_source) VALUES
+               (1, 'Sauget', 'St. Clair County, Illinois', 'photo'),
+               (2, 'Shawneetown', 'Illinois', 'photo'),
+               (3, 'Belleville', 'Illinois', 'geocoder');",
+        )
+        .unwrap();
+        conn.execute_batch(MIGRATIONS[19]).unwrap();
+
+        let rows: Vec<(i64, String, Option<String>, String)> = conn
+            .prepare("SELECT photo_id, town, county, state FROM place_reading ORDER BY photo_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    1,
+                    "Sauget".into(),
+                    Some("St. Clair".into()),
+                    "Illinois".into()
+                ),
+                (2, "Shawneetown".into(), None, "Illinois".into()),
+            ]
+        );
+    }
 }

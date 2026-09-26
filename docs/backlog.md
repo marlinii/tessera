@@ -288,15 +288,51 @@ not apply EXIF orientation — so the demo read every upright phone photo
 sideways and made the recogniser look useless. The pass itself was always
 correct.
 
+### 22. A misread town was stored as the place — done
+The last round measured it as 1 of 11 addresses. Measured properly, on every
+third photo of the field library (983 frames, 188 addresses read), it is
+about **one in five** — and the county is worse than the town. Counties pick
+up map labels on the same line (`Gatewa St. Clair`, `1 Fementar School St.
+Clair`) and lose their capitals (`Tayette`, `Payette`, `Hayette` for
+Fayette); towns come back as `JDayton`, `ARA  Sauget`, `East St. Loiis`,
+`Nashington Court House`. So grouping readings by county, which the last
+round suggested, would have grouped them by the thing most often wrong.
+
+What the survey also showed is what makes it fixable: **no misreading ever
+repeated.** Every wrong spelling appeared once, next to several photos of
+the same job that agreed with each other. So a reading is weighed against
+the others taken nearby — its own ~17 km grid cell and the eight around
+it, in the same state — and replaced only by
+a spelling that is clearly the same name misread — a letter or two off, or
+with junk glued to the front — that at least two nearby photos agree on,
+and more of them than agree on the original. A lone reading is kept: one
+photo in a village is still that village's only witness. On the survey, 37
+readings were corrected and none were made wrong.
+
+The raw reading is now kept in its own table (`place_reading`, migration
+0020, backfilled from what was filed), apart from the name the photo is
+filed under. Corroboration always starts from what was read, never from an
+earlier correction, so it can be re-run freely and a photo whose neighbours
+go away returns to its own reading. It runs with the other whole-library
+walks, before the brain is rebuilt. Vaulted photos neither vote nor are
+re-filed.
+
+**Found on the way — the parser was making some of the mistakes itself.**
+`St. Clair-County`, `St. ClairCounty` and `Madison Count` were not
+recognised as counties, so the line was taken as the *town* ("St.
+Clair-County, Illinois"); re-read, those frames now give O'Fallon,
+Bethalto and Sauget. And `fold()` turns `v` into `y`, but street words were
+compared unfolded — so `avenue`, `drive`, `lane` and `place` could never
+match, and the tail of an address (`AvenLe`) was filed as a town. That frame
+now names nothing, which is the right answer for it.
+
+**Still wrong, and not answerable this way:** a reading with no
+neighbours to outvote it (`Kirkwooc`, one photo), one too mangled to be
+recognisably the same name (`DaVior` for Dayton), and a town split across
+two lines (`Washington Court` / `House`, filed as `House`).
+
 ## Next, from this round
 
-- **A misread town is stored as a place.** Measured: 1 of the 11 addresses
-  read came back as "Fast St. Louis" for East St. Louis. States are corrected
-  against a list of the fifty and counties are sanity-checked, but nothing can
-  validate a village name — that is the whole reason the geocoder could not
-  supply it. The owner can rename a place, and `place_source` marks which
-  names were read rather than looked up; corroborating a town across the
-  photos that share a county would do better.
 - **Sharing has no transport.** A vault records who it is shared with; nothing
   carries it. `tessera-share` (spec §16, Phase 4) is where that lands. The
   rule it has to keep: a peer a vault is not shared with is never told it is

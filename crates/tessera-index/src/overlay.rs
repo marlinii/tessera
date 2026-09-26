@@ -40,6 +40,8 @@
 //!   an anchor, never as a fact: its *shape* says "this is the stamp", and the
 //!   GPS in the EXIF remains the source of where the photo was taken.
 
+use std::collections::HashMap;
+
 /// One recognised line, and where it sat on the upright frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Line<'a> {
@@ -180,13 +182,30 @@ fn state_of(text: &str) -> Option<&'static str> {
 }
 
 /// The county this line names, if it names one.
+///
+/// The word "County" is read in more shapes than the county's name is:
+/// `Countv`, `Count` with its last letter lost, `St. Clair-County` with a
+/// hyphen for a space, `St. ClairCounty` with no space at all. Measured on
+/// the field library, each of the last three turned up, and each time the
+/// line was then taken for the *town* — "St. Clair-County, Illinois" — because
+/// a line that is not a county is a candidate for the name above one.
 fn county_of(text: &str) -> Option<String> {
     let cleaned = text.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-    let (name, last) = cleaned.rsplit_once(char::is_whitespace)?;
-    if fold(last) != "county" {
+    let lower = cleaned.to_ascii_lowercase();
+    let at = lower.rfind("count")?;
+    if !matches!(&lower[at + "count".len()..], "" | "y" | "v") {
         return None;
     }
-    let name = name.trim();
+    // Glued to the name, it has to be a capital — `ClairCounty` — or every
+    // word ending in "count" is a county.
+    let glued = cleaned[..at]
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_ascii_alphanumeric());
+    if glued && !cleaned[at..].starts_with('C') {
+        return None;
+    }
+    let name = cleaned[..at].trim_end_matches(|c: char| c.is_whitespace() || c == '-');
     // A stray lower-case letter glued to the front of the name — `wSt Clair`.
     let name = match name.chars().next() {
         Some(first)
@@ -197,7 +216,9 @@ fn county_of(text: &str) -> Option<String> {
         }
         _ => name,
     };
-    (!name.is_empty()).then(|| name.to_string())
+    name.chars()
+        .any(|c| c.is_ascii_alphabetic())
+        .then(|| name.to_string())
 }
 
 /// Whether a line reads like the name of a town.
@@ -217,8 +238,21 @@ fn plausible_town(text: &str) -> bool {
     }
     // A street is an address line, not a place; so is a county or a state,
     // which are picked out on their own.
-    let last = t.rsplit(char::is_whitespace).next().unwrap_or(t);
-    !STREET_WORDS.contains(&fold(last).as_str()) && county_of(t).is_none() && state_of(t).is_none()
+    !is_street(t) && county_of(t).is_none() && state_of(t).is_none()
+}
+
+/// Whether a line ends the way a street does.
+///
+/// Both sides are folded: `fold` turns `v` into `y`, so comparing a folded
+/// word against the plain list never matched `avenue`, `drive` or `lane`. The
+/// longer words are also matched within one edit — the tail of `"500 Illinois
+/// Avenue"` came back on its own line as `AvenLe`, and was taken for the town.
+fn is_street(text: &str) -> bool {
+    let last = fold(text.rsplit(char::is_whitespace).next().unwrap_or(text));
+    STREET_WORDS.iter().any(|w| {
+        let w = fold(w);
+        last == w || (w.len() >= 5 && distance(&last, &w, 1) <= 1)
+    })
 }
 
 /// Whether a line looks like the stamp's coordinate pair.
@@ -285,6 +319,217 @@ pub fn read_place(lines: &[Line<'_>]) -> Option<OverlayPlace> {
         county,
         state,
     })
+}
+
+/// One address read off one photo, and where the photo was taken.
+#[derive(Clone, Copy, Debug)]
+pub struct Sighting<'a> {
+    /// The town as read.
+    pub town: &'a str,
+    /// The county as read, when the stamp carried one.
+    pub county: Option<&'a str>,
+    /// The state, already canonical.
+    pub state: &'a str,
+    /// `(lat, lon)` from the photo's EXIF — never from the stamp.
+    pub at: Option<(f64, f64)>,
+}
+
+/// The town and county a sighting should be stored under.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Agreed {
+    /// The town, as the nearby photos spell it.
+    pub town: String,
+    /// The county, as the nearby photos spell it.
+    pub county: Option<String>,
+}
+
+/// Which part of an address is being compared: they fail differently.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Town,
+    County,
+}
+
+/// How big a patch of ground counts as "nearby", in degrees.
+///
+/// A sighting is weighed against those in its own cell and the eight around
+/// it, so the neighbourhood is three cells across — about 50 km north to
+/// south. That is wide enough to take in a whole job, and narrow enough that
+/// two real towns a letter apart are unlikely to fall inside it together.
+const CELL_DEG: f64 = 0.15;
+
+/// How many photos must agree on a spelling before it can overrule another.
+const MIN_AGREEING: usize = 2;
+
+/// Correct each sighting's town and county by the photos taken around it.
+///
+/// A village name is exactly what nothing else can check — that is why the
+/// geocoder could not supply it — but the same stamp is on every photo of a
+/// job, and the recogniser does not make the same mistake twice. Measured on
+/// a third of the field library, 188 addresses read: every misreading was a
+/// one-off (`East St. Loiis`, `Nashington Court House`, `JDayton`), sitting
+/// beside several readings that agreed with each other. Counties fared worse
+/// than towns, picking up map labels on the same line (`Gatewa St. Clair`,
+/// `1 Fementar School St. Clair`) and losing capitals (`Tayette`, `Payette`).
+///
+/// So a spelling is replaced only by one that is clearly the same name
+/// misread (see [`same_name`]), that at least [`MIN_AGREEING`] photos nearby
+/// agree on, and that more of them agree on than agree on the original. A
+/// reading nothing nearby can speak to is kept as it was read: one photo in a
+/// village is still that village's only witness.
+///
+/// The state is never touched — it is already matched against the fifty — and
+/// neither is a sighting with no coordinates, which has no neighbours.
+pub fn corroborate(sightings: &[Sighting<'_>]) -> Vec<Agreed> {
+    let mut towns = Tally::new();
+    let mut counties = Tally::new();
+    for s in sightings {
+        let Some(at) = s.at else { continue };
+        let key = (s.state, cell(at));
+        *towns
+            .entry(key)
+            .or_default()
+            .entry(s.town.trim())
+            .or_default() += 1;
+        if let Some(county) = s.county {
+            *counties
+                .entry(key)
+                .or_default()
+                .entry(county.trim())
+                .or_default() += 1;
+        }
+    }
+
+    sightings
+        .iter()
+        .map(|s| {
+            let Some(at) = s.at else {
+                return Agreed {
+                    town: s.town.trim().to_string(),
+                    county: s.county.map(|c| c.trim().to_string()),
+                };
+            };
+            let town = agree(s.town.trim(), &around(&towns, s.state, at), Part::Town);
+            let county = s
+                .county
+                .map(|c| agree(c.trim(), &around(&counties, s.state, at), Part::County));
+            Agreed { town, county }
+        })
+        .collect()
+}
+
+/// `(state, cell)` → spelling → how many photos read it.
+type Tally<'a> = HashMap<(&'a str, (i64, i64)), HashMap<&'a str, usize>>;
+
+/// The grid cell a coordinate falls in.
+fn cell((lat, lon): (f64, f64)) -> (i64, i64) {
+    (
+        (lat / CELL_DEG).floor() as i64,
+        (lon / CELL_DEG).floor() as i64,
+    )
+}
+
+/// Every spelling read in the same state within a cell of `at`, with its votes.
+fn around<'a>(table: &Tally<'a>, state: &'a str, at: (f64, f64)) -> HashMap<&'a str, usize> {
+    let (y, x) = cell(at);
+    let mut votes: HashMap<&str, usize> = HashMap::new();
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if let Some(spellings) = table.get(&(state, (y + dy, x + dx))) {
+                for (spelling, n) in spellings {
+                    *votes.entry(spelling).or_default() += n;
+                }
+            }
+        }
+    }
+    votes
+}
+
+/// The spelling the neighbourhood settles on for `read`.
+///
+/// Followed more than one step, so a misreading that is nearest a minority
+/// variant (`Gatewa St Clair` → `St Clair`) ends at the majority one
+/// (`St. Clair`). Each step needs strictly more votes, so it cannot loop.
+fn agree(read: &str, votes: &HashMap<&str, usize>, part: Part) -> String {
+    let mut current = read;
+    loop {
+        let mine = votes.get(current).copied().unwrap_or(0);
+        let mut best: Option<(&str, usize)> = None;
+        let mut tied = false;
+        for (&spelling, &n) in votes {
+            if spelling == current
+                || n < MIN_AGREEING
+                || n <= mine
+                || !same_name(current, spelling, part)
+            {
+                continue;
+            }
+            match best {
+                Some((_, bn)) if n < bn => {}
+                Some((_, bn)) if n == bn => tied = true,
+                _ => {
+                    best = Some((spelling, n));
+                    tied = false;
+                }
+            }
+        }
+        // Two spellings equally supported and both near it: the reading
+        // could be either, so it stays what it was.
+        match best {
+            Some((spelling, _)) if !tied => current = spelling,
+            _ => return current.to_string(),
+        }
+    }
+}
+
+/// Whether `read` is plausibly `known`, misread.
+///
+/// Three shapes, each measured on the field library:
+///
+/// * **A letter or two wrong** — `Nashington Court House`, `East St. Loiis`,
+///   `Davton`. Compared folded, so spacing and punctuation (`East St.Louis`,
+///   `St  Clair`) cost nothing, within one edit for a name of five letters or
+///   more and two for one of ten. Short names get none: `Troy` and `Tory` are
+///   both towns.
+/// * **Something glued to the front** — `JDayton`, `anMontgomery`,
+///   `4Montgomery`: the known name follows a letter or digit with no space,
+///   starting with its own capital. Or it follows a gap two spaces wide,
+///   which is two regions run together: `ARA  Sauget`.
+/// * **For a county, a whole word in front** — `Gatewa St. Clair`, `y
+///   Fayette`: a map label on the same line. Not for a town, where the word
+///   in front is as likely to be real: `East Alton` is not `Alton`.
+fn same_name(read: &str, known: &str, part: Part) -> bool {
+    // Never *towards* junk: `MJefferson` is one edit from `Jefferson`, and a
+    // duplicate file once gave it the extra vote.
+    if known.len() > read.len() && known.ends_with(read) {
+        return false;
+    }
+    let (fr, fk) = (fold(read), fold(known));
+    if fr == fk {
+        return true;
+    }
+    let budget = match fk.len() {
+        n if n >= 10 => 2,
+        n if n >= 5 => 1,
+        _ => 0,
+    };
+    if budget > 0 && distance(&fr, &fk, budget) <= budget {
+        return true;
+    }
+    let Some(prefix) = read.strip_suffix(known) else {
+        return false;
+    };
+    if prefix.is_empty() {
+        return false;
+    }
+    let glued = prefix
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && known.starts_with(|c: char| c.is_ascii_uppercase());
+    let gap = prefix.ends_with("  ");
+    let word = part == Part::County && prefix.ends_with(char::is_whitespace);
+    glued || gap || word
 }
 
 #[cfg(test)]
@@ -434,5 +679,149 @@ mod tests {
         assert_eq!(county_of("wSt Clair Countv"), Some("St Clair".into()));
         assert_eq!(county_of("Shawneetown"), None);
         assert_eq!(county_of("County"), None);
+        // Each measured, and each was once filed as the *town*.
+        assert_eq!(county_of("St. Clair-County"), Some("St. Clair".into()));
+        assert_eq!(county_of("St. ClairCounty"), Some("St. Clair".into()));
+        assert_eq!(county_of("Madison Count"), Some("Madison".into()));
+        assert_eq!(county_of("Wette CountV"), Some("Wette".into()));
+        // A word that merely ends in "count" is not a county.
+        assert_eq!(county_of("Discount"), None);
+        assert_eq!(county_of("Discount Tire"), None);
+    }
+
+    #[test]
+    fn a_street_is_not_a_town_however_it_is_spelled() {
+        // `fold` turns v into y; the list was once compared unfolded, so
+        // none of these were recognised.
+        for street in ["Avenue", "E Logan Ave", "Pinecrest Drive", "Lane", "AvenLe"] {
+            assert!(!plausible_town(street), "{street:?} is a street");
+        }
+        for town in [
+            "Shawneetown",
+            "O'Fallon",
+            "Washington Court House",
+            "East St. Louis",
+        ] {
+            assert!(plausible_town(town), "{town:?} is a town");
+        }
+    }
+
+    /// A reading at `lon` along one line of latitude near St. Louis.
+    fn at<'a>(town: &'a str, county: &'a str, lon: f64) -> Sighting<'a> {
+        Sighting {
+            town,
+            county: Some(county),
+            state: "Illinois",
+            at: Some((38.6, lon)),
+        }
+    }
+
+    #[test]
+    fn a_misreading_is_outvoted_by_the_photos_around_it() {
+        // Every misreading here was measured on the field library.
+        let sightings = [
+            at("East St. Louis", "St. Clair", -90.15),
+            at("East St. Louis", "St. Clair", -90.14),
+            at("East St. Louis", "St. Clair", -90.13),
+            at("East St. Loiis", "Gatewa St. Clair", -90.15),
+            at("East St.Louis", "1 Fementar School St. Clair", -90.16),
+            at("ARA  Sauget", "St  Clair", -90.17),
+            at("Sauget", "St. Clair", -90.17),
+            at("Sauget", "St. Clair", -90.18),
+        ];
+        let agreed = corroborate(&sightings);
+        for a in &agreed {
+            assert_eq!(a.county.as_deref(), Some("St. Clair"));
+        }
+        assert_eq!(agreed[3].town, "East St. Louis");
+        assert_eq!(agreed[4].town, "East St. Louis");
+        assert_eq!(agreed[5].town, "Sauget");
+    }
+
+    #[test]
+    fn glued_letters_come_off_the_front_of_a_name() {
+        let mut sightings = vec![at("Dayton", "Montgomery", -84.19); 3];
+        sightings.push(at("JDayton", "anMontgomery", -84.19));
+        sightings.push(at("IC MAN ALA  NDayton", "4Montgomery", -84.19));
+        sightings.push(at("Davton", "Nea Montgomery", -84.19));
+        for a in corroborate(&sightings) {
+            assert_eq!(a.town, "Dayton");
+            assert_eq!(a.county.as_deref(), Some("Montgomery"));
+        }
+    }
+
+    #[test]
+    fn a_real_neighbour_is_not_a_misreading() {
+        let sightings = [
+            at("Alton", "Madison", -90.18),
+            at("Alton", "Madison", -90.18),
+            at("Alton", "Madison", -90.18),
+            // A real town a word longer than its neighbour.
+            at("East Alton", "Madison", -90.11),
+            // A real town a letter longer than a reading: never *towards* junk.
+            at("Jefferson", "MJefferson", -90.11),
+            // Too short to judge by nearness: Troy and Tory are both towns.
+            at("Tory", "Madison", -90.11),
+            at("Troy", "Madison", -90.11),
+            at("Troy", "Madison", -90.11),
+        ];
+        let mut sightings = sightings.to_vec();
+        sightings.push(at("MJefferson", "Jefferson", -90.11));
+        sightings.push(at("MJefferson", "Jefferson", -90.11));
+        let agreed = corroborate(&sightings);
+        assert_eq!(agreed[3].town, "East Alton");
+        assert_eq!(agreed[4].town, "Jefferson");
+        assert_eq!(agreed[5].town, "Tory");
+    }
+
+    #[test]
+    fn a_lone_witness_keeps_its_word() {
+        // One photo in a village is still the village's only witness; and one
+        // with no coordinates has no neighbours to ask.
+        let sightings = [
+            at("Shawneetown", "Gallatin", -88.18),
+            at("Ridgway", "Callatin", -88.26),
+            Sighting {
+                at: None,
+                ..at("East St. Loiis", "St. Clair", 0.0)
+            },
+            at("East St. Louis", "St. Clair", -90.15),
+            at("East St. Louis", "St. Clair", -90.15),
+        ];
+        let agreed = corroborate(&sightings);
+        assert_eq!(agreed[0].town, "Shawneetown");
+        // One vote each: nothing outvotes anything.
+        assert_eq!(agreed[1].county.as_deref(), Some("Callatin"));
+        assert_eq!(agreed[2].town, "East St. Loiis");
+    }
+
+    #[test]
+    fn neighbours_are_nearby_and_in_the_same_state() {
+        let far = |lon| at("East St. Louis", "St. Clair", lon);
+        // Four degrees east is Indiana-distance away: not a neighbour.
+        let sightings = [
+            far(-86.0),
+            far(-86.0),
+            at("East St. Loiis", "St. Clair", -90.15),
+        ];
+        assert_eq!(corroborate(&sightings)[2].town, "East St. Loiis");
+        let across = Sighting {
+            state: "Missouri",
+            ..at("East St. Louis", "St. Clair", -90.15)
+        };
+        let sightings = [across, across, at("East St. Loiis", "St. Clair", -90.15)];
+        assert_eq!(corroborate(&sightings)[2].town, "East St. Loiis");
+    }
+
+    #[test]
+    fn a_tie_names_neither() {
+        let sightings = [
+            at("Camden", "Preble", -84.6),
+            at("Camden", "Preble", -84.6),
+            at("Carmen", "Preble", -84.6),
+            at("Carmen", "Preble", -84.6),
+            at("Camen", "Preble", -84.6),
+        ];
+        assert_eq!(corroborate(&sightings)[4].town, "Camen");
     }
 }

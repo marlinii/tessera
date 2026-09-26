@@ -48,7 +48,7 @@ pub use model::{
     Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,
     PhotoId, PhotoStatus, PlaceSource, SensitivityTier, Timestamp, VaultId,
 };
-pub use ocr::{NewOcrRegion, OcrRegion, OcrStore};
+pub use ocr::{NewOcrRegion, OcrRegion, OcrStore, PlaceReading, StoredPlaceReading};
 pub use policy::{AgentSummary, AuditEntry, Grant, PolicyStore};
 pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;

@@ -206,8 +206,9 @@ fn drained(taken: u64) -> bool {
     (taken as usize) < CHEAP_BATCH
 }
 
-/// The whole-library walks: group the frames of one moment into a burst, then
-/// rebuild the knowledge derived from the result.
+/// The whole-library walks: group the frames of one moment into a burst,
+/// settle each misread place against its neighbours, then rebuild the
+/// knowledge derived from the result.
 ///
 /// Neither is per-photo work, so neither belongs in a slice. Grouping used to
 /// run inside one, guarded on the embed pass having just done something — and
@@ -225,6 +226,11 @@ fn settle(st: &AppState) {
     let groups = passes::group_bursts(st);
     if groups > 0 {
         let _ = st.events.send(ServerEvent::BurstsGrouped { groups });
+    }
+    // Before the brain, which files photos under their place names.
+    let refiled = passes::corroborate_places(st);
+    if refiled > 0 {
+        let _ = st.events.send(ServerEvent::PlacesCorroborated { refiled });
     }
     passes::brain(st);
 }

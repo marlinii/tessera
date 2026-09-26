@@ -178,3 +178,98 @@ fn the_pass_takes_the_place_from_the_address_burnt_into_the_frame() {
     // And the name is searchable, like any other thing the library learned.
     assert_eq!(store.search("Shawneetown", 10).unwrap(), vec![photo]);
 }
+
+/// File `photo` as though its stamp had been read: the reading, and the name
+/// filed from it, at a point in East St. Louis.
+fn read_off(store: &SqliteStore, photo: PhotoId, town: &str, county: &str, lon: f64) {
+    use tessera_core::{Location, PlaceReading, PlaceSource};
+    store
+        .put_place_reading(
+            photo,
+            &PlaceReading {
+                town: town.into(),
+                county: Some(county.into()),
+                state: "Illinois".into(),
+            },
+        )
+        .unwrap();
+    store
+        .set_location(
+            photo,
+            &Location {
+                lat: Some(38.62),
+                lon: Some(lon),
+                place_name: Some(town.into()),
+                admin_area: Some(format!("{county} County, Illinois")),
+                country: Some("United States".into()),
+                place_source: Some(PlaceSource::Photo),
+                ..Location::default()
+            },
+        )
+        .unwrap();
+}
+
+/// A misread town is outvoted by the photos taken around it — and only by
+/// them: the reading is kept, a vaulted photo neither votes nor is re-filed,
+/// and running it again changes nothing.
+#[test]
+fn a_misread_place_is_respelled_by_its_neighbours() {
+    use tessera_core::VaultStore;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open_in_memory().unwrap();
+    let a = add_photo(&store, dir.path(), 1, "a.png");
+    let b = add_photo(&store, dir.path(), 2, "b.png");
+    let misread = add_photo(&store, dir.path(), 3, "c.png");
+    let vaulted = add_photo(&store, dir.path(), 4, "d.png");
+    read_off(&store, a, "East St. Louis", "St. Clair", -90.15);
+    read_off(&store, b, "East St. Louis", "St. Clair", -90.14);
+    // Both measured on the field library, on one photo.
+    read_off(
+        &store,
+        misread,
+        "East St. Loiis",
+        "Gatewa St. Clair",
+        -90.16,
+    );
+    read_off(&store, vaulted, "East St. Loiis", "St. Clair", -90.15);
+    let vault = store.create_vault("private").unwrap();
+    store.put_in_vault(vaulted, Some(vault)).unwrap();
+
+    let reader = MockOcrReader::new();
+    let pass = OcrIndex::new(&reader, &store);
+    assert_eq!(pass.corroborate_places().unwrap(), 1);
+
+    let located = store.get_location(misread).unwrap().unwrap();
+    assert_eq!(located.place_name.as_deref(), Some("East St. Louis"));
+    assert_eq!(
+        located.admin_area.as_deref(),
+        Some("St. Clair County, Illinois")
+    );
+    assert_eq!(located.lat, Some(38.62), "the coordinates are untouched");
+    assert_eq!(store.search("Louis", 10).unwrap().len(), 3);
+
+    // What was read is still what was read.
+    let readings = store.place_readings().unwrap();
+    let kept = readings.iter().find(|r| r.photo_id == misread).unwrap();
+    assert_eq!(kept.reading.town, "East St. Loiis");
+
+    // The vaulted photo is left exactly as it was filed.
+    let untouched = store.get_location(vaulted).unwrap().unwrap();
+    assert_eq!(untouched.place_name.as_deref(), Some("East St. Loiis"));
+    assert!(readings.iter().all(|r| r.photo_id != vaulted));
+
+    assert_eq!(
+        pass.corroborate_places().unwrap(),
+        0,
+        "a second run is a no-op"
+    );
+
+    // Take away the neighbours and the photo goes back to its own reading:
+    // a correction is never taken as evidence.
+    store.put_in_vault(a, Some(vault)).unwrap();
+    store.put_in_vault(b, Some(vault)).unwrap();
+    assert_eq!(pass.corroborate_places().unwrap(), 1);
+    let alone = store.get_location(misread).unwrap().unwrap();
+    assert_eq!(alone.place_name.as_deref(), Some("East St. Loiis"));
+}
