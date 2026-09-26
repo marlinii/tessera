@@ -1,0 +1,15 @@
+[Unit]
+Description=Tessera photo library
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@PREFIX@/tessera run
+Restart=on-failure
+RestartSec=5
+# Enrichment is background work: it should never make the desktop sluggish.
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

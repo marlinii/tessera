@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Tessera (background)
+Comment=Keep your photo library running
+Exec=@PREFIX@/tessera start
+Icon=tessera
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
