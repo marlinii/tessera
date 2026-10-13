@@ -25,6 +25,7 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+iroh = "1.2"
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 

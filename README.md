@@ -87,11 +87,14 @@ indexer on its own (spec §4).
 | `tessera-store` | SQLite schema, migrations, typed queries | free · AGPL |
 | `tessera-index` | Walk, hash, EXIF, geocode, thumbnails, quality, edit rendering | free · AGPL |
 | `tessera-mcp` | The MCP server: tools, resources, permission engine, audit | free · AGPL |
+| `tessera-share` | Hub-to-hub sharing over iroh: pairing, grants, sealing, relay sync | free · AGPL |
+| `tessera-relay` | A self-hostable mailbox that keeps shares, sealed, while a hub is off | free · AGPL |
 | `tessera-server` | The daemon: HTTP API, live events, watcher, and the app | free · AGPL |
 | `tessera-ai` | CLIP, VLM captions, OCR, tagging, faces, rollups | Pro |
 
 Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
-`tessera-share` (P2P sharing over iroh), Studio and federation.
+shared spaces, Studio and federation. Project-hosted relays are the paid part
+of sharing; running your own is free.
 
 ## Principles the code actually enforces
 

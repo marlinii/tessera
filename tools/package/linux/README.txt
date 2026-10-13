@@ -38,11 +38,20 @@ SETTINGS (environment variables, all optional)
     TESSERA_DATA       put the library somewhere else
     TESSERA_ADDR       listen elsewhere (default 127.0.0.1:4321)
     TESSERA_HUB_NAME   what other hubs see this one called
+    TESSERA_RELAY      the relay to leave shares on while this is off
 
 SHARING
     Sharing with other Tessera hubs goes peer to peer over iroh, end to end
     encrypted; relays only ever carry ciphertext. Nothing is shared until
     you share it, one album with one paired hub at a time.
+
+    So that peers can look through your shares (and add to them) while
+    this computer is off, run a relay on a machine that stays on:
+
+        tessera relay
+
+    It prints an address; paste it into the Sharing screen. What it keeps
+    is sealed to each peer — it can read no photo, place or album name.
 
 UNINSTALL
     ~/.local/opt/tessera/uninstall.sh

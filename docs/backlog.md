@@ -6,7 +6,7 @@ browser. Nothing here is speculative; each item names what was observed.
 
 Ordered by how much it costs the owner, not by how hard it is.
 
-Items 1–8, 10, 12–20 and 21 have been built. They are kept below, marked **done**,
+Items 1–8, 10 and 12–25 have been built. They are kept below, marked **done**,
 with what the work turned up — several of them found a second bug on the way,
 and those are worth remembering.
 
@@ -363,10 +363,34 @@ next with that number, so deleting a vault now deletes every grant into it,
 in the same transaction. It does not follow the photos into a vault they are
 moved to: the owner granted a vault, not its contents.
 
+### 25. A share was only there while the owner's computer was on — done
+Two hubs could share an album, but only while both were running: close the
+owner's laptop and the crew saw nothing, and could add nothing. Spec §9.3
+calls for encrypted collections synced through a relay queue.
+
+Now a relay (`tessera-relay`, `tessera relay` in the bundle) keeps each
+share sealed to its peer, each photo once under the album's collection key,
+and an inbox for contributions; peers collect into a local mirror, and the
+Sharing screen says when an answer came from there. Measured on loopback
+with real 12 MP field photos: an album of three published in 1.8 s (six
+sealed renditions, 6.4 MB); with the owner stopped, the crew listed it with
+places, opened previews instantly and originals in under a second — each
+byte-identical to the owner's file — and left two photos that the owner
+imported when it came back. A revocation reached the relay within seconds,
+and the relay held nothing at all afterwards. See `docs/sharing.md`.
+
+**Found on the way:** the inbox was drained after the album's photos were
+sent, so a contribution only reached the other peers one publish later — it
+is drained first now. And dialling an offline hub waited for QUIC's own
+timeout, half a minute, per request: a grid of previews would have taken
+minutes before falling back. A six-second dial timeout, and thirty seconds
+of remembering a hub did not answer, made the first request six seconds and
+the rest instant.
+
 ## Next, from this round
 
-- **Phase 4 goes on.** Pairing, album shares and revocation work in the daemon
-  and the interface; `docs/sharing.md` lists what does not yet — relay queues
-  and per-collection keys, scopes beyond an album, shared vaults, spaces.
+- **Phase 4 goes on.** Pairing, album shares, revocation, and sharing through
+  a relay while one side is offline all work; `docs/sharing.md` lists what
+  does not yet — scopes beyond an album, shared vaults, spaces, federated MCP.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

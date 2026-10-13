@@ -1587,6 +1587,28 @@ button.danger {
   font-size: 12px;
 }
 
+.share-offline {
+  color: #f2c879;
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+.relay-card {
+  margin-top: 12px;
+}
+
+.relay-addr {
+  flex: 1;
+  min-width: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+}
+
 .remote-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));

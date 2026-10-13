@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
@@ -29,6 +29,10 @@ use tessera_relay::Mailbox;
 /// hole-punch across the internet; short enough that an offline peer falls
 /// back to its relay before the person looking gives up.
 pub const DIAL_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// How long a hub that did not answer is taken to be offline before it is
+/// dialled again.
+pub const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 /// How long an invite stays good when nobody says otherwise.
 pub const DEFAULT_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -211,6 +215,8 @@ pub struct Hub<S> {
     service: Arc<Service<S>>,
     /// One handle per relay this hub talks to: its own, and its peers'.
     mailboxes: std::sync::Mutex<HashMap<String, Arc<Mailbox>>>,
+    /// Hubs that recently did not answer, and when.
+    unreachable: std::sync::Mutex<HashMap<EndpointId, Instant>>,
 }
 
 impl<S> std::fmt::Debug for Hub<S> {
@@ -242,6 +248,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             router,
             service,
             mailboxes: std::sync::Mutex::new(HashMap::new()),
+            unreachable: std::sync::Mutex::new(HashMap::new()),
         })
     }
 
@@ -370,11 +377,31 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         request: &Request,
         body: &[u8],
     ) -> Result<(Value, Vec<u8>), ShareError> {
-        let connection =
+        let id = addr.id;
+        // A hub that just failed to answer is not dialled again at once: the
+        // caller falls back to its relay straight away instead of paying the
+        // dial timeout once per photo in a grid.
+        if let Some(when) = self.unreachable_since(&id) {
+            return Err(ShareError::Transport(format!(
+                "the other hub did not answer {} s ago",
+                when.elapsed().as_secs()
+            )));
+        }
+        let dialled =
             tokio::time::timeout(DIAL_TIMEOUT, self.router.endpoint().connect(addr, ALPN))
                 .await
-                .map_err(|_| ShareError::Transport("the other hub did not answer".into()))?
-                .map_err(ShareError::transport)?;
+                .map_err(|_| ShareError::Transport("the other hub did not answer".into()))
+                .and_then(|r| r.map_err(ShareError::transport));
+        let connection = match dialled {
+            Ok(c) => {
+                self.lock_unreachable().remove(&id);
+                c
+            }
+            Err(e) => {
+                self.lock_unreachable().insert(id, Instant::now());
+                return Err(e);
+            }
+        };
         let (mut send, mut recv) = connection.open_bi().await.map_err(ShareError::transport)?;
         let header =
             serde_json::to_value(request).map_err(|e| ShareError::Invalid(e.to_string()))?;
@@ -386,6 +413,23 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             return Err(ShareError::Refused(message));
         }
         Ok((reply, bytes))
+    }
+
+    fn lock_unreachable(&self) -> std::sync::MutexGuard<'_, HashMap<EndpointId, Instant>> {
+        self.unreachable.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// When a hub last failed to answer, if that was within [`RETRY_AFTER`].
+    fn unreachable_since(&self, id: &EndpointId) -> Option<Instant> {
+        let mut map = self.lock_unreachable();
+        match map.get(id) {
+            Some(when) if when.elapsed() < RETRY_AFTER => Some(*when),
+            Some(_) => {
+                map.remove(id);
+                None
+            }
+            None => None,
+        }
     }
 
     /// A handle on the relay at `addr`, kept for reuse.
@@ -476,8 +520,9 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         relay::queue_contribution(&self.service.key, &mailbox, peer, share, filename, bytes).await
     }
 
-    /// Leave the network, letting open connections close cleanly.
-    pub async fn shutdown(self) {
+    /// Leave the network, letting open connections close cleanly. Peers
+    /// then find this hub offline, and fall back to its relay.
+    pub async fn shutdown(&self) {
         let _ = self.router.shutdown().await;
     }
 }

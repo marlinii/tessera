@@ -432,6 +432,8 @@ export interface Peer {
   name: string;
   addr_hint: string | null;
   paired_at: number;
+  /** The relay it said it leaves things on while it is offline. */
+  relay_hint: string | null;
 }
 
 /** An album this library shares with a peer. */
@@ -447,11 +449,51 @@ export interface OutgoingShare {
   revoked_at: number | null;
 }
 
+/** What one turn of the relay loop did (see `relay_sync.rs`). */
+export interface PublishReport {
+  albums: number;
+  rotated: number;
+  uploaded: number;
+  uploaded_bytes: number;
+  removed: number;
+  manifests: number;
+  withdrawn: number;
+  contributions: number;
+}
+
+export interface SyncReport {
+  shares: number;
+  previews: number;
+  removed: number;
+}
+
+export interface RelayStatus {
+  /** Set while a turn is under way; the rest is what the last one did. */
+  running?: boolean;
+  at?: number;
+  error?: string;
+  /** `null` when this library has no relay set. */
+  publish?: { ok: true; report: PublishReport } | { ok: false; error: string } | null;
+  collected?: Array<
+    { peer: number; ok: true; report: SyncReport } | { peer: number; ok: false; error: string }
+  >;
+}
+
 export interface SharingOverview {
   /** `null` when sharing is not running in this daemon. */
   hub: { id: string; name: string } | null;
   peers: Peer[];
   shares: OutgoingShare[];
+  relay: { addr: string | null; status: RelayStatus | null };
+}
+
+/**
+ * An answer about a peer's shares. `offline` when the peer could not be
+ * reached and this is what it last left on its relay, collected `synced_at`.
+ */
+export interface Reached {
+  offline: boolean;
+  synced_at?: number;
 }
 
 /** A share another hub grants this one, as that hub describes it. */

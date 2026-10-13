@@ -60,6 +60,14 @@ pub(crate) async fn turn(state: &AppState) -> Value {
     let Some(hub) = state.hub.get().cloned() else {
         return json!({ "at": Timestamp::now().0, "error": "sharing is not running" });
     };
+    // Say a turn is under way, keeping what the last one did: importing a
+    // contribution or sending an album's originals can take a while.
+    let mut running = state.relay.status();
+    if running.is_null() {
+        running = json!({});
+    }
+    running["running"] = json!(true);
+    state.relay.set_status(running);
     let publish = match hub.publish().await {
         Ok(Some(report)) => json!({ "ok": true, "report": report }),
         Ok(None) => json!(null),
