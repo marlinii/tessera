@@ -11,6 +11,7 @@ mod events;
 mod mcp;
 mod passes;
 pub mod providers;
+mod relay_sync;
 mod share_api;
 mod state;
 mod watch;

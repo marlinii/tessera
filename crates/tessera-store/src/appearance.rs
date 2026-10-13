@@ -185,16 +185,14 @@ impl AppearanceStore for SqliteStore {
         // `MAX(c.fraction)` makes SQLite take the bare `c.hex` from the row
         // that matched the aggregate — i.e. the most representative swatch.
         let mut stmt = conn
-            .prepare(
-                &format!(
-                    "SELECT c.name, c.hex, COUNT(*) AS n, MAX(c.fraction)
+            .prepare(&format!(
+                "SELECT c.name, c.hex, COUNT(*) AS n, MAX(c.fraction)
                      FROM photo_color c
                      JOIN photo p ON p.id = c.photo_id
                      WHERE p.status = 'active' AND {visible}
                      GROUP BY c.name
                      ORDER BY n DESC, c.name LIMIT ?1"
-                ),
-            )
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([limit as i64], |r| {
@@ -216,14 +214,12 @@ impl AppearanceStore for SqliteStore {
         let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
-                &format!(
-                    "SELECT a.kind, COUNT(*) AS n FROM appearance a
+            .prepare(&format!(
+                "SELECT a.kind, COUNT(*) AS n FROM appearance a
                      JOIN photo p ON p.id = a.photo_id
                      WHERE p.status = 'active' AND {visible}
                      GROUP BY a.kind ORDER BY n DESC, a.kind"
-                ),
-            )
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))

@@ -91,7 +91,10 @@ impl VaultStore for SqliteStore {
         }
         let conn = self.lock();
         let n = conn
-            .execute("UPDATE vault SET name = ?2 WHERE id = ?1", params![id.0, name])
+            .execute(
+                "UPDATE vault SET name = ?2 WHERE id = ?1",
+                params![id.0, name],
+            )
             .map_err(|e| match e {
                 rusqlite::Error::SqliteFailure(f, _)
                     if f.code == rusqlite::ErrorCode::ConstraintViolation =>
@@ -120,7 +123,9 @@ impl VaultStore for SqliteStore {
     fn delete_vault(&self, id: VaultId, contents: VaultContents) -> Result<u64> {
         if let VaultContents::MoveTo { vault } = contents {
             if vault == id {
-                return Err(Error::InvalidData("a vault cannot be moved into itself".into()));
+                return Err(Error::InvalidData(
+                    "a vault cannot be moved into itself".into(),
+                ));
             }
             if self.get_vault(vault)?.is_none() {
                 return Err(Error::not_found("vault", vault));
@@ -130,7 +135,10 @@ impl VaultStore for SqliteStore {
         let tx = conn.transaction().map_err(Error::storage)?;
         let touched = match contents {
             VaultContents::Release => tx
-                .execute("UPDATE photo SET vault_id = NULL WHERE vault_id = ?1", [id.0])
+                .execute(
+                    "UPDATE photo SET vault_id = NULL WHERE vault_id = ?1",
+                    [id.0],
+                )
                 .map_err(Error::storage)?,
             VaultContents::MoveTo { vault } => tx
                 .execute(
@@ -273,7 +281,9 @@ impl VaultStore for SqliteStore {
     fn share_vault(&self, id: VaultId, peer: &str) -> Result<()> {
         let peer = peer.trim();
         if peer.is_empty() {
-            return Err(Error::InvalidData("a share needs someone to share with".into()));
+            return Err(Error::InvalidData(
+                "a share needs someone to share with".into(),
+            ));
         }
         if self.get_vault(id)?.is_none() {
             return Err(Error::not_found("vault", id));

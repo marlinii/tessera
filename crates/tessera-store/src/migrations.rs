@@ -69,6 +69,10 @@ const MIGRATIONS: &[&str] = &[
     //       shares with their role/content/memory dials, contributions, and
     //       the per-peer audit log (spec §9.2–§9.3).
     include_str!("sql/0021_sharing.sql"),
+    // v22 — sharing through a relay while one side is offline: each shared
+    //       album's queue and epoch keys, who holds them, what is already
+    //       there, and the relay each peer said it uses (spec §9.3).
+    include_str!("sql/0022_relay.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

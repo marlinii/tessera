@@ -8,6 +8,9 @@
 //! ```text
 //! u32 BE header length | header (JSON) | u64 BE body length | body
 //! ```
+//!
+//! The framing is the relay's (`tessera_relay::frame`); hubs speak it under
+//! their own ALPN.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,12 +20,7 @@ use crate::ShareError;
 /// The protocol's ALPN. Bumped when a frame changes shape.
 pub const ALPN: &[u8] = b"tessera/share/1";
 
-/// The largest header either side will read. A header is a request or a
-/// photo list; ten thousand photos of metadata fit comfortably.
-pub const MAX_HEADER: usize = 16 * 1024 * 1024;
-
-/// The largest body either side will read: one photo, original resolution.
-pub const MAX_BODY: u64 = 256 * 1024 * 1024;
+pub use tessera_relay::frame::{MAX_BODY, MAX_HEADER};
 
 /// Which rendition of a photo to fetch.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -102,15 +100,7 @@ pub async fn write_frame(
     header: &Value,
     body: &[u8],
 ) -> Result<(), ShareError> {
-    let header = serde_json::to_vec(header).map_err(|e| ShareError::Invalid(e.to_string()))?;
-    let mut out = Vec::with_capacity(12 + header.len());
-    out.extend_from_slice(&(header.len() as u32).to_be_bytes());
-    out.extend_from_slice(&header);
-    out.extend_from_slice(&(body.len() as u64).to_be_bytes());
-    send.write_all(&out).await.map_err(ShareError::transport)?;
-    send.write_all(body).await.map_err(ShareError::transport)?;
-    send.finish().map_err(ShareError::transport)?;
-    Ok(())
+    Ok(tessera_relay::frame::write(send, header, body).await?)
 }
 
 /// Read one frame, refusing anything over the limits before allocating it.
@@ -118,32 +108,5 @@ pub async fn read_frame(
     recv: &mut iroh::endpoint::RecvStream,
     max_body: u64,
 ) -> Result<(Value, Vec<u8>), ShareError> {
-    let mut len = [0u8; 4];
-    recv.read_exact(&mut len)
-        .await
-        .map_err(ShareError::transport)?;
-    let header_len = u32::from_be_bytes(len) as usize;
-    if header_len > MAX_HEADER {
-        return Err(ShareError::Invalid(format!("header of {header_len} bytes")));
-    }
-    let mut header = vec![0u8; header_len];
-    recv.read_exact(&mut header)
-        .await
-        .map_err(ShareError::transport)?;
-    let mut len = [0u8; 8];
-    recv.read_exact(&mut len)
-        .await
-        .map_err(ShareError::transport)?;
-    let body_len = u64::from_be_bytes(len);
-    if body_len > max_body {
-        return Err(ShareError::Invalid(format!(
-            "a body of {body_len} bytes is over the {max_body}-byte limit"
-        )));
-    }
-    let mut body = vec![0u8; body_len as usize];
-    recv.read_exact(&mut body)
-        .await
-        .map_err(ShareError::transport)?;
-    let header = serde_json::from_slice(&header).map_err(|e| ShareError::Invalid(e.to_string()))?;
-    Ok((header, body))
+    Ok(tessera_relay::frame::read(recv, max_body).await?)
 }

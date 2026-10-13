@@ -64,6 +64,8 @@ pub struct AppState {
     /// Empty when sharing could not start — no network, say — which leaves
     /// everything else working and the sharing endpoints saying why.
     pub hub: Arc<std::sync::OnceLock<Arc<tessera_share::Hub<SqliteStore>>>>,
+    /// The loop that keeps the relay current, and what it last did.
+    pub relay: crate::relay_sync::RelayHandle,
 }
 
 impl AppState {
@@ -102,6 +104,7 @@ impl AppState {
             enrichment: Arc::new(std::sync::Mutex::new(None)),
             faces: None,
             hub: Arc::new(std::sync::OnceLock::new()),
+            relay: Arc::default(),
         }
     }
 
@@ -109,7 +112,8 @@ impl AppState {
     ///
     /// The key lives beside the database as `hub.key` and is made on first
     /// start; it is the library's identity to every peer. Received photos go
-    /// to `received/` beside it — never into the owner's photo folders.
+    /// to `received/` beside it — never into the owner's photo folders — and
+    /// what peers share with us, collected from their relays, to `mirror/`.
     pub async fn start_hub(
         &self,
         library_root: &std::path::Path,
@@ -125,6 +129,7 @@ impl AppState {
                 places: tessera_share::Places {
                     thumbs: self.thumbs.clone(),
                     received: library_root.join("received"),
+                    mirror: library_root.join("mirror"),
                 },
                 network,
             },
@@ -132,6 +137,14 @@ impl AppState {
         .await?;
         let _ = self.hub.set(Arc::new(hub));
         Ok(())
+    }
+
+    /// Start keeping the relay current in the background: publish what this
+    /// library shares, collect what peers share with it. Separate from
+    /// [`AppState::start_hub`] for the same reason as enrichment — tests want
+    /// to turn it by hand.
+    pub fn start_relay_sync(&self) {
+        crate::relay_sync::start(self.clone());
     }
 
     /// Start the enrichment worker for this state, if one is not running.

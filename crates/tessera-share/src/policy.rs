@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use tessera_core::{
     AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore, MemoryLevel, Peer,
-    Photo, PhotoId, PhotoStatus, PhotoStore, Result as CoreResult, SensitivityTier, Share, ShareId,
-    ShareStore, Timestamp,
+    Photo, PhotoId, PhotoStatus, PhotoStore, RelayStore, Result as CoreResult, SensitivityTier,
+    Share, ShareId, ShareStore, Timestamp,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 
@@ -38,12 +38,12 @@ use crate::wire::{Request, Size};
 
 /// Everything the owner's hub needs to answer a peer.
 pub trait ShareLibrary:
-    PhotoStore + AlbumStore + CaptionStore + ShareStore + JobStore + DecodeStore
+    PhotoStore + AlbumStore + CaptionStore + ShareStore + RelayStore + JobStore + DecodeStore
 {
 }
 
 impl<T> ShareLibrary for T where
-    T: PhotoStore + AlbumStore + CaptionStore + ShareStore + JobStore + DecodeStore
+    T: PhotoStore + AlbumStore + CaptionStore + ShareStore + RelayStore + JobStore + DecodeStore
 {
 }
 
@@ -54,6 +54,9 @@ pub struct Places {
     pub thumbs: ThumbnailCache,
     /// Where photos contributed by peers are written, one folder per peer.
     pub received: PathBuf,
+    /// Where what peers share with us is kept, as collected from their
+    /// relay, so it can be looked through while they are offline.
+    pub mirror: PathBuf,
 }
 
 /// What the hub says back: a JSON header, and bytes when there are some.
@@ -120,7 +123,10 @@ pub fn pair<S: ShareLibrary>(
     let peer = store.get_peer(id)?;
     Ok((
         peer,
-        Reply::ok(json!({ "name": my_name }), format!("paired as {name:?}")),
+        Reply::ok(
+            json!({ "name": my_name, "relay": store.relay_addr()? }),
+            format!("paired as {name:?}"),
+        ),
     ))
 }
 
@@ -157,7 +163,11 @@ pub fn answer<S: ShareLibrary>(
 }
 
 /// The share, if this peer may use it right now.
-fn usable<S: ShareLibrary>(store: &S, peer: &Peer, id: i64) -> CoreResult<Option<Share>> {
+pub(crate) fn usable<S: ShareLibrary>(
+    store: &S,
+    peer: &Peer,
+    id: i64,
+) -> CoreResult<Option<Share>> {
     Ok(store
         .get_share(ShareId(id))?
         .filter(|s| s.peer == peer.id && s.revoked_at.is_none()))
@@ -177,7 +187,7 @@ pub fn shareable(photo: &Photo) -> bool {
 }
 
 /// The photos a share holds, in album order.
-fn contents<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Vec<Photo>> {
+pub(crate) fn contents<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Vec<Photo>> {
     let mut out = Vec::new();
     for id in store.album_photos(share.album)? {
         if let Some(photo) = store.get_photo(id)? {
@@ -189,7 +199,7 @@ fn contents<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Vec<Photo>>
     Ok(out)
 }
 
-fn describe<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Value> {
+pub(crate) fn describe<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Value> {
     let album = store.get_album(share.album)?;
     Ok(json!({
         "id": share.id.0,
@@ -208,11 +218,23 @@ fn shares<S: ShareLibrary>(store: &S, peer: &Peer) -> CoreResult<Reply> {
         out.push(described);
     }
     let n = out.len();
-    Ok(Reply::ok(json!({ "shares": out }), format!("{n} shares")))
+    // Where to collect from while this hub is offline, if it leaves things
+    // anywhere.
+    let relay = store.relay_addr()?;
+    Ok(Reply::ok(
+        json!({ "shares": out, "relay": relay }),
+        format!("{n} shares"),
+    ))
 }
 
-fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
-    let mut photos = Vec::new();
+/// What a share says about each of its photos: the metadata its memory
+/// dial allows, and nothing else. The same answer a live list gives and a
+/// relay manifest carries.
+pub(crate) fn entries<S: ShareLibrary>(
+    store: &S,
+    share: &Share,
+) -> CoreResult<Vec<(Photo, Value)>> {
+    let mut out = Vec::new();
     for photo in contents(store, share)? {
         let mut entry = json!({
             "photo": photo.content_hash.to_hex(),
@@ -237,8 +259,13 @@ fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
                 .map(|c| c.text);
             entry["caption"] = json!(caption);
         }
-        photos.push(entry);
+        out.push((photo, entry));
     }
+    Ok(out)
+}
+
+fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
+    let photos: Vec<Value> = entries(store, share)?.into_iter().map(|(_, e)| e).collect();
     let n = photos.len();
     Ok(Reply::ok(
         json!({ "share": describe(store, share)?, "photos": photos }),
@@ -299,7 +326,7 @@ fn fetch<S: ShareLibrary>(
     Ok(reply)
 }
 
-fn contribute<S: ShareLibrary>(
+pub(crate) fn contribute<S: ShareLibrary>(
     store: &S,
     places: &Places,
     peer: &Peer,

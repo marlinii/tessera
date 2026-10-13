@@ -191,14 +191,12 @@ impl FaceStore for SqliteStore {
         let visible = self.visible("p");
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
-                &format!(
-                    "SELECT DISTINCT p.id FROM face f
+            .prepare(&format!(
+                "SELECT DISTINCT p.id FROM face f
                      JOIN photo p ON p.id = f.photo_id
                      WHERE f.cluster_id = ?1 AND {visible}
                      ORDER BY p.taken_at DESC, p.id DESC"
-                ),
-            )
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([cluster], |r| r.get::<_, i64>(0))

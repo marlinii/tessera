@@ -943,7 +943,11 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     name("Cy").await;
     let resp = router
         .clone()
-        .oneshot(Request::get("/api/corrections").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::get("/api/corrections")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     // Newest first: Cy, Bo, Al.
@@ -1957,7 +1961,11 @@ async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
         let mut seen = Vec::new();
         let get = |path: String| {
             let r = router.clone();
-            async move { r.oneshot(Request::get(&path).body(Body::empty()).unwrap()).await.unwrap() }
+            async move {
+                r.oneshot(Request::get(&path).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap()
+            }
         };
 
         let timeline = body_json(get("/api/timeline?limit=50".into()).await).await;
@@ -2028,7 +2036,10 @@ async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
         "overview count",
         "details",
     ] {
-        assert!(seen.contains(&expected), "an open vault hid {expected}: {seen:?}");
+        assert!(
+            seen.contains(&expected),
+            "an open vault hid {expected}: {seen:?}"
+        );
     }
 
     // Sealed again, and it is as if it had never been open. Nothing the
@@ -2048,7 +2059,12 @@ async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
 async fn the_owner_makes_opens_fills_and_deletes_vaults() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let ids: Vec<i64> = (1..=4u8)
-        .map(|i| store.insert_photo(&photo(i, &format!("/lib/v{i}.jpg"))).unwrap().0)
+        .map(|i| {
+            store
+                .insert_photo(&photo(i, &format!("/lib/v{i}.jpg")))
+                .unwrap()
+                .0
+        })
         .collect();
 
     let router = app(AppState::new(
@@ -2075,7 +2091,11 @@ async fn the_owner_makes_opens_fills_and_deletes_vaults() {
     };
     let get = |path: String| {
         let r = router.clone();
-        async move { r.oneshot(Request::get(&path).body(Body::empty()).unwrap()).await.unwrap() }
+        async move {
+            r.oneshot(Request::get(&path).body(Body::empty()).unwrap())
+                .await
+                .unwrap()
+        }
     };
     let del = |path: String| {
         let r = router.clone();

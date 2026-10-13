@@ -93,7 +93,6 @@ pub trait PhotoStore {
     /// auto-tiering. Vaulting stays a separate, manual act.
     fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()>;
 
-
     /// The best frame of a burst / Live-Photo group by measured quality
     /// (spec §6 Pass 1) — the one worth keeping when a dozen near-identical
     /// frames are the same moment. `None` if the group is empty or nothing in

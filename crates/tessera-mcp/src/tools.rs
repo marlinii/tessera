@@ -8,8 +8,8 @@
 use serde_json::{json, Value};
 
 use tessera_core::{
-    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore,
-    Photo, PhotoId, PhotoStore, PolicyStore, RollupScope, SensitivityTier, TagStore, VaultStore,
+    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, NewAlbum, OcrStore, Photo,
+    PhotoId, PhotoStore, PolicyStore, RollupScope, SensitivityTier, TagStore, VaultStore,
     VectorStore,
 };
 

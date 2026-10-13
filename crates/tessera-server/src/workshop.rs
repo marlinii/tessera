@@ -22,9 +22,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use tessera_core::{
-    EditStore, Error, PhotoId, PhotoStore, Result, SensitivityTier, VaultStore,
-};
+use tessera_core::{EditStore, Error, PhotoId, PhotoStore, Result, SensitivityTier, VaultStore};
 use tessera_index::{EditWorkshop, Indexer, Outcome, ThumbnailCache};
 use tessera_mcp::{Committed, Draft};
 use tessera_store::SqliteStore;

@@ -26,7 +26,8 @@ pub mod resources;
 pub mod tools;
 
 use tessera_core::{
-    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore, PolicyStore, TagStore, VaultStore, VectorStore,
+    AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore,
+    PolicyStore, TagStore, VaultStore, VectorStore,
 };
 
 pub use edit::{Committed, Draft, Editor, NoEditor};
