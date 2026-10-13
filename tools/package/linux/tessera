@@ -10,6 +10,10 @@
 #   tessera log        follow its log
 #   tessera mcp [--agent NAME]
 #                      speak MCP over stdio, for an agent harness
+#   tessera relay [--quota-gb N] [--owners FILE]
+#                      run a relay: a mailbox that keeps your shares, sealed,
+#                      for peers while this computer is off. Run it on a
+#                      machine that stays on; it can read none of what it keeps
 #
 # Everything the library writes lives in one folder: $TESSERA_DATA, else
 # ~/.local/share/tessera. Your photo folders are only ever read.
@@ -18,6 +22,7 @@
 #   TESSERA_DATA       where the library lives
 #   TESSERA_ADDR       where it listens (default 127.0.0.1:4321 — this machine only)
 #   TESSERA_HUB_NAME   what other hubs see it called (default: this machine's name)
+#   TESSERA_RELAY      the relay to leave shares on (or set it on the Sharing screen)
 
 set -eu
 
@@ -173,8 +178,12 @@ case "${1:-open}" in
         shift
         exec "$BIN/tessera-mcp" "$DATA/tessera.db" "$@"
         ;;
+    relay)
+        shift
+        exec "$BIN/tessera-relay" "$@"
+        ;;
     -h | --help | help)
-        sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         echo "Unknown command: $1 (try: tessera help)" >&2

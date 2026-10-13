@@ -807,9 +807,7 @@ async fn get_entity(
         for photo_id in store.entity_photos(entity_id)? {
             match store.get_photo(photo_id)? {
                 // The vault is invisible, here as everywhere (Design Law 6).
-                Some(p) if store.can_see(&p).unwrap_or(false) => {
-                    photos.push(PhotoSummary::from(p))
-                }
+                Some(p) if store.can_see(&p).unwrap_or(false) => photos.push(PhotoSummary::from(p)),
                 _ => {}
             }
         }
@@ -1234,9 +1232,7 @@ async fn delete_vault(
         ("move_to", Some(to)) => tessera_core::VaultContents::MoveTo {
             vault: tessera_core::VaultId(to),
         },
-        ("move_to", None) => {
-            return Err(ApiError::NotFound("a vault to move them to".into()))
-        }
+        ("move_to", None) => return Err(ApiError::NotFound("a vault to move them to".into())),
         (other, _) => {
             return Err(ApiError::NotFound(format!(
                 "“{other}” is not release, move_to or forget"

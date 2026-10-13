@@ -2,7 +2,8 @@
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally, Error, Event, EventId, EventKind, PhotoId, Result, Rollup, RollupScope, Timestamp,
+    BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally, Error, Event, EventId,
+    EventKind, PhotoId, Result, Rollup, RollupScope, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;

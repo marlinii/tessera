@@ -3,9 +3,8 @@
 
 use serde_json::{json, Value};
 use tessera_core::{
-    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewOcrRegion,
-    NewPhoto, OcrStore, PhotoId, PhotoStore, PolicyStore, RollupScope, Timestamp, VaultStore,
-    VectorStore,
+    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewOcrRegion, NewPhoto,
+    OcrStore, PhotoId, PhotoStore, PolicyStore, RollupScope, Timestamp, VaultStore, VectorStore,
 };
 use tessera_mcp::McpServer;
 use tessera_store::SqliteStore;
@@ -1057,9 +1056,8 @@ fn one_agent_can_be_let_into_one_vault_while_it_is_open() {
     let (server, a, _, vaulted, _) = seeded();
     let store = server.store();
     let vault = store.list_vaults().unwrap()[0].id;
-    let search = |server| {
-        ids_of(&call_tool(server, "search_photos", json!({ "query": "secret" })).1)
-    };
+    let search =
+        |server| ids_of(&call_tool(server, "search_photos", json!({ "query": "secret" })).1);
 
     // Let in, but locked: nothing. The grant is not a key.
     store

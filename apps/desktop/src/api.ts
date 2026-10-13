@@ -6,6 +6,8 @@ import type {
   Peer,
   PeerAuditEntry,
   RemotePhoto,
+  Reached,
+  RelayStatus,
   RemoteShare,
   ShareRole,
   SharingOverview,
@@ -271,13 +273,20 @@ export const api = {
   }): Promise<{ share: number }> => sendJson('POST', '/api/share/shares', share),
   revokeShare: (share: number): Promise<unknown> =>
     sendJson('DELETE', `/api/share/shares/${share}`),
-  remoteShares: (peer: number): Promise<{ shares: RemoteShare[] }> =>
+  remoteShares: (peer: number): Promise<{ shares: RemoteShare[] } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote`),
-  remotePhotos: (peer: number, share: number): Promise<{ photos: RemotePhoto[] }> =>
+  remotePhotos: (peer: number, share: number): Promise<{ photos: RemotePhoto[] } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote/${share}`),
   remotePhotoUrl: (peer: number, share: number, photo: string, size: 'thumb' | 'full'): string =>
     `${BASE}/api/share/peers/${peer}/remote/${share}/photos/${photo}?size=${size}`,
-  contribute: (peer: number, share: number, photo: number): Promise<{ photo: string }> =>
+  setRelay: (addr: string | null): Promise<{ addr: string | null }> =>
+    sendJson('PUT', '/api/share/relay', { addr }),
+  syncRelay: (): Promise<RelayStatus> => sendJson('POST', '/api/share/relay/sync'),
+  contribute: (
+    peer: number,
+    share: number,
+    photo: number,
+  ): Promise<{ photo: string; queued: boolean }> =>
     sendJson('POST', `/api/share/peers/${peer}/remote/${share}/contribute`, { photo }),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */

@@ -6,35 +6,38 @@
 //! reached the key it dialled. Nothing above this layer ever takes a peer's
 //! word for who it is.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use iroh::endpoint::{presets, Connection};
+use iroh::endpoint::Connection;
 use iroh::protocol::{AcceptError, ProtocolHandler, Router};
-use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey};
+use iroh::{EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tessera_core::{ContentLevel, MemoryLevel, Peer, Role, Timestamp};
 
 use crate::invite::{hex, secret_hash, Invite};
 use crate::policy::{self, Places, ShareLibrary, NOT_PAIRED};
+use crate::relay::{self, Mirror, PublishReport, SyncReport};
 use crate::wire::{read_frame, write_frame, Request, Size, ALPN, MAX_BODY};
 use crate::ShareError;
+use tessera_relay::Mailbox;
+
+/// How long to wait for another hub to answer a dial. Long enough for a
+/// hole-punch across the internet; short enough that an offline peer falls
+/// back to its relay before the person looking gives up.
+pub const DIAL_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// How long a hub that did not answer is taken to be offline before it is
+/// dialled again.
+pub const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 /// How long an invite stays good when nobody says otherwise.
 pub const DEFAULT_INVITE_TTL: Duration = Duration::from_secs(10 * 60);
 
-/// Which network a hub joins.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Network {
-    /// The internet: iroh's relays and address lookup, so peers find each
-    /// other by key from anywhere. Relays only ever forward ciphertext.
-    Internet,
-    /// This machine only, no relays, no lookup: for tests and for two hubs
-    /// on one box. Peers must be dialled by an address they gave.
-    Loopback,
-}
+pub use tessera_relay::Network;
 
 /// What a hub is called and where it keeps things.
 #[derive(Clone, Debug)]
@@ -53,22 +56,7 @@ pub struct HubConfig {
 /// peer would have to pair again, which is the right failure — the
 /// alternative is a key that can be recovered by someone else.
 pub fn load_or_create_key(path: &Path) -> Result<SecretKey, ShareError> {
-    if let Ok(bytes) = std::fs::read(path) {
-        let bytes: [u8; 32] = bytes
-            .try_into()
-            .map_err(|_| ShareError::Invalid(format!("{} is not a hub key", path.display())))?;
-        return Ok(SecretKey::from_bytes(&bytes));
-    }
-    let key = SecretKey::generate();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    std::io::Write::write_all(&mut options.open(path)?, &key.to_bytes())?;
-    Ok(key)
+    Ok(tessera_relay::load_or_create_key(path)?)
 }
 
 /// A share as the receiving side sees it.
@@ -118,6 +106,7 @@ struct Service<S> {
     store: Arc<S>,
     places: Places,
     name: String,
+    key: SecretKey,
 }
 
 impl<S> std::fmt::Debug for Service<S> {
@@ -224,6 +213,10 @@ impl<S: ShareLibrary + Send + Sync + 'static> ProtocolHandler for Handler<S> {
 pub struct Hub<S> {
     router: Router,
     service: Arc<Service<S>>,
+    /// One handle per relay this hub talks to: its own, and its peers'.
+    mailboxes: std::sync::Mutex<HashMap<String, Arc<Mailbox>>>,
+    /// Hubs that recently did not answer, and when.
+    unreachable: std::sync::Mutex<HashMap<EndpointId, Instant>>,
 }
 
 impl<S> std::fmt::Debug for Hub<S> {
@@ -241,27 +234,22 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         key: SecretKey,
         config: HubConfig,
     ) -> Result<Self, ShareError> {
-        let endpoint = match config.network {
-            Network::Internet => Endpoint::builder(presets::N0).secret_key(key).bind().await,
-            Network::Loopback => {
-                Endpoint::builder(presets::Minimal)
-                    .secret_key(key)
-                    .bind_addr("127.0.0.1:0")
-                    .map_err(ShareError::transport)?
-                    .bind()
-                    .await
-            }
-        }
-        .map_err(ShareError::transport)?;
+        let endpoint = tessera_relay::bind(key.clone(), config.network).await?;
         let service = Arc::new(Service {
             store,
             places: config.places,
             name: config.name,
+            key,
         });
         let router = Router::builder(endpoint)
             .accept(ALPN, Handler(service.clone()))
             .spawn();
-        Ok(Hub { router, service })
+        Ok(Hub {
+            router,
+            service,
+            mailboxes: std::sync::Mutex::new(HashMap::new()),
+            unreachable: std::sync::Mutex::new(HashMap::new()),
+        })
     }
 
     /// This hub's public key, hex: its identity to every peer.
@@ -309,11 +297,13 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             )
             .await?;
         let name = header["name"].as_str().unwrap_or(&invite.name).to_string();
+        let relay = header["relay"].as_str().map(str::to_string);
         let hint = serde_json::to_string(&invite.addr).ok();
         let store = self.service.store.clone();
         let endpoint = invite.addr.id.to_string();
         blocking(move || {
             let id = store.pin_peer(&endpoint, &name, hint.as_deref())?;
+            store.set_peer_relay(id, relay.as_deref())?;
             store
                 .get_peer(id)?
                 .ok_or_else(|| ShareError::Invalid("the peer vanished".into()))
@@ -322,8 +312,16 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// What `peer` shares with us.
+    ///
+    /// Also notes the relay it says it uses while offline, so there is
+    /// somewhere to collect from when it is.
     pub async fn remote_shares(&self, peer: &Peer) -> Result<Vec<RemoteShare>, ShareError> {
         let (header, _) = self.ask(dial(peer)?, &Request::Shares, &[]).await?;
+        let relay = header["relay"].as_str().map(str::to_string);
+        if relay != peer.relay_hint {
+            let (store, id) = (self.service.store.clone(), peer.id);
+            blocking(move || Ok(store.set_peer_relay(id, relay.as_deref())?)).await?;
+        }
         serde_json::from_value(header["shares"].clone())
             .map_err(|e| ShareError::Invalid(e.to_string()))
     }
@@ -379,12 +377,31 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         request: &Request,
         body: &[u8],
     ) -> Result<(Value, Vec<u8>), ShareError> {
-        let connection = self
-            .router
-            .endpoint()
-            .connect(addr, ALPN)
-            .await
-            .map_err(ShareError::transport)?;
+        let id = addr.id;
+        // A hub that just failed to answer is not dialled again at once: the
+        // caller falls back to its relay straight away instead of paying the
+        // dial timeout once per photo in a grid.
+        if let Some(when) = self.unreachable_since(&id) {
+            return Err(ShareError::Transport(format!(
+                "the other hub did not answer {} s ago",
+                when.elapsed().as_secs()
+            )));
+        }
+        let dialled =
+            tokio::time::timeout(DIAL_TIMEOUT, self.router.endpoint().connect(addr, ALPN))
+                .await
+                .map_err(|_| ShareError::Transport("the other hub did not answer".into()))
+                .and_then(|r| r.map_err(ShareError::transport));
+        let connection = match dialled {
+            Ok(c) => {
+                self.lock_unreachable().remove(&id);
+                c
+            }
+            Err(e) => {
+                self.lock_unreachable().insert(id, Instant::now());
+                return Err(e);
+            }
+        };
         let (mut send, mut recv) = connection.open_bi().await.map_err(ShareError::transport)?;
         let header =
             serde_json::to_value(request).map_err(|e| ShareError::Invalid(e.to_string()))?;
@@ -398,8 +415,114 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         Ok((reply, bytes))
     }
 
-    /// Leave the network, letting open connections close cleanly.
-    pub async fn shutdown(self) {
+    fn lock_unreachable(&self) -> std::sync::MutexGuard<'_, HashMap<EndpointId, Instant>> {
+        self.unreachable.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// When a hub last failed to answer, if that was within [`RETRY_AFTER`].
+    fn unreachable_since(&self, id: &EndpointId) -> Option<Instant> {
+        let mut map = self.lock_unreachable();
+        match map.get(id) {
+            Some(when) if when.elapsed() < RETRY_AFTER => Some(*when),
+            Some(_) => {
+                map.remove(id);
+                None
+            }
+            None => None,
+        }
+    }
+
+    /// A handle on the relay at `addr`, kept for reuse.
+    pub fn mailbox(&self, addr: &str) -> Result<Arc<Mailbox>, ShareError> {
+        let mut boxes = self.mailboxes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(m) = boxes.get(addr) {
+            return Ok(m.clone());
+        }
+        let mailbox = Arc::new(Mailbox::new(
+            self.router.endpoint().clone(),
+            tessera_relay::parse_addr(addr)?,
+        ));
+        boxes.insert(addr.to_string(), mailbox.clone());
+        Ok(mailbox)
+    }
+
+    /// The relay this hub leaves things on, if the owner set one.
+    pub async fn own_relay(&self) -> Result<Option<Arc<Mailbox>>, ShareError> {
+        let store = self.service.store.clone();
+        let addr = blocking(move || Ok(store.relay_addr()?)).await?;
+        addr.map(|a| self.mailbox(&a)).transpose()
+    }
+
+    /// Leave everything currently shared on this hub's relay, take down what
+    /// is not, and import what contributors left. `None` when no relay is
+    /// set. See [`relay::publish`].
+    pub async fn publish(&self) -> Result<Option<PublishReport>, ShareError> {
+        let Some(mailbox) = self.own_relay().await? else {
+            return Ok(None);
+        };
+        relay::publish(
+            self.service.store.clone(),
+            self.service.places.clone(),
+            self.service.key.clone(),
+            &mailbox,
+        )
+        .await
+        .map(Some)
+    }
+
+    /// What `peer` shares with us, kept from its relay.
+    pub fn mirror(&self) -> Mirror {
+        Mirror::new(self.service.places.mirror.clone())
+    }
+
+    /// Collect what `peer` left for us on its relay. `None` when it has not
+    /// said it uses one.
+    pub async fn sync(&self, peer: &Peer) -> Result<Option<SyncReport>, ShareError> {
+        let Some(addr) = peer.relay_hint.as_deref() else {
+            return Ok(None);
+        };
+        let mailbox = self.mailbox(addr)?;
+        relay::sync(&self.service.key, &mailbox, &self.mirror(), peer)
+            .await
+            .map(Some)
+    }
+
+    /// One photo from a share kept from `peer`'s relay — from here if it was
+    /// collected, from the relay if not.
+    pub async fn mirrored_fetch(
+        &self,
+        peer: &Peer,
+        share: i64,
+        photo: &str,
+        size: Size,
+    ) -> Result<Vec<u8>, ShareError> {
+        let mailbox = peer
+            .relay_hint
+            .as_deref()
+            .map(|a| self.mailbox(a))
+            .transpose()?;
+        relay::mirrored_photo(mailbox.as_deref(), &self.mirror(), peer, share, photo, size).await
+    }
+
+    /// Leave a photo in `peer`'s inbox on its relay, for it to import when
+    /// it is next online. Returns its content hash.
+    pub async fn queue_contribution(
+        &self,
+        peer: &Peer,
+        share: i64,
+        filename: &str,
+        bytes: &[u8],
+    ) -> Result<String, ShareError> {
+        let addr = peer.relay_hint.as_deref().ok_or_else(|| {
+            ShareError::Transport(format!("{} is offline and has no relay", peer.name))
+        })?;
+        let mailbox = self.mailbox(addr)?;
+        relay::queue_contribution(&self.service.key, &mailbox, peer, share, filename, bytes).await
+    }
+
+    /// Leave the network, letting open connections close cleanly. Peers
+    /// then find this hub offline, and fall back to its relay.
+    pub async fn shutdown(&self) {
         let _ = self.router.shutdown().await;
     }
 }

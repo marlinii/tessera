@@ -84,19 +84,90 @@ audit — and, the other way, ask a peer what it shares, look through it
 into it. A refusal from the other hub comes back as a 403 in its owner's
 words. The **Sharing** screen does all of it.
 
+## While one side is offline
+
+iroh connects two hubs that are both up. For a peer to look through a share
+while the owner's computer is off — or to add to it — the owner leaves it on
+a **relay** (`crates/tessera-relay`): a small mailbox anyone can run on a
+machine that stays on (`tessera relay`, or the `tessera-relay` binary). The
+owner sets its address on the Sharing screen or as `TESSERA_RELAY`; peers
+learn it when they pair, and again each time they ask what is shared.
+
+**The relay is trusted with availability and nothing else.** It holds
+queues, each owned by the hub key that made it; the owner says which other
+keys may read each one, or drop things into it. It enforces that, but no
+hub relies on it: everything it holds is sealed before it arrives
+(`seal.rs`), and it sees keys, sizes and timings — never a photo, a place,
+an album name, or a content hash. The end-to-end check reads the relay's
+database and confirms none of them are in it.
+
+**What the owner leaves** (`relay.rs`, on a timer and whenever a share
+changes):
+
+- a **manifest** per share, sealed to that peer alone — an ephemeral X25519
+  agreement with the peer's hub key, XChaCha20-Poly1305 — and signed inside
+  by the owner. It is exactly what a live list would answer, through the
+  same `policy` code: vaulted, sensitive and missing photos are absent, and
+  the memory dial decides what is said about the rest.
+- each photo **once**, in the album's queue, sealed under the album's
+  **collection key** and named by a hash keyed with a secret only the owner
+  holds, so the relay cannot test a content hash it knows. Previews and
+  originals have **separate keys**: a previews-only peer cannot open an
+  original even if it fetches one.
+- the collection keys themselves travel inside each manifest — the preview
+  key to everyone whose share carries pictures, the original key only to
+  those whose share carries originals.
+
+**Rotation.** When a peer loses a share, or drops from originals to
+previews, the album starts a new **epoch** with new keys; the relay is told
+to stop serving that peer, and whatever is added afterwards is sealed under
+keys it never held. Peers still entitled are handed every epoch's keys. What
+the revoked peer already collected stays with it — the same cryptographic
+reality as a live share.
+
+**What the peer does** (`sync`): collects its manifests into `mirror/` in
+its own library, opens each under the pinned owner key — a manifest that
+does not open is ignored, so a relay can withhold but not invent — and
+collects the previews. Each photo's digest is in the signed manifest and is
+checked when it is opened, so a relay cannot swap one photo for another; a
+manifest older than the one already held is refused, so it cannot roll a
+share back either. A share that was withdrawn is removed from the mirror on
+the next sync. Originals are collected when someone opens one.
+
+When the owner does not answer a dial within six seconds, the daemon answers
+from the mirror and says so — `offline: true` and when it was collected —
+and does not dial that hub again for thirty seconds, so a grid of previews
+does not wait six seconds per photo.
+
+**Contributions** go to the owner's **inbox** queue, which contributing
+peers may write to and not read. Each is sealed to the owner and signed by
+the sender; the relay's word for who left it is checked against that
+signature. The owner imports them at the start of its next publish under
+the same rules as a live contribution — the share must still be live and
+still allow it — and the audit says *via the relay*. This also means a
+contribution sent while the owner is offline no longer waits on the owner's
+import.
+
+**Audit.** Leaving a manifest is recorded against the peer it was left for
+(`relay` in the log): it was not asked for, but it is what went where.
+
 ## What is not built yet
 
 - **Audit is per request.** Opening a shared album logs its list and every
   preview separately — honest, and noisy. Grouping a burst of fetches into
   one line is for the screen, not the log.
-- **Contributions import before they answer.** The sender waits while the
-  owner's hub decodes and previews the photo; in a debug build a 12 MP JPEG
-  takes seconds. Fine for a handful; a batch wants a queue.
-- **Encrypted collections and relay queues.** iroh encrypts every connection
-  end to end, and relays only ever see ciphertext, so today both hubs must be
-  online at once. The spec's per-collection keys (wrapped to each peer, and
-  rotated on revocation) are for syncing through a relay while one side is
-  offline; they arrive with that.
+- **Live contributions still import before they answer.** A contribution
+  made while the owner is *online* waits on its import, as before; one made
+  while it is offline is queued. Queueing every batch through the inbox
+  would make the live path non-blocking too.
+- **Previews only, originals on demand.** A peer collects previews in the
+  background; an original comes from the relay when it is opened. An
+  "available offline" switch per share would collect originals ahead.
+- **One relay per hub.** The spec's project-hosted relays (the Together
+  tier) and relay fail-over are not built; any self-hosted relay works.
+- **Rotation does not reseal what is already there.** Photos sealed under an
+  old epoch stay under it; a revoked peer that kept those keys and colludes
+  with the relay could read photos it had access to anyway.
 - **Scopes beyond one album.** People, places, date ranges, tags and folders,
   and exclusions, from §9.2.
 - **Shared vaults.** A vault records who it is shared with; album shares

@@ -8,6 +8,8 @@ import type {
   OutgoingShare,
   Peer,
   PeerAuditEntry,
+  Reached,
+  RelayStatus,
   RemotePhoto,
   RemoteShare,
   ShareRole,
@@ -42,6 +44,118 @@ function short(key: string): string {
 
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+function ago(ms: number): string {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return new Date(ms).toLocaleString();
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+/** What the last turn of the relay loop did, in a sentence. */
+function relaySummary(status: RelayStatus | null): string | null {
+  if (!status) return null;
+  if (status.running && status.at === undefined) return 'Syncing with the relay…';
+  if (status.error) return status.error;
+  const p = status.publish;
+  const at = status.at ?? Date.now();
+  const busy = status.running ? ' Syncing again now…' : '';
+  if (!p) return busy.trim() || null;
+  if (!p.ok) return `Could not reach the relay ${ago(at)}: ${p.error}.${busy}`;
+  const r = p.report;
+  const parts = [`${plural(r.albums, 'album')} kept there`];
+  if (r.uploaded) parts.push(`${plural(r.uploaded, 'photo')} sent`);
+  if (r.removed) parts.push(`${plural(r.removed, 'photo')} taken down`);
+  if (r.withdrawn) parts.push(`${plural(r.withdrawn, 'share')} withdrawn`);
+  if (r.rotated) parts.push(`keys changed on ${plural(r.rotated, 'album')}`);
+  if (r.contributions) parts.push(`${plural(r.contributions, 'contribution')} collected`);
+  return `Updated ${ago(at)}: ${parts.join(', ')}.${busy}`;
+}
+
+/** Said wherever an answer came from a relay rather than the peer itself. */
+function OfflineNote({ peer, reached }: { peer: Peer; reached: Reached }) {
+  if (!reached.offline) return null;
+  return (
+    <p className="share-offline">
+      {peer.name} is offline. This is what they left on their relay
+      {reached.synced_at ? `, collected ${ago(reached.synced_at)}` : ''}.
+    </p>
+  );
+}
+
+/**
+ * The relay this library leaves its shares on, so peers can look through
+ * them — and add to them — while this computer is off.
+ */
+function RelayCard({
+  addr,
+  status,
+  onChanged,
+}: {
+  addr: string | null;
+  status: RelayStatus | null;
+  onChanged: () => void;
+}) {
+  const [text, setText] = useState(addr ?? '');
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => setText(addr ?? ''), [addr]);
+
+  const run = (p: Promise<unknown>): void => {
+    setBusy(true);
+    setFailed(null);
+    p.then(onChanged)
+      .catch((e) => setFailed(message(e)))
+      .finally(() => setBusy(false));
+  };
+  const summary = relaySummary(status);
+
+  return (
+    <div className="relay-card">
+      <div className="side-h">While this computer is off</div>
+      <p className="share-note">
+        A relay keeps what you share sealed, so peers can still look through it and add to it. The
+        relay can read none of it — not the photos, not where they were taken, not the album
+        names.
+      </p>
+      <form
+        className="share-actions"
+        onSubmit={(e) => {
+          e.preventDefault();
+          run(api.setRelay(text.trim() || null));
+        }}
+      >
+        <input
+          className="relay-addr"
+          placeholder="Relay address (from tessera-relay)"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" disabled={busy || text.trim() === (addr ?? '')}>
+          {addr && !text.trim() ? 'Stop using' : 'Use'}
+        </button>
+        {addr ? (
+          <button type="button" disabled={busy} onClick={() => run(api.syncRelay())}>
+            {busy ? 'Syncing…' : 'Sync now'}
+          </button>
+        ) : null}
+      </form>
+      {failed ? <p className="share-failed">{failed}</p> : null}
+      {addr && summary ? <p className="share-note">{summary}</p> : null}
+      {!addr ? (
+        <p className="share-note">
+          No relay: peers see your shares only while this library is running.
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -222,17 +336,24 @@ function NewShare({
   );
 }
 
-/** One of a peer's shares, opened: their photos, and adding ours. */
+/**
+ * One of a peer's shares, opened: their photos, and adding ours. Says when
+ * the photos came from the relay — unless the list of shares above it
+ * already said so.
+ */
 function RemoteAlbum({
   peer,
   share,
   albums,
+  saidOffline,
 }: {
   peer: Peer;
   share: RemoteShare;
   albums: Album[];
+  saidOffline: boolean;
 }) {
   const [photos, setPhotos] = useState<RemotePhoto[] | null>(null);
+  const [reached, setReached] = useState<Reached>({ offline: false });
   const [failed, setFailed] = useState<string | null>(null);
   const [from, setFrom] = useState<number | ''>('');
   const [sending, setSending] = useState<string | null>(null);
@@ -241,7 +362,10 @@ function RemoteAlbum({
     setFailed(null);
     api
       .remotePhotos(peer.id, share.id)
-      .then((r) => setPhotos(r.photos))
+      .then((r) => {
+        setPhotos(r.photos);
+        setReached(r);
+      })
       .catch((e) => setFailed(message(e)));
   }, [peer.id, share.id]);
 
@@ -253,24 +377,35 @@ function RemoteAlbum({
     if (from === '') return;
     const { photo_ids } = await api.album(from);
     let sent = 0;
+    let queued = 0;
     for (const id of photo_ids) {
-      setSending(`Sending ${sent + 1} of ${photo_ids.length}…`);
+      setSending(`Sending ${sent + queued + 1} of ${photo_ids.length}…`);
       try {
-        await api.contribute(peer.id, share.id, id);
-        sent += 1;
+        const r = await api.contribute(peer.id, share.id, id);
+        if (r.queued) queued += 1;
+        else sent += 1;
       } catch (e) {
         setSending(null);
-        setFailed(`Sent ${sent} of ${photo_ids.length}, then: ${message(e)}`);
+        setFailed(`Sent ${sent + queued} of ${photo_ids.length}, then: ${message(e)}`);
         load();
         return;
       }
     }
-    setSending(`Sent ${sent} photo${sent === 1 ? '' : 's'}.`);
+    // Left in the owner's inbox is not the same as added: say which.
+    const done = [];
+    if (sent) done.push(`Sent ${plural(sent, 'photo')}.`);
+    if (queued) {
+      done.push(
+        `Left ${plural(queued, 'photo')} for ${peer.name} — added when they are next online, if the share still allows it.`,
+      );
+    }
+    setSending(done.join(' ') || 'Nothing to send.');
     load();
   };
 
   return (
     <div className="remote-album">
+      {saidOffline ? null : <OfflineNote peer={peer} reached={reached} />}
       {failed ? <p className="share-failed">{failed}</p> : null}
       {photos === null && !failed ? <p className="share-note">Asking {peer.name}…</p> : null}
       {photos && photos.length === 0 ? <p className="share-note">Nothing in it yet.</p> : null}
@@ -339,6 +474,7 @@ function PeerCard({
   onChanged: () => void;
 }) {
   const [incoming, setIncoming] = useState<RemoteShare[] | null>(null);
+  const [reached, setReached] = useState<Reached>({ offline: false });
   const [incomingFailed, setIncomingFailed] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [audit, setAudit] = useState<PeerAuditEntry[] | null>(null);
@@ -400,7 +536,10 @@ function PeerCard({
               setIncomingFailed(null);
               api
                 .remoteShares(peer.id)
-                .then((r) => setIncoming(r.shares))
+                .then((r) => {
+                  setIncoming(r.shares);
+                  setReached(r);
+                })
                 .catch((e) => setIncomingFailed(message(e)));
             }}
           >
@@ -409,10 +548,14 @@ function PeerCard({
           {incomingFailed ? <span className="share-failed">{incomingFailed}</span> : null}
         </div>
       ) : incoming.length === 0 ? (
-        <p className="share-note">Nothing.</p>
+        <>
+          <OfflineNote peer={peer} reached={reached} />
+          <p className="share-note">Nothing.</p>
+        </>
       ) : (
-        incoming.map((s) => (
+        incoming.map((s, i) => (
           <div key={s.id} className="share-incoming">
+            {i === 0 ? <OfflineNote peer={peer} reached={reached} /> : null}
             <div className="share-row">
               <span className="share-album">{s.album ?? 'An album'}</span>
               <span className="share-dials">
@@ -422,7 +565,7 @@ function PeerCard({
                 {open === s.id ? 'Close' : 'Open'}
               </button>
             </div>
-            {open === s.id ? <RemoteAlbum peer={peer} share={s} albums={albums} /> : null}
+            {open === s.id ? <RemoteAlbum peer={peer} share={s} albums={albums} saidOffline={reached.offline} /> : null}
           </div>
         ))
       )}
@@ -515,6 +658,7 @@ export function Sharing() {
         </p>
         <Invite peersBefore={overview.peers.length} onPaired={load} />
         <Join onPaired={load} />
+        <RelayCard addr={overview.relay.addr} status={overview.relay.status} onChanged={load} />
       </div>
 
       {overview.peers.length === 0 ? (

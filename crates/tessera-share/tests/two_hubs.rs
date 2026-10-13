@@ -27,6 +27,7 @@ async fn hub(name: &str) -> Side {
     let places = Places {
         thumbs: ThumbnailCache::new(dir.path().join("thumbs"), 256),
         received: dir.path().join("received"),
+        mirror: dir.path().join("mirror"),
     };
     let hub = Hub::start(
         store.clone(),

@@ -8,6 +8,10 @@
 //! - [`invite`] — one-time pairing invites, carried out of band.
 //! - [`policy`] — the owner's side of every request, decided against the
 //!   store, transport-free and tested as such.
+//! - [`relay`] — sharing while one side is offline: what the owner leaves
+//!   on a relay, and how a peer collects it.
+//! - [`seal`] — encryption for what waits on a relay: boxes sealed to a
+//!   hub, and per-album collection keys.
 //! - [`wire`] — the requests and how they are framed.
 //!
 //! Zero AI dependencies: sharing is trust infrastructure, and lives in the
@@ -17,10 +21,14 @@
 pub mod hub;
 pub mod invite;
 pub mod policy;
+pub mod relay;
+pub mod seal;
 pub mod wire;
 
 pub use hub::{load_or_create_key, Hub, HubConfig, Network, RemotePhoto, RemoteShare};
 pub use policy::{Places, ShareLibrary};
+pub use relay::{Manifest, Mirror, PublishReport, SyncReport};
+pub use tessera_relay::{Relay, RelayConfig};
 pub use wire::Size;
 
 /// What went wrong between two hubs.
@@ -41,6 +49,19 @@ pub enum ShareError {
     /// A file could not be read or written.
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<tessera_relay::RelayError> for ShareError {
+    fn from(e: tessera_relay::RelayError) -> Self {
+        use tessera_relay::RelayError as R;
+        match e {
+            R::Refused(m) => ShareError::Refused(m),
+            R::Transport(m) => ShareError::Transport(m),
+            R::Invalid(m) => ShareError::Invalid(m),
+            R::Storage(e) => ShareError::Invalid(e.to_string()),
+            R::Io(e) => ShareError::Io(e),
+        }
+    }
 }
 
 impl ShareError {

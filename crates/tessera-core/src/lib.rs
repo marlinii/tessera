@@ -23,9 +23,9 @@ pub mod ocr;
 pub mod policy;
 pub mod provider;
 pub mod quality;
+pub mod share;
 pub mod source;
 pub mod store;
-pub mod share;
 pub mod tag;
 pub mod vault;
 pub mod vector;
@@ -54,7 +54,8 @@ pub use policy::{vault_grant, AgentSummary, AuditEntry, Grant, PolicyStore, VAUL
 pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
 pub use share::{
-    ContentLevel, MemoryLevel, Peer, PeerAuditEntry, PeerId, Role, Share, ShareId, ShareStore,
+    ContentLevel, MemoryLevel, Peer, PeerAuditEntry, PeerId, RelayBlob, RelayCollection,
+    RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Share, ShareId, ShareStore,
 };
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};

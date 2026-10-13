@@ -273,9 +273,7 @@ where
     fn read_place_off_the_photo(&self, id: PhotoId, regions: &[NewOcrRegion]) -> Result<bool> {
         let lines: Vec<tessera_index::overlay::Line<'_>> = regions
             .iter()
-            .filter_map(|r| {
-                tessera_index::overlay::Line::from_region(&r.text, r.bbox.as_deref())
-            })
+            .filter_map(|r| tessera_index::overlay::Line::from_region(&r.text, r.bbox.as_deref()))
             .collect();
         let Some(place) = tessera_index::overlay::read_place(&lines) else {
             return Ok(false);

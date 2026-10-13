@@ -7,8 +7,8 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tessera_core::{
     Album, AlbumId, AlbumKind, AlbumStore, ContentHash, DeviceId, Error, ExifEntry, Location,
-    NearDuplicate, NewAlbum, NewPhoto, Phash, Photo, PhotoId, PhotoStatus, PhotoStore,
-    PlaceSource, Result, SensitivityTier, Timestamp, VaultId,
+    NearDuplicate, NewAlbum, NewPhoto, Phash, Photo, PhotoId, PhotoStatus, PhotoStore, PlaceSource,
+    Result, SensitivityTier, Timestamp, VaultId,
 };
 
 use crate::migrations;
@@ -671,7 +671,6 @@ impl PhotoStore for SqliteStore {
         }
         Ok(())
     }
-
 
     fn set_live_photo_pair(&self, photo: PhotoId, group: &str) -> Result<()> {
         let conn = self.lock();

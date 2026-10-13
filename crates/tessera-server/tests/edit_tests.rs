@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use tessera_core::{
-    ContentHash, EditStore, NewPhoto, PhotoId, PhotoStore, PolicyStore, SensitivityTier,
-    Timestamp, VaultStore,
+    ContentHash, EditStore, NewPhoto, PhotoId, PhotoStore, PolicyStore, SensitivityTier, Timestamp,
+    VaultStore,
 };
 use tessera_server::{
     app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,

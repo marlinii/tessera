@@ -1,8 +1,6 @@
 //! Vaults: what the lock decides, and what survives a restart.
 
-use tessera_core::{
-    ContentHash, NewPhoto, PhotoStore, VaultContents, VaultStore,
-};
+use tessera_core::{ContentHash, NewPhoto, PhotoStore, VaultContents, VaultStore};
 use tessera_store::SqliteStore;
 
 fn photo(seed: u8, path: &str) -> NewPhoto {
@@ -92,7 +90,9 @@ fn deleting_a_vault_does_what_it_was_told_and_nothing_else() {
 
     // Moving: still away, somewhere else.
     assert_eq!(
-        store.delete_vault(one, VaultContents::MoveTo { vault: two }).unwrap(),
+        store
+            .delete_vault(one, VaultContents::MoveTo { vault: two })
+            .unwrap(),
         2
     );
     assert_eq!(store.vault_photo_count(two).unwrap(), 2);

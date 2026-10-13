@@ -57,7 +57,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match tessera_ai::ClipEmbedder::load() {
             Ok(clip) => Arc::new(clip),
             Err(e) => {
-                eprintln!("  CLIP unavailable ({e}); semantic search runs on a stand-in until it loads");
+                eprintln!(
+                    "  CLIP unavailable ({e}); semantic search runs on a stand-in until it loads"
+                );
                 Arc::new(tessera_ai::MockEmbedder::new())
             }
         }
@@ -72,7 +74,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match tessera_ai::MoondreamCaptioner::load() {
             Ok(moondream) => Arc::new(moondream),
             Err(e) => {
-                eprintln!("  Moondream unavailable ({e}); captions run on a stand-in until it loads");
+                eprintln!(
+                    "  Moondream unavailable ({e}); captions run on a stand-in until it loads"
+                );
                 Arc::new(tessera_ai::MockCaptioner::new())
             }
         }
@@ -87,7 +91,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         match tessera_ai::OcrsReader::load() {
             Ok(ocrs) => Arc::new(ocrs),
             Err(e) => {
-                eprintln!("  ocrs unavailable ({e}); text reading runs on a stand-in until it loads");
+                eprintln!(
+                    "  ocrs unavailable ({e}); text reading runs on a stand-in until it loads"
+                );
                 Arc::new(tessera_ai::MockOcrReader::new())
             }
         }
@@ -193,6 +199,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(hub) = state.hub.get() {
                 eprintln!("sharing as “{}” ({}…)", hub.name(), &hub.id()[..16]);
             }
+            // A relay named in the environment wins over the one set in the
+            // app, so a packaged install can be pointed at one.
+            if let Ok(relay) = std::env::var("TESSERA_RELAY") {
+                use tessera_core::RelayStore;
+                if let Err(e) = state.store.set_relay_addr(Some(&relay)) {
+                    eprintln!("could not set the relay ({e})");
+                }
+            }
+            state.start_relay_sync();
         }
         Err(e) => eprintln!("sharing unavailable ({e}); everything else works"),
     }

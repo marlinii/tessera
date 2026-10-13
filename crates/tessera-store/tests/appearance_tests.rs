@@ -1,7 +1,10 @@
 //! Appearance storage: round-trip, pass-version staleness, highlights,
 //! palette/kind counts, and FTS folding of colors and kinds.
 
-use tessera_core::{Appearance, AppearanceStore, ContentHash, MediaKind, NewAppearance, NewPhoto, PhotoStore, Swatch, TagStore, VaultStore};
+use tessera_core::{
+    Appearance, AppearanceStore, ContentHash, MediaKind, NewAppearance, NewPhoto, PhotoStore,
+    Swatch, TagStore, VaultStore,
+};
 use tessera_store::SqliteStore;
 
 fn photo(seed: u8, path: &str) -> NewPhoto {

@@ -1,15 +1,17 @@
 //! SQLite implementation of [`ShareStore`]: peers, invites, shares,
-//! contributions and the per-peer audit log (spec §9.2–§9.3).
+//! contributions and the per-peer audit log (spec §9.2–§9.3) — and of
+//! [`RelayStore`], the owner's record of what it keeps on a relay.
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    AlbumId, ContentLevel, Error, MemoryLevel, Peer, PeerAuditEntry, PeerId, PhotoId, Result, Role,
-    Share, ShareId, ShareStore, Timestamp,
+    AlbumId, ContentLevel, Error, MemoryLevel, Peer, PeerAuditEntry, PeerId, PhotoId, RelayBlob,
+    RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Result, Role, Share,
+    ShareId, ShareStore, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
 
-const PEER_COLUMNS: &str = "id, endpoint, name, addr_hint, paired_at";
+const PEER_COLUMNS: &str = "id, endpoint, name, addr_hint, paired_at, relay_hint";
 const SHARE_COLUMNS: &str = "id, album_id, peer_id, role, content, memory, created_at, revoked_at";
 const AUDIT_COLUMNS: &str = "id, peer_id, endpoint, request, share_id, allowed, detail, created_at";
 
@@ -20,6 +22,7 @@ fn map_peer(r: &Row<'_>) -> rusqlite::Result<Peer> {
         name: r.get(2)?,
         addr_hint: r.get(3)?,
         paired_at: Timestamp(r.get(4)?),
+        relay_hint: r.get(5)?,
     })
 }
 
@@ -325,5 +328,271 @@ impl ShareStore for SqliteStore {
             [limit as i64],
             map_audit,
         )
+    }
+}
+
+fn map_collection(r: &Row<'_>) -> rusqlite::Result<RelayCollection> {
+    Ok(RelayCollection {
+        album: AlbumId(r.get(0)?),
+        queue: r.get(1)?,
+        naming_key: r.get(2)?,
+        epoch: r.get(3)?,
+    })
+}
+
+const COLLECTION_COLUMNS: &str = "album_id, queue, naming_key, epoch";
+
+impl RelayStore for SqliteStore {
+    fn relay_addr(&self) -> Result<Option<String>> {
+        self.lock()
+            .query_row(
+                "SELECT value FROM library_meta WHERE key = 'relay_addr'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Error::storage)
+    }
+
+    fn set_relay_addr(&self, addr: Option<&str>) -> Result<()> {
+        let conn = self.lock();
+        match addr.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(addr) => conn.execute(
+                "INSERT OR REPLACE INTO library_meta (key, value) VALUES ('relay_addr', ?1)",
+                [addr],
+            ),
+            None => conn.execute("DELETE FROM library_meta WHERE key = 'relay_addr'", []),
+        }
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn set_peer_relay(&self, peer: PeerId, relay: Option<&str>) -> Result<()> {
+        self.lock()
+            .execute(
+                "UPDATE peer SET relay_hint = ?2 WHERE id = ?1",
+                params![peer.0, relay],
+            )
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn relay_collections(&self) -> Result<Vec<RelayCollection>> {
+        self.query_all(
+            &format!("SELECT {COLLECTION_COLUMNS} FROM relay_collection ORDER BY album_id"),
+            [],
+            map_collection,
+        )
+    }
+
+    fn relay_collection(&self, album: AlbumId) -> Result<Option<RelayCollection>> {
+        self.lock()
+            .query_row(
+                &format!("SELECT {COLLECTION_COLUMNS} FROM relay_collection WHERE album_id = ?1"),
+                [album.0],
+                map_collection,
+            )
+            .optional()
+            .map_err(Error::storage)
+    }
+
+    fn start_relay_collection(
+        &self,
+        album: AlbumId,
+        queue: &str,
+        naming_key: &[u8],
+        preview_key: &[u8],
+        original_key: &[u8],
+    ) -> Result<RelayCollection> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        tx.execute(
+            "INSERT INTO relay_collection (album_id, queue, naming_key, epoch) VALUES (?1, ?2, ?3, 1)",
+            params![album.0, queue, naming_key],
+        )
+        .map_err(Error::storage)?;
+        tx.execute(
+            "INSERT INTO relay_epoch (album_id, epoch, preview_key, original_key, created_at)
+             VALUES (?1, 1, ?2, ?3, ?4)",
+            params![album.0, preview_key, original_key, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(RelayCollection {
+            album,
+            queue: queue.to_string(),
+            naming_key: naming_key.to_vec(),
+            epoch: 1,
+        })
+    }
+
+    fn rotate_relay_collection(
+        &self,
+        album: AlbumId,
+        preview_key: &[u8],
+        original_key: &[u8],
+    ) -> Result<i64> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let epoch: i64 = tx
+            .query_row(
+                "UPDATE relay_collection SET epoch = epoch + 1 WHERE album_id = ?1 RETURNING epoch",
+                [album.0],
+                |r| r.get(0),
+            )
+            .map_err(Error::storage)?;
+        tx.execute(
+            "INSERT INTO relay_epoch (album_id, epoch, preview_key, original_key, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                album.0,
+                epoch,
+                preview_key,
+                original_key,
+                Timestamp::now().0
+            ],
+        )
+        .map_err(Error::storage)?;
+        tx.execute("DELETE FROM relay_holder WHERE album_id = ?1", [album.0])
+            .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(epoch)
+    }
+
+    fn relay_epochs(&self, album: AlbumId) -> Result<Vec<RelayEpoch>> {
+        self.query_all(
+            "SELECT epoch, preview_key, original_key FROM relay_epoch
+             WHERE album_id = ?1 ORDER BY epoch",
+            [album.0],
+            |r| {
+                Ok(RelayEpoch {
+                    epoch: r.get(0)?,
+                    preview_key: r.get(1)?,
+                    original_key: r.get(2)?,
+                })
+            },
+        )
+    }
+
+    fn relay_holders(&self, album: AlbumId) -> Result<Vec<RelayHolder>> {
+        self.query_all(
+            "SELECT endpoint, content FROM relay_holder WHERE album_id = ?1 ORDER BY endpoint",
+            [album.0],
+            |r| {
+                let content: String = r.get(1)?;
+                Ok(RelayHolder {
+                    endpoint: r.get(0)?,
+                    content: ContentLevel::parse(&content)
+                        .ok_or_else(|| corrupt("content level", &content))?,
+                })
+            },
+        )
+    }
+
+    fn set_relay_holders(&self, album: AlbumId, holders: &[RelayHolder]) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        tx.execute("DELETE FROM relay_holder WHERE album_id = ?1", [album.0])
+            .map_err(Error::storage)?;
+        for h in holders {
+            tx.execute(
+                "INSERT INTO relay_holder (album_id, endpoint, content) VALUES (?1, ?2, ?3)",
+                params![album.0, h.endpoint, h.content.as_str()],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)
+    }
+
+    fn relay_blobs(&self, album: AlbumId) -> Result<Vec<RelayBlob>> {
+        self.query_all(
+            "SELECT name, epoch, digest, size FROM relay_blob WHERE album_id = ?1",
+            [album.0],
+            |r| {
+                Ok(RelayBlob {
+                    name: r.get(0)?,
+                    epoch: r.get(1)?,
+                    digest: r.get(2)?,
+                    size: r.get::<_, i64>(3)? as u64,
+                })
+            },
+        )
+    }
+
+    fn record_relay_blob(&self, album: AlbumId, blob: &RelayBlob) -> Result<()> {
+        self.lock()
+            .execute(
+                "INSERT OR REPLACE INTO relay_blob (album_id, name, epoch, digest, size)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    album.0,
+                    blob.name,
+                    blob.epoch,
+                    blob.digest,
+                    blob.size as i64
+                ],
+            )
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn forget_relay_blob(&self, album: AlbumId, name: &str) -> Result<()> {
+        self.lock()
+            .execute(
+                "DELETE FROM relay_blob WHERE album_id = ?1 AND name = ?2",
+                params![album.0, name],
+            )
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn forget_relay_collection(&self, album: AlbumId) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        for table in [
+            "relay_blob",
+            "relay_holder",
+            "relay_epoch",
+            "relay_collection",
+        ] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE album_id = ?1"),
+                [album.0],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)
+    }
+
+    fn relay_manifests(&self) -> Result<Vec<RelayManifest>> {
+        self.query_all(
+            "SELECT share_id, endpoint, digest FROM relay_manifest ORDER BY share_id",
+            [],
+            |r| {
+                Ok(RelayManifest {
+                    share: ShareId(r.get(0)?),
+                    endpoint: r.get(1)?,
+                    digest: r.get(2)?,
+                })
+            },
+        )
+    }
+
+    fn record_relay_manifest(&self, share: ShareId, endpoint: &str, digest: &str) -> Result<()> {
+        self.lock()
+            .execute(
+                "INSERT OR REPLACE INTO relay_manifest (share_id, endpoint, digest, published_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![share.0, endpoint, digest, Timestamp::now().0],
+            )
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn forget_relay_manifest(&self, share: ShareId) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM relay_manifest WHERE share_id = ?1", [share.0])
+            .map_err(Error::storage)?;
+        Ok(())
     }
 }

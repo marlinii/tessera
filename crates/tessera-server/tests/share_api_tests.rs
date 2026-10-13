@@ -253,3 +253,151 @@ async fn without_a_hub_sharing_says_so() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(overview["hub"], Value::Null);
 }
+
+#[tokio::test]
+async fn an_offline_owner_is_read_from_its_relay_through_the_api() {
+    let relay_dir = tempfile::tempdir().unwrap();
+    let relay = tessera_share::Relay::start(
+        relay_dir.path(),
+        iroh::SecretKey::generate(),
+        tessera_share::RelayConfig {
+            network: tessera_share::Network::Loopback,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let owner = daemon("Marlin's hub").await;
+    let crew = daemon("Crew truck").await;
+
+    // The owner names a relay; nonsense is refused.
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        "/api/share/relay",
+        Some(json!({ "addr": "not a relay" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let addr = serde_json::to_string(&relay.addr()).unwrap();
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        "/api/share/relay",
+        Some(json!({ "addr": addr })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["relay"]["addr"], json!(addr));
+
+    let p = photo(&owner, 10, "pole.png");
+    let album = owner
+        .state
+        .store
+        .create_album(&NewAlbum::manual("Job 42"))
+        .unwrap();
+    owner
+        .state
+        .store
+        .add_photo_to_album(album, p, None)
+        .unwrap();
+    let (_, invite) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    let (_, paired) = call(
+        &crew,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": invite["invite"] })),
+    )
+    .await;
+    let owner_on_crew = paired["peer"]["id"].as_i64().unwrap();
+    assert_eq!(
+        paired["peer"]["relay_hint"],
+        json!(addr),
+        "learnt at pairing"
+    );
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let crew_on_owner = overview["peers"][0]["id"].as_i64().unwrap();
+    let (_, share) = call(
+        &owner,
+        "POST",
+        "/api/share/shares",
+        Some(
+            json!({ "album": album.0, "peer": crew_on_owner, "role": "contribute",
+                     "content": "thumbnails", "memory": "facts" }),
+        ),
+    )
+    .await;
+    let share = share["share"].as_i64().unwrap();
+
+    // Publish, and collect.
+    let (status, turn) = call(&owner, "POST", "/api/share/relay/sync", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(turn["publish"]["report"]["uploaded"], 1, "{turn}");
+    let (_, turn) = call(&crew, "POST", "/api/share/relay/sync", None).await;
+    assert_eq!(turn["collected"][0]["report"]["previews"], 1, "{turn}");
+
+    // The owner goes offline; the crew reads what it left.
+    owner.state.hub.get().unwrap().shutdown().await;
+    let base = format!("/api/share/peers/{owner_on_crew}/remote");
+    let (status, shares) = call(&crew, "GET", &base, None).await;
+    assert_eq!(status, StatusCode::OK, "{shares}");
+    assert_eq!(shares["offline"], true);
+    assert!(shares["synced_at"].is_i64());
+    assert_eq!(shares["shares"][0]["album"], "Job 42");
+    let (_, listed) = call(&crew, "GET", &format!("{base}/{share}"), None).await;
+    assert_eq!(listed["offline"], true);
+    let hash = listed["photos"][0]["photo"].as_str().unwrap().to_string();
+    let thumb = crew
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{base}/{share}/photos/{hash}?size=thumb"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(thumb.status(), StatusCode::OK);
+    // A previews share still says so from the relay.
+    let (status, body) = call(
+        &crew,
+        "GET",
+        &format!("{base}/{share}/photos/{hash}?size=full"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"], "this share carries previews only");
+
+    // A contribution is left in the inbox, and says so.
+    let mine = photo(&crew, 50, "IMG_0001.png");
+    let (status, sent) = call(
+        &crew,
+        "POST",
+        &format!("{base}/{share}/contribute"),
+        Some(json!({ "photo": mine.0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    assert_eq!(sent["queued"], true);
+
+    // Unpairing forgets what was collected.
+    let mirrored = crew
+        .dir
+        .path()
+        .join("mirror")
+        .join(overview["hub"]["id"].as_str().unwrap());
+    assert!(mirrored.exists());
+    let (status, _) = call(
+        &crew,
+        "DELETE",
+        &format!("/api/share/peers/{owner_on_crew}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!mirrored.exists());
+    relay.shutdown().await;
+}

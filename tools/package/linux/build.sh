@@ -33,12 +33,13 @@ echo "==> interface"
 echo "==> daemon (features: $FEATURES) and MCP server"
 cargo build --release --locked -p tessera-server --features "$FEATURES"
 cargo build --release --locked -p tessera-mcp
+cargo build --release --locked -p tessera-relay
 
 echo "==> assembling $NAME"
 rm -rf "$OUT" "$OUT.tar.gz"
 mkdir -p "$OUT/bin" "$OUT/share" "$OUT/licenses"
-cp target/release/tessera-server target/release/tessera-mcp "$OUT/bin/"
-strip "$OUT/bin/tessera-server" "$OUT/bin/tessera-mcp" 2>/dev/null || true
+cp target/release/tessera-server target/release/tessera-mcp target/release/tessera-relay "$OUT/bin/"
+strip "$OUT/bin/tessera-server" "$OUT/bin/tessera-mcp" "$OUT/bin/tessera-relay" 2>/dev/null || true
 # The daemon looks for its interface beside itself.
 cp -R apps/desktop/dist "$OUT/bin/ui"
 cp "$SRC/tessera" "$SRC/install.sh" "$SRC/uninstall.sh" "$SRC/README.txt" "$OUT/"

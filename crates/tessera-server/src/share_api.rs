@@ -8,6 +8,12 @@
 //! Every answer about *outgoing* shares is local. Every *incoming* one is a
 //! live question to the other hub, decided there by its owner's rules; a
 //! refusal comes back in their words, as a 403.
+//!
+//! **When the other hub is offline,** incoming answers come from what it
+//! last left on its relay, collected into this library's mirror — marked
+//! `offline` with when it was collected, so the screen never passes an old
+//! answer off as a live one. A contribution is left in its inbox instead,
+//! and marked `queued`.
 
 use std::sync::Arc;
 
@@ -15,13 +21,13 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumId, AlbumStore, ContentLevel, MemoryLevel, Peer, PeerId, PhotoId, Role, ShareId,
-    ShareStore, VaultStore,
+    AlbumId, AlbumStore, ContentLevel, MemoryLevel, Peer, PeerId, PhotoId, RelayStore, Role,
+    ShareId, ShareStore, VaultStore,
 };
 use tessera_share::{Hub, ShareError, Size};
 use tessera_store::SqliteStore;
@@ -33,6 +39,8 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/share", get(overview))
         .route("/api/share/invites", post(invite))
+        .route("/api/share/relay", put(set_relay))
+        .route("/api/share/relay/sync", post(sync_now))
         .route("/api/share/pair", post(pair))
         .route("/api/share/peers/:id", delete(unpair))
         .route("/api/share/peers/:id/audit", get(audit))
@@ -131,11 +139,12 @@ async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
 /// This hub, its peers, and everything it has shared.
 async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
-    let (peers, shares, albums) = blocking(move || {
+    let (peers, shares, albums, relay) = blocking(move || {
         Ok((
             store.list_peers()?,
             store.list_shares()?,
             store.list_albums()?,
+            store.relay_addr()?,
         ))
     })
     .await?;
@@ -156,9 +165,41 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         .hub
         .get()
         .map(|h| json!({ "id": h.id(), "name": h.name() }));
+    let relay = json!({ "addr": relay, "status": st.relay.status() });
     Ok(Json(
-        json!({ "hub": hub, "peers": peers, "shares": shares }),
+        json!({ "hub": hub, "peers": peers, "shares": shares, "relay": relay }),
     ))
+}
+
+#[derive(Deserialize)]
+struct RelayRequest {
+    /// The relay's address or key; empty or absent to stop using one.
+    addr: Option<String>,
+}
+
+/// Set the relay this library leaves its shares on while it is offline.
+async fn set_relay(
+    State(st): State<AppState>,
+    Json(req): Json<RelayRequest>,
+) -> ApiResult<Json<Value>> {
+    let addr = req
+        .addr
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty());
+    if let Some(a) = &addr {
+        tessera_relay::parse_addr(a).map_err(|e| ShareApiError::Bad(e.to_string()))?;
+    }
+    let store = st.store.clone();
+    let saved = addr.clone();
+    blocking(move || store.set_relay_addr(saved.as_deref())).await?;
+    st.relay.nudge();
+    Ok(Json(json!({ "addr": addr })))
+}
+
+/// Publish and collect now, and say what happened.
+async fn sync_now(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    hub(&st)?;
+    Ok(Json(crate::relay_sync::turn(&st).await))
 }
 
 #[derive(Deserialize)]
@@ -192,10 +233,17 @@ async fn pair(State(st): State<AppState>, Json(req): Json<PairRequest>) -> ApiRe
 }
 
 async fn unpair(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let known = peer(&st, id).await?;
     let store = st.store.clone();
     if !blocking(move || store.unpair_peer(PeerId(id))).await? {
         return Err(ShareApiError::NotFound(format!("peer {id}")));
     }
+    // What they shared with us goes too: a peer we no longer know is not one
+    // whose albums we keep.
+    if let Some(hub) = st.hub.get() {
+        hub.mirror().forget(&known)?;
+    }
+    st.relay.nudge();
     Ok(Json(json!({ "status": "unpaired" })))
 }
 
@@ -233,6 +281,7 @@ async fn create_share(
         )
     })
     .await?;
+    st.relay.nudge();
     Ok(Json(json!({ "share": id.0 })))
 }
 
@@ -241,13 +290,42 @@ async fn revoke(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Js
     if !blocking(move || store.revoke_share(ShareId(id))).await? {
         return Err(ShareApiError::NotFound(format!("live share {id}")));
     }
+    // Taken back here at once; on the relay at the next turn, which this
+    // asks for now.
+    st.relay.nudge();
     Ok(Json(json!({ "status": "revoked" })))
+}
+
+/// Whether to answer from the mirror: only when the other hub could not be
+/// reached. A refusal is its owner's answer and stands.
+fn offline(e: &ShareError) -> bool {
+    matches!(e, ShareError::Transport(_))
 }
 
 async fn remote_shares(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let peer = peer(&st, id).await?;
-    let shares = hub(&st)?.remote_shares(&peer).await?;
-    Ok(Json(json!({ "peer": peer, "shares": shares })))
+    let hub = hub(&st)?;
+    match hub.remote_shares(&peer).await {
+        Ok(shares) => Ok(Json(
+            json!({ "peer": peer, "shares": shares, "offline": false }),
+        )),
+        Err(e) if offline(&e) => {
+            let mirror = hub.mirror();
+            let synced_at = mirror.synced_at(&peer).ok_or(e)?;
+            let shares: Vec<_> = mirror
+                .manifests(&peer)?
+                .into_iter()
+                .map(|m| m.share)
+                .collect();
+            Ok(Json(json!({
+                "peer": peer,
+                "shares": shares,
+                "offline": true,
+                "synced_at": synced_at,
+            })))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 async fn remote_list(
@@ -255,8 +333,24 @@ async fn remote_list(
     Path((id, share)): Path<(i64, i64)>,
 ) -> ApiResult<Json<Value>> {
     let peer = peer(&st, id).await?;
-    let photos = hub(&st)?.remote_list(&peer, share).await?;
-    Ok(Json(json!({ "photos": photos })))
+    let hub = hub(&st)?;
+    match hub.remote_list(&peer, share).await {
+        Ok(photos) => Ok(Json(json!({ "photos": photos, "offline": false }))),
+        Err(e) if offline(&e) => {
+            let mirror = hub.mirror();
+            let synced_at = mirror.synced_at(&peer).ok_or(e)?;
+            let manifest = mirror
+                .manifest(&peer, share)?
+                .ok_or_else(|| ShareApiError::Refused("no such share".into()))?;
+            let photos: Vec<_> = manifest.photos.into_iter().map(|p| p.photo).collect();
+            Ok(Json(json!({
+                "photos": photos,
+                "offline": true,
+                "synced_at": synced_at,
+            })))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 #[derive(Deserialize)]
@@ -264,7 +358,9 @@ struct PhotoQuery {
     size: Option<Size>,
 }
 
-/// A photo from a peer's share, streamed through — never stored here.
+/// A photo from a peer's share, streamed through — never stored here, unless
+/// it came from the peer's relay, when it is kept in the mirror with the
+/// rest of what was collected.
 async fn remote_photo(
     State(st): State<AppState>,
     Path((id, share, photo)): Path<(i64, i64, String)>,
@@ -272,7 +368,11 @@ async fn remote_photo(
 ) -> ApiResult<Response> {
     let peer = peer(&st, id).await?;
     let size = q.size.unwrap_or(Size::Thumb);
-    let bytes = hub(&st)?.fetch(&peer, share, &photo, size).await?;
+    let hub = hub(&st)?;
+    let bytes = match hub.fetch(&peer, share, &photo, size).await {
+        Err(e) if offline(&e) => hub.mirrored_fetch(&peer, share, &photo, size).await?,
+        other => other?,
+    };
     let mime = match size {
         Size::Thumb => "image/jpeg",
         // The bytes say what they are; the browser sniffs originals.
@@ -315,6 +415,15 @@ async fn contribute(
         Ok((name, std::fs::read(&path)?))
     })
     .await?;
-    let hash = hub(&st)?.contribute(&peer, share, &name, &bytes).await?;
-    Ok(Json(json!({ "photo": hash })))
+    let hub = hub(&st)?;
+    match hub.contribute(&peer, share, &name, &bytes).await {
+        Ok(hash) => Ok(Json(json!({ "photo": hash, "queued": false }))),
+        // The owner is away: leave it in their inbox, for them to import —
+        // under their rules — when they are next online.
+        Err(e) if offline(&e) && peer.relay_hint.is_some() => {
+            let hash = hub.queue_contribution(&peer, share, &name, &bytes).await?;
+            Ok(Json(json!({ "photo": hash, "queued": true })))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
