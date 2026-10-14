@@ -123,6 +123,9 @@ impl Reply {
 /// never existed.
 pub const NO_SUCH_SHARE: &str = "no such share";
 
+/// The answer to an invite redeemed by a hub already paired.
+pub const ALREADY_PAIRED: &str = "already paired";
+
 /// The refusal for a key nobody paired with.
 pub const NOT_PAIRED: &str = "this hub has not paired with you";
 
@@ -163,7 +166,17 @@ pub fn answer<S: ShareLibrary>(
     body: Vec<u8>,
 ) -> CoreResult<Reply> {
     match request {
-        Request::Pair { .. } => Ok(Reply::refused("already paired")),
+        Request::Pair { addr, .. } => {
+            // Not a second pairing — but where a hub already paired says it
+            // is now, which the transport just proved by reaching us from
+            // that key. Nothing else about the peer changes.
+            let mut reply = Reply::refused(ALREADY_PAIRED);
+            if let Some(addr) = addr {
+                store.pin_peer(&peer.endpoint, &peer.name, Some(addr))?;
+                reply.detail = "already paired; noted where they are now".into();
+            }
+            Ok(reply)
+        }
         Request::Shares => shares(store, peer),
         Request::List { share } => {
             let Some(share) = usable(store, peer, *share)? else {

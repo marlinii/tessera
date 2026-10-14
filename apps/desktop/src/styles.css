@@ -858,6 +858,21 @@ button:disabled {
   vertical-align: top;
 }
 
+.audit-more {
+  all: unset;
+  cursor: pointer;
+}
+
+.audit-more:hover {
+  color: var(--text);
+}
+
+.audit tr.audit-sub td {
+  border-top: none;
+  padding-top: 0;
+  opacity: 0.8;
+}
+
 .audit tr.denied td {
   color: var(--text);
 }

@@ -120,9 +120,11 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
         refused(stranger.hub.accept_invite(&invite).await),
         "that invite is not valid"
     );
+    // Redeemed again by the hub that paired: not a second pairing, just
+    // where it is — the same peer comes back.
     assert_eq!(
-        refused(crew.hub.accept_invite(&invite).await),
-        "already paired"
+        crew.hub.accept_invite(&invite).await.unwrap().id,
+        owner_as_seen.id
     );
 
     // A stranger is told nothing but that it is a stranger.
@@ -382,4 +384,69 @@ fn an_expired_invite_is_the_same_as_none() {
         .unwrap();
     assert!(store.redeem_invite("def", now).unwrap());
     assert!(!store.redeem_invite("def", now).unwrap(), "once only");
+}
+
+/// The same hub, back on the network after a restart — same key, same
+/// library, a new address.
+async fn restart(side: Side) -> Side {
+    side.hub.shutdown().await;
+    let key = load_or_create_key(&side.dir.path().join("hub.key")).unwrap();
+    let hub = Hub::start(
+        side.store.clone(),
+        key,
+        HubConfig {
+            name: "Office".into(),
+            places: Places {
+                thumbs: ThumbnailCache::new(side.dir.path().join("thumbs"), 256),
+                received: side.dir.path().join("received"),
+                mirror: side.dir.path().join("mirror"),
+            },
+            network: Network::Loopback,
+        },
+    )
+    .await
+    .unwrap();
+    Side { hub, ..side }
+}
+
+#[tokio::test]
+async fn a_fresh_invite_from_a_hub_already_paired_says_where_it_is_now() {
+    let owner = hub("Office").await;
+    let crew = hub("Truck 7").await;
+    let invite = owner
+        .hub
+        .invite(std::time::Duration::from_secs(60))
+        .unwrap();
+    let office = crew.hub.accept_invite(&invite).await.unwrap();
+    assert!(crew.hub.remote_shares(&office).await.is_ok());
+
+    // Restarted on a network with no address lookup, the owner is somewhere
+    // else, and the crew's dial goes nowhere — and is remembered as such.
+    let owner = restart(owner).await;
+    assert!(matches!(
+        crew.hub.remote_shares(&office).await,
+        Err(ShareError::Transport(_))
+    ));
+
+    // A new invite is the owner saying where it is: redeeming it is not
+    // refused as "already paired", and needs no wait for the memory of the
+    // failed dial to lapse.
+    let invite = owner
+        .hub
+        .invite(std::time::Duration::from_secs(60))
+        .unwrap();
+    let again = crew.hub.accept_invite(&invite).await.unwrap();
+    assert_eq!(again.id, office.id, "the same peer, not a second one");
+    assert!(crew.hub.remote_shares(&again).await.is_ok());
+    assert_eq!(crew.store.list_peers().unwrap().len(), 1);
+    // The owner, for its part, learned where the crew is now.
+    let seen = owner
+        .store
+        .peer_by_endpoint(&crew.hub.id())
+        .unwrap()
+        .unwrap();
+    assert!(seen.addr_hint.is_some());
+
+    owner.hub.shutdown().await;
+    crew.hub.shutdown().await;
 }
