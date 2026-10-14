@@ -280,11 +280,10 @@ import.
   still a stand-in. A decision for when both change.
 - **A scope cannot be edited.** Stop sharing and share again. Editing in
   place would need to say what the peer loses, and rotate keys when it does.
-- **Counting a big scope costs.** Each photo a scope selects is loaded to
-  check it may be shared: about half a second for a 50,000-photo scope
-  (the selection itself is 40 ms, and asking about one photo 30 µs). The
-  Sharing screen counts each live share, and the preview counts as the
-  owner types. Fine until someone shares a whole large library.
+- **Counting a big scope costs a little.** About 0.1 s for a share of
+  50,000 photos, the owner's "more while unlocked" count included
+  (`tests/perf.rs`). The Sharing screen counts each live share, so a dozen
+  whole-library shares would take a second to open.
 - **Sensitive photos, deliberately added.** §9.1 allows it; nothing here
   does yet.
 - **Agents search; they do not see.** A peer's agent gets hashes and facts,

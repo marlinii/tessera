@@ -291,11 +291,20 @@ pub fn holds_and_sealed<S: ShareLibrary>(
     store: &S,
     scope: &Scope,
 ) -> CoreResult<(Vec<Photo>, usize)> {
-    let now = holds(store, scope, Reach::Live)?;
-    let mut all = store.unlocked_vaults()?;
-    all.extend(scope.include.iter().filter_map(|s| s.vault));
-    let open = holds_with(store, scope, Reach::Live, &all)?.len();
-    let sealed = open.saturating_sub(now.len());
+    let unlocked = store.unlocked_vaults()?;
+    let mut now = Vec::new();
+    let mut sealed = 0;
+    // One pass over the selection: a photo held back only by a lock the
+    // scope names is counted as sealed, not looked up a second time.
+    for photo in store.scope_photos(scope)? {
+        if admits(store, scope, &photo, Reach::Live, &unlocked)? {
+            now.push(photo);
+        } else if let Some(v) = photo.vault.filter(|v| !unlocked.contains(v)) {
+            if admits(store, scope, &photo, Reach::Live, &[v])? {
+                sealed += 1;
+            }
+        }
+    }
     Ok((now, sealed))
 }
 
@@ -305,13 +314,10 @@ fn holds_with<S: ShareLibrary>(
     reach: Reach,
     unlocked: &[tessera_core::VaultId],
 ) -> CoreResult<Vec<Photo>> {
-    let unlocked = unlocked.to_vec();
     let mut out = Vec::new();
-    for id in store.scope_photos(scope)? {
-        if let Some(photo) = store.get_photo(id)? {
-            if admits(store, scope, &photo, reach, &unlocked)? {
-                out.push(photo);
-            }
+    for photo in store.scope_photos(scope)? {
+        if admits(store, scope, &photo, reach, unlocked)? {
+            out.push(photo);
         }
     }
     Ok(out)
