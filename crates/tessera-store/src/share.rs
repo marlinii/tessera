@@ -4,15 +4,16 @@
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    AlbumId, ContentLevel, Error, MemoryLevel, Peer, PeerAuditEntry, PeerId, PhotoId, RelayBlob,
-    RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Result, Role, Share,
-    ShareId, ShareStore, Timestamp,
+    AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, PhotoId,
+    RelayBlob, RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Result, Role,
+    Scope, Selection, Share, ShareId, ShareStore, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
 
 const PEER_COLUMNS: &str = "id, endpoint, name, addr_hint, paired_at, relay_hint";
-const SHARE_COLUMNS: &str = "id, album_id, peer_id, role, content, memory, created_at, revoked_at";
+const SHARE_COLUMNS: &str =
+    "id, name, scope, landing_album, peer_id, role, content, memory, created_at, revoked_at";
 const AUDIT_COLUMNS: &str = "id, peer_id, endpoint, request, share_id, allowed, detail, created_at";
 
 fn map_peer(r: &Row<'_>) -> rusqlite::Result<Peer> {
@@ -37,19 +38,128 @@ fn corrupt(what: &str, value: &str) -> rusqlite::Error {
 }
 
 fn map_share(r: &Row<'_>) -> rusqlite::Result<Share> {
-    let role: String = r.get(3)?;
-    let content: String = r.get(4)?;
-    let memory: String = r.get(5)?;
+    let scope: String = r.get(2)?;
+    let role: String = r.get(5)?;
+    let content: String = r.get(6)?;
+    let memory: String = r.get(7)?;
     Ok(Share {
         id: ShareId(r.get(0)?),
-        album: AlbumId(r.get(1)?),
-        peer: PeerId(r.get(2)?),
+        name: r.get(1)?,
+        // The same rule as the dials: a scope that does not parse is not
+        // read as anything, least of all as more than was written.
+        scope: serde_json::from_str(&scope).map_err(|_| corrupt("scope", &scope))?,
+        landing: r.get::<_, Option<i64>>(3)?.map(AlbumId),
+        peer: PeerId(r.get(4)?),
         role: Role::parse(&role).ok_or_else(|| corrupt("role", &role))?,
         content: ContentLevel::parse(&content).ok_or_else(|| corrupt("content level", &content))?,
         memory: MemoryLevel::parse(&memory).ok_or_else(|| corrupt("memory level", &memory))?,
-        created_at: Timestamp(r.get(6)?),
-        revoked_at: r.get::<_, Option<i64>>(7)?.map(Timestamp),
+        created_at: Timestamp(r.get(8)?),
+        revoked_at: r.get::<_, Option<i64>>(9)?.map(Timestamp),
     })
+}
+
+/// One selection as SQL over `photo p`: every condition it names, ANDed,
+/// with its parameters appended to `args`. `taking_in` decides which tags
+/// count — the owner's own to take a photo in, any to leave one out.
+///
+/// Each lookup is a correlated `EXISTS` on a key, never `IN (subquery)`:
+/// `one` narrows the whole thing to a single photo, and then asking about
+/// it costs a few index probes rather than building the album's or the
+/// tag's whole set — which is what every fetch of a photo asks.
+fn selection_sql(
+    sel: &Selection,
+    taking_in: bool,
+    one: Option<PhotoId>,
+    args: &mut Vec<rusqlite::types::Value>,
+) -> String {
+    use rusqlite::types::Value;
+    let mut conds = Vec::new();
+    if let Some(id) = one {
+        args.push(Value::Integer(id.0));
+        conds.push("p.id = ?".to_string());
+    }
+    if let Some(album) = sel.album {
+        args.push(Value::Integer(album.0));
+        conds.push(
+            "EXISTS (SELECT 1 FROM album_photo ap WHERE ap.album_id = ? AND ap.photo_id = p.id)"
+                .to_string(),
+        );
+    }
+    if let Some(place) = &sel.place {
+        // A town by its name, an area by its name or as the end of a longer
+        // one: `Illinois` takes in `St. Clair County, Illinois`.
+        let tail = format!(", {place}");
+        for v in [place.clone(), place.clone(), tail.clone(), tail] {
+            args.push(Value::Text(v));
+        }
+        conds.push(
+            "EXISTS (SELECT 1 FROM location l
+                      WHERE l.photo_id = p.id
+                        AND (l.place_name = ? COLLATE NOCASE
+                             OR l.admin_area = ? COLLATE NOCASE
+                             OR substr(l.admin_area, -length(?)) = ? COLLATE NOCASE))"
+                .to_string(),
+        );
+    }
+    if let Some(from) = sel.taken_from {
+        args.push(Value::Integer(from));
+        conds.push("p.taken_at >= ?".to_string());
+    }
+    if let Some(to) = sel.taken_to {
+        args.push(Value::Integer(to));
+        conds.push("p.taken_at < ?".to_string());
+    }
+    if let Some(tag) = &sel.tag {
+        args.push(Value::Text(tag.clone()));
+        conds.push(if taking_in {
+            "EXISTS (SELECT 1 FROM tag t WHERE t.photo_id = p.id AND t.tag = ? AND t.source = 'user')"
+                .to_string()
+        } else {
+            "EXISTS (SELECT 1 FROM tag t WHERE t.photo_id = p.id AND t.tag = ?)".to_string()
+        });
+    }
+    if let Some(folder) = &sel.folder {
+        // A prefix compared as text, not LIKE: a folder's name may hold `%`
+        // or `_`, and `/jobs/4` must not take in `/jobs/42`.
+        let prefix = if folder.ends_with(['/', '\\']) {
+            folder.clone()
+        } else {
+            format!("{folder}/")
+        };
+        args.push(Value::Text(prefix.clone()));
+        args.push(Value::Text(prefix));
+        conds.push("substr(p.file_path, 1, length(?)) = ?".to_string());
+    }
+    if conds.len() == usize::from(one.is_some()) {
+        // Unreachable through a normalised scope; selects nothing if not.
+        return "SELECT p.id FROM photo p WHERE 0".to_string();
+    }
+    format!("SELECT p.id FROM photo p WHERE {}", conds.join(" AND "))
+}
+
+/// A scope as one query over photo ids, optionally narrowed to one photo.
+fn scope_sql(scope: &Scope, one: Option<PhotoId>) -> (String, Vec<rusqlite::types::Value>) {
+    let mut args = Vec::new();
+    let union = |v: &[Selection], taking_in: bool, args: &mut Vec<rusqlite::types::Value>| {
+        v.iter()
+            .map(|s| selection_sql(s, taking_in, one, args))
+            .collect::<Vec<_>>()
+            .join(" UNION ")
+    };
+    let mut sql = "SELECT q.id FROM photo q WHERE q.id IN (".to_string();
+    if scope.include.is_empty() {
+        sql.push_str("SELECT NULL WHERE 0");
+    } else {
+        sql.push_str(&union(&scope.include, true, &mut args));
+    }
+    sql.push(')');
+    if !scope.exclude.is_empty() {
+        sql.push_str(" AND q.id NOT IN (");
+        sql.push_str(&union(&scope.exclude, false, &mut args));
+        sql.push(')');
+    }
+    sql.push_str(" ORDER BY COALESCE(q.taken_at, q.imported_at), q.id");
+    (sql, args)
 }
 
 fn map_audit(r: &Row<'_>) -> rusqlite::Result<PeerAuditEntry> {
@@ -181,30 +291,28 @@ impl ShareStore for SqliteStore {
         Ok(gone > 0)
     }
 
-    fn create_share(
-        &self,
-        album: AlbumId,
-        peer: PeerId,
-        role: Role,
-        content: ContentLevel,
-        memory: MemoryLevel,
-    ) -> Result<ShareId> {
+    fn create_share(&self, share: &NewShare) -> Result<ShareId> {
         if self
-            .get_peer(peer)?
+            .get_peer(share.peer)?
             .map_or(true, |p| p.endpoint.starts_with("unpaired:"))
         {
-            return Err(Error::not_found("peer", peer.0));
+            return Err(Error::not_found("peer", share.peer.0));
         }
+        let scope =
+            serde_json::to_string(&share.scope).map_err(|e| Error::InvalidData(e.to_string()))?;
         let conn = self.lock();
         conn.execute(
-            "INSERT INTO share (album_id, peer_id, role, content, memory, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO share
+               (name, scope, landing_album, peer_id, role, content, memory, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
-                album.0,
-                peer.0,
-                role.as_str(),
-                content.as_str(),
-                memory.as_str(),
+                share.name,
+                scope,
+                share.landing.map(|a| a.0),
+                share.peer.0,
+                share.role.as_str(),
+                share.content.as_str(),
+                share.memory.as_str(),
                 Timestamp::now().0
             ],
         )
@@ -212,11 +320,27 @@ impl ShareStore for SqliteStore {
             rusqlite::Error::SqliteFailure(f, _)
                 if f.code == rusqlite::ErrorCode::ConstraintViolation =>
             {
-                Error::not_found("album", album.0)
+                Error::not_found("album", share.landing.map_or(0, |a| a.0))
             }
             other => Error::storage(other),
         })?;
         Ok(ShareId(conn.last_insert_rowid()))
+    }
+
+    fn scope_photos(&self, scope: &Scope) -> Result<Vec<PhotoId>> {
+        let (sql, args) = scope_sql(scope, None);
+        self.query_all(&sql, rusqlite::params_from_iter(args), |r| {
+            Ok(PhotoId(r.get(0)?))
+        })
+    }
+
+    fn in_scope(&self, scope: &Scope, photo: PhotoId) -> Result<bool> {
+        let (sql, args) = scope_sql(scope, Some(photo));
+        Ok(!self
+            .query_all(&sql, rusqlite::params_from_iter(args), |r| {
+                r.get::<_, i64>(0)
+            })?
+            .is_empty())
     }
 
     fn get_share(&self, id: ShareId) -> Result<Option<Share>> {
@@ -333,14 +457,14 @@ impl ShareStore for SqliteStore {
 
 fn map_collection(r: &Row<'_>) -> rusqlite::Result<RelayCollection> {
     Ok(RelayCollection {
-        album: AlbumId(r.get(0)?),
+        collection: r.get(0)?,
         queue: r.get(1)?,
         naming_key: r.get(2)?,
         epoch: r.get(3)?,
     })
 }
 
-const COLLECTION_COLUMNS: &str = "album_id, queue, naming_key, epoch";
+const COLLECTION_COLUMNS: &str = "collection, queue, naming_key, epoch";
 
 impl RelayStore for SqliteStore {
     fn relay_addr(&self) -> Result<Option<String>> {
@@ -379,17 +503,17 @@ impl RelayStore for SqliteStore {
 
     fn relay_collections(&self) -> Result<Vec<RelayCollection>> {
         self.query_all(
-            &format!("SELECT {COLLECTION_COLUMNS} FROM relay_collection ORDER BY album_id"),
+            &format!("SELECT {COLLECTION_COLUMNS} FROM relay_collection ORDER BY collection"),
             [],
             map_collection,
         )
     }
 
-    fn relay_collection(&self, album: AlbumId) -> Result<Option<RelayCollection>> {
+    fn relay_collection(&self, collection: &str) -> Result<Option<RelayCollection>> {
         self.lock()
             .query_row(
-                &format!("SELECT {COLLECTION_COLUMNS} FROM relay_collection WHERE album_id = ?1"),
-                [album.0],
+                &format!("SELECT {COLLECTION_COLUMNS} FROM relay_collection WHERE collection = ?1"),
+                [collection],
                 map_collection,
             )
             .optional()
@@ -398,7 +522,7 @@ impl RelayStore for SqliteStore {
 
     fn start_relay_collection(
         &self,
-        album: AlbumId,
+        collection: &str,
         queue: &str,
         naming_key: &[u8],
         preview_key: &[u8],
@@ -407,19 +531,19 @@ impl RelayStore for SqliteStore {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;
         tx.execute(
-            "INSERT INTO relay_collection (album_id, queue, naming_key, epoch) VALUES (?1, ?2, ?3, 1)",
-            params![album.0, queue, naming_key],
+            "INSERT INTO relay_collection (collection, queue, naming_key, epoch) VALUES (?1, ?2, ?3, 1)",
+            params![collection, queue, naming_key],
         )
         .map_err(Error::storage)?;
         tx.execute(
-            "INSERT INTO relay_epoch (album_id, epoch, preview_key, original_key, created_at)
+            "INSERT INTO relay_epoch (collection, epoch, preview_key, original_key, created_at)
              VALUES (?1, 1, ?2, ?3, ?4)",
-            params![album.0, preview_key, original_key, Timestamp::now().0],
+            params![collection, preview_key, original_key, Timestamp::now().0],
         )
         .map_err(Error::storage)?;
         tx.commit().map_err(Error::storage)?;
         Ok(RelayCollection {
-            album,
+            collection: collection.to_string(),
             queue: queue.to_string(),
             naming_key: naming_key.to_vec(),
             epoch: 1,
@@ -428,7 +552,7 @@ impl RelayStore for SqliteStore {
 
     fn rotate_relay_collection(
         &self,
-        album: AlbumId,
+        collection: &str,
         preview_key: &[u8],
         original_key: &[u8],
     ) -> Result<i64> {
@@ -436,16 +560,16 @@ impl RelayStore for SqliteStore {
         let tx = conn.transaction().map_err(Error::storage)?;
         let epoch: i64 = tx
             .query_row(
-                "UPDATE relay_collection SET epoch = epoch + 1 WHERE album_id = ?1 RETURNING epoch",
-                [album.0],
+                "UPDATE relay_collection SET epoch = epoch + 1 WHERE collection = ?1 RETURNING epoch",
+                [collection],
                 |r| r.get(0),
             )
             .map_err(Error::storage)?;
         tx.execute(
-            "INSERT INTO relay_epoch (album_id, epoch, preview_key, original_key, created_at)
+            "INSERT INTO relay_epoch (collection, epoch, preview_key, original_key, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
-                album.0,
+                collection,
                 epoch,
                 preview_key,
                 original_key,
@@ -453,17 +577,20 @@ impl RelayStore for SqliteStore {
             ],
         )
         .map_err(Error::storage)?;
-        tx.execute("DELETE FROM relay_holder WHERE album_id = ?1", [album.0])
-            .map_err(Error::storage)?;
+        tx.execute(
+            "DELETE FROM relay_holder WHERE collection = ?1",
+            [collection],
+        )
+        .map_err(Error::storage)?;
         tx.commit().map_err(Error::storage)?;
         Ok(epoch)
     }
 
-    fn relay_epochs(&self, album: AlbumId) -> Result<Vec<RelayEpoch>> {
+    fn relay_epochs(&self, collection: &str) -> Result<Vec<RelayEpoch>> {
         self.query_all(
             "SELECT epoch, preview_key, original_key FROM relay_epoch
-             WHERE album_id = ?1 ORDER BY epoch",
-            [album.0],
+             WHERE collection = ?1 ORDER BY epoch",
+            [collection],
             |r| {
                 Ok(RelayEpoch {
                     epoch: r.get(0)?,
@@ -474,10 +601,10 @@ impl RelayStore for SqliteStore {
         )
     }
 
-    fn relay_holders(&self, album: AlbumId) -> Result<Vec<RelayHolder>> {
+    fn relay_holders(&self, collection: &str) -> Result<Vec<RelayHolder>> {
         self.query_all(
-            "SELECT endpoint, content FROM relay_holder WHERE album_id = ?1 ORDER BY endpoint",
-            [album.0],
+            "SELECT endpoint, content FROM relay_holder WHERE collection = ?1 ORDER BY endpoint",
+            [collection],
             |r| {
                 let content: String = r.get(1)?;
                 Ok(RelayHolder {
@@ -489,25 +616,28 @@ impl RelayStore for SqliteStore {
         )
     }
 
-    fn set_relay_holders(&self, album: AlbumId, holders: &[RelayHolder]) -> Result<()> {
+    fn set_relay_holders(&self, collection: &str, holders: &[RelayHolder]) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;
-        tx.execute("DELETE FROM relay_holder WHERE album_id = ?1", [album.0])
-            .map_err(Error::storage)?;
+        tx.execute(
+            "DELETE FROM relay_holder WHERE collection = ?1",
+            [collection],
+        )
+        .map_err(Error::storage)?;
         for h in holders {
             tx.execute(
-                "INSERT INTO relay_holder (album_id, endpoint, content) VALUES (?1, ?2, ?3)",
-                params![album.0, h.endpoint, h.content.as_str()],
+                "INSERT INTO relay_holder (collection, endpoint, content) VALUES (?1, ?2, ?3)",
+                params![collection, h.endpoint, h.content.as_str()],
             )
             .map_err(Error::storage)?;
         }
         tx.commit().map_err(Error::storage)
     }
 
-    fn relay_blobs(&self, album: AlbumId) -> Result<Vec<RelayBlob>> {
+    fn relay_blobs(&self, collection: &str) -> Result<Vec<RelayBlob>> {
         self.query_all(
-            "SELECT name, epoch, digest, size FROM relay_blob WHERE album_id = ?1",
-            [album.0],
+            "SELECT name, epoch, digest, size FROM relay_blob WHERE collection = ?1",
+            [collection],
             |r| {
                 Ok(RelayBlob {
                     name: r.get(0)?,
@@ -519,13 +649,13 @@ impl RelayStore for SqliteStore {
         )
     }
 
-    fn record_relay_blob(&self, album: AlbumId, blob: &RelayBlob) -> Result<()> {
+    fn record_relay_blob(&self, collection: &str, blob: &RelayBlob) -> Result<()> {
         self.lock()
             .execute(
-                "INSERT OR REPLACE INTO relay_blob (album_id, name, epoch, digest, size)
+                "INSERT OR REPLACE INTO relay_blob (collection, name, epoch, digest, size)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
-                    album.0,
+                    collection,
                     blob.name,
                     blob.epoch,
                     blob.digest,
@@ -536,17 +666,17 @@ impl RelayStore for SqliteStore {
         Ok(())
     }
 
-    fn forget_relay_blob(&self, album: AlbumId, name: &str) -> Result<()> {
+    fn forget_relay_blob(&self, collection: &str, name: &str) -> Result<()> {
         self.lock()
             .execute(
-                "DELETE FROM relay_blob WHERE album_id = ?1 AND name = ?2",
-                params![album.0, name],
+                "DELETE FROM relay_blob WHERE collection = ?1 AND name = ?2",
+                params![collection, name],
             )
             .map_err(Error::storage)?;
         Ok(())
     }
 
-    fn forget_relay_collection(&self, album: AlbumId) -> Result<()> {
+    fn forget_relay_collection(&self, collection: &str) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;
         for table in [
@@ -556,8 +686,8 @@ impl RelayStore for SqliteStore {
             "relay_collection",
         ] {
             tx.execute(
-                &format!("DELETE FROM {table} WHERE album_id = ?1"),
-                [album.0],
+                &format!("DELETE FROM {table} WHERE collection = ?1"),
+                [collection],
             )
             .map_err(Error::storage)?;
         }

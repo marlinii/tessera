@@ -1567,6 +1567,83 @@ button.danger {
   padding: 4px 0;
 }
 
+/* The scope of a new share: rows of conditions, then the dials. */
+.share-new {
+  flex-direction: column;
+  align-items: stretch;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.scope-h {
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.scope-row,
+.scope-cond,
+.scope-more,
+.share-dials-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scope-cond {
+  background: var(--panel-2);
+  border-radius: 6px;
+  padding: 2px 4px 2px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.share-new input {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  color-scheme: dark;
+}
+
+.scope-cond input {
+  min-width: 0;
+  width: 150px;
+  padding: 4px 6px;
+}
+
+.scope-cond input[type='month'] {
+  width: auto;
+}
+
+.scope-x {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.scope-more button {
+  font-size: 12px;
+}
+
+.share-name {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.share-scope {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .share-album {
   font-weight: 600;
 }

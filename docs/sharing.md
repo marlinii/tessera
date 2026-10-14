@@ -21,8 +21,8 @@ invented invite all get the same answer.
 
 ## What a peer can have
 
-Default deny. A **share** grants one album to one peer with the three dials
-of §9.2:
+Default deny. A **share** grants a scope of photos to one peer with the
+three dials of §9.2:
 
 | Dial | Values | What it decides |
 |---|---|---|
@@ -37,19 +37,70 @@ it is asked (`policy.rs`, Design Law 5):
 2. **Which share.** Only the peer it was granted to, only until it is
    revoked. Revoked, someone else's and never-existed are one answer — *no
    such share* — so a peer learns nothing about what else the hub holds.
-3. **Which photos.** The album, less anything in a vault, anything tiered
-   sensitive, and anything no longer in the library. Those are not refused;
-   they are absent — not listed, not counted, and not fetchable by hash
-   (spec §9.5). Photos are named between hubs by content hash, never by the
-   owner's row ids.
+3. **Which photos.** What the scope selects (below), less anything in a
+   vault, anything tiered sensitive, and anything no longer in the library
+   — no scope reaches past that. Those are not refused; they are absent —
+   not listed, not counted, and not fetchable by hash (spec §9.5). Photos
+   are named between hubs by content hash, never by the owner's row ids.
 4. **How much of each.** By the dials. Face and person data is never sent at
    any level (Design Law 7); nothing in the sharing path reads the face layer.
    A stand-in's placeholder caption is never sent as a description.
 5. **What they may add.** A contributing peer's photo is written under
-   `received/peer-{id}/`, imported like any other, added to the shared album
-   and recorded as theirs. Bytes the owner already holds are *not* pulled
-   into the album: a photo of the owner's own does not start travelling to
-   every member of a share because someone uploaded the same file.
+   `received/peer-{id}/`, imported like any other, added to the share's
+   landing album and recorded as theirs. Bytes the owner already holds are
+   *not* pulled into the album: a photo of the owner's own does not start
+   travelling to every member of a share because someone uploaded the same
+   file.
+
+### Scope
+
+A scope is **selections taken in, less selections left out** (`Scope`,
+`Selection` in `tessera-core`). A selection names any of: an album, a place,
+a span of capture time, a tag, a folder — and every condition it names must
+hold. Selections add up; any exclusion wins over every inclusion.
+
+| Share | Scope |
+|---|---|
+| The Job 42 album | `+ album 42` |
+| Belleville in May 2024 | `+ place Belleville, taken May 2024` |
+| Job 42, and anything tagged *crew* | `+ album 42` `+ tag crew` |
+| Missouri, but not what is tagged *private* | `+ place Missouri` `− tag private` |
+
+- **A place** matches a town by name, or an area by name or as the end of a
+  longer one: `Illinois` takes in `St. Clair County, Illinois`. Case does
+  not matter.
+- **Dates** are capture time, from inclusive, to exclusive. A photo with no
+  capture time is in no date range.
+- **A tag** takes a photo *in* only if it is one of the owner's own tags. A
+  detector's guess does not widen what leaves the hub. To leave a photo
+  *out*, any tag is enough: excluding more is the safe direction.
+- **A folder** is a path prefix compared as text: `/jobs/4` does not take in
+  `/jobs/42`, and `%` or `_` in a folder name mean nothing special.
+- **People-clusters**, which §9.2 also names, are not offered. Choosing
+  photos by who is in them would read the face layer, and nothing in the
+  sharing path does (Design Law 7). That is its own decision.
+
+A scope is decided **when the peer asks**, not when the share is granted. A
+photo that comes to match (a new Belleville photo, a tag added) is in the
+share from then on, and one that stops matching is gone from it, list and
+fetch alike. The owner's preview says so: "*n* photos now, and whatever else
+comes to match."
+
+**The peer never sees the scope.** It sees the share's **name**: the owner's
+words, or one made up from what the scope takes in (album names, places,
+tags, a folder's last part, a span of months). The made-up name never
+mentions what is left out, and never a whole path. Exclusions would say what
+is being kept back, and folders where things live.
+
+**Contributions land in an album.** A share that takes contributions needs
+one, and it must be an album the scope takes in, or what a peer adds would
+vanish from the share it was added to. When the owner does not say which,
+it is the first album the scope takes in. A share with no album in its
+scope cannot take contributions, and granting one says so.
+
+`policy::grant` is the one way a share is made: it tidies the scope (trims,
+lower-cases tags, drops a folder's trailing `/`), refuses one that takes
+nothing in, checks every album it names exists, and settles the landing.
 
 **Revocation** takes effect on the next request. What the peer already
 received stays with them — that is cryptographic reality, not a bug, and the
@@ -78,8 +129,10 @@ sharing; the endpoints then answer 503 and say so, and nothing else is
 affected.
 
 The owner's endpoints are under `/api/share` (`share_api.rs`): invite, pair,
-unpair, share an album on the three dials, stop sharing, read a peer's
-audit — and, the other way, ask a peer what it shares, look through it
+unpair, share a scope on the three dials (`POST /api/share/shares` takes
+`scope`, or `album` as shorthand for a scope of one), see what a scope would
+share before granting it (`POST /api/share/preview`: how many photos, and
+the name the peer would see), stop sharing, read a peer's audit — and, the other way, ask a peer what it shares, look through it
 (photos stream through this daemon and are not stored), and send photos
 into it. A refusal from the other hub comes back as a 403 in its owner's
 words. The **Sharing** screen does all of it.
@@ -109,9 +162,13 @@ changes):
   by the owner. It is exactly what a live list would answer, through the
   same `policy` code: vaulted, sensitive and missing photos are absent, and
   the memory dial decides what is said about the rest.
-- each photo **once**, in the album's queue, sealed under the album's
-  **collection key** and named by a hash keyed with a secret only the owner
-  holds, so the relay cannot test a content hash it knows. Previews and
+- each photo **once** per **collection** — the photos of one scope, however
+  many shares hold it, filed under the scope's canonical key — in the
+  collection's queue, sealed under its **collection key** and named by a
+  hash keyed with a secret only the owner holds, so the relay cannot test a
+  content hash it knows. A collection is one scope, never one album: a peer
+  given part of an album must not hold keys that open the rest of it, so a
+  narrower share of the same album is sealed again under keys of its own. Previews and
   originals have **separate keys**: a previews-only peer cannot open an
   original even if it fetches one.
 - the collection keys themselves travel inside each manifest — the preview
@@ -119,7 +176,7 @@ changes):
   those whose share carries originals.
 
 **Rotation.** When a peer loses a share, or drops from originals to
-previews, the album starts a new **epoch** with new keys; the relay is told
+previews, the collection starts a new **epoch** with new keys; the relay is told
 to stop serving that peer, and whatever is added afterwards is sealed under
 keys it never held. Peers still entitled are handed every epoch's keys. What
 the revoked peer already collected stays with it — the same cryptographic
@@ -168,10 +225,18 @@ import.
 - **Rotation does not reseal what is already there.** Photos sealed under an
   old epoch stay under it; a revoked peer that kept those keys and colludes
   with the relay could read photos it had access to anyway.
-- **Scopes beyond one album.** People, places, date ranges, tags and folders,
-  and exclusions, from §9.2.
-- **Shared vaults.** A vault records who it is shared with; album shares
-  never carry vaulted photos at all. Carrying a shared vault is its own
+- **People in a scope.** Choosing photos by person reads the face layer,
+  which the sharing path never does (Design Law 7) — and the detector is
+  still a stand-in. A decision for when both change.
+- **A scope cannot be edited.** Stop sharing and share again. Editing in
+  place would need to say what the peer loses, and rotate keys when it does.
+- **Counting a big scope costs.** Each photo a scope selects is loaded to
+  check it may be shared: about half a second for a 50,000-photo scope
+  (the selection itself is 40 ms, and asking about one photo 30 µs). The
+  Sharing screen counts each live share, and the preview counts as the
+  owner types. Fine until someone shares a whole large library.
+- **Shared vaults.** A vault records who it is shared with; shares never
+  carry vaulted photos at all. Carrying a shared vault is its own
   slice, and has to keep the rule that a peer it is not shared with is never
   told it exists.
 - **Sensitive photos, deliberately added.** §9.1 allows it; nothing here

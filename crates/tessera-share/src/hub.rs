@@ -64,8 +64,11 @@ pub fn load_or_create_key(path: &Path) -> Result<SecretKey, ShareError> {
 pub struct RemoteShare {
     /// The share's id on the owner's hub.
     pub id: i64,
-    /// The album's name there.
-    pub album: Option<String>,
+    /// What the owner called it — all a peer is told of its scope. Read
+    /// from `album` too, which is what a share was named by before scopes,
+    /// and what a mirror collected then still says.
+    #[serde(alias = "album")]
+    pub name: Option<String>,
     /// What we may do.
     pub role: Role,
     /// How much of the pixels we get.

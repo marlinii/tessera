@@ -114,13 +114,191 @@ impl Role {
     }
 }
 
-/// A grant of one album to one peer.
+/// One kind of photo a share takes in, or leaves out: every condition given
+/// must hold (spec §9.2). "Belleville in May 2024" is one selection; "the
+/// Job 42 album, and anything tagged *crew*" is two.
+///
+/// People-clusters, which §9.2 also names, are not here: choosing photos by
+/// who is in them reads the face layer, and nothing in the sharing path
+/// does (Design Law 7). That is its own decision, made when it is needed.
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Selection {
+    /// In this album.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album: Option<AlbumId>,
+    /// Filed under this town, or this area (`Illinois` takes in
+    /// `St. Clair County, Illinois`). Case does not matter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// Taken at or after this time, ms. A photo with no capture time is
+    /// never inside a date range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_from: Option<i64>,
+    /// Taken before this time, ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_to: Option<i64>,
+    /// Carrying this tag. To take a photo *in*, only the owner's own tags
+    /// count — a detector's guess does not widen what leaves the hub. To
+    /// leave one *out*, any tag does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    /// Somewhere under this folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+impl Selection {
+    /// Everything in one album.
+    pub fn album(album: AlbumId) -> Self {
+        Selection {
+            album: Some(album),
+            ..Selection::default()
+        }
+    }
+
+    /// The same selection, tidied: text trimmed, tags lower-cased, a
+    /// folder without its trailing separator. Refuses one that names
+    /// nothing, or a range that ends before it starts.
+    pub fn normalised(&self) -> std::result::Result<Self, String> {
+        let text = |v: &Option<String>| {
+            v.as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        };
+        let folder = text(&self.folder).map(|f| {
+            let trimmed = f.trim_end_matches(['/', '\\']);
+            if trimmed.is_empty() {
+                f[..1].to_string()
+            } else {
+                trimmed.to_string()
+            }
+        });
+        let out = Selection {
+            album: self.album,
+            place: text(&self.place),
+            taken_from: self.taken_from,
+            taken_to: self.taken_to,
+            tag: text(&self.tag).map(|t| t.to_lowercase()),
+            folder,
+        };
+        if out == Selection::default() {
+            return Err("a selection has to name something".into());
+        }
+        if let (Some(from), Some(to)) = (out.taken_from, out.taken_to) {
+            if to <= from {
+                return Err("a date range has to end after it starts".into());
+            }
+        }
+        Ok(out)
+    }
+
+    /// One line naming exactly what this selects, in a fixed order, so two
+    /// selections that choose the same photos read the same.
+    fn key(&self) -> String {
+        fn esc(v: &str) -> String {
+            v.replace('\\', "\\\\")
+                .replace(';', "\\;")
+                .replace('\n', "\\n")
+        }
+        let mut parts = Vec::new();
+        if let Some(a) = self.album {
+            parts.push(format!("album={}", a.0));
+        }
+        if let Some(p) = &self.place {
+            parts.push(format!("place={}", esc(&p.to_lowercase())));
+        }
+        if let Some(t) = self.taken_from {
+            parts.push(format!("from={t}"));
+        }
+        if let Some(t) = self.taken_to {
+            parts.push(format!("to={t}"));
+        }
+        if let Some(t) = &self.tag {
+            parts.push(format!("tag={}", esc(t)));
+        }
+        if let Some(f) = &self.folder {
+            parts.push(format!("folder={}", esc(f)));
+        }
+        parts.join(";")
+    }
+}
+
+/// What a share holds: every photo any `include` selection takes in, less
+/// every photo any `exclude` selection names (spec §9.2) — and, beneath
+/// that and never overridden by it, less everything held back from sharing
+/// at all (vaulted, sensitive, gone).
+#[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Scope {
+    /// Taken in.
+    pub include: Vec<Selection>,
+    /// Left out, whatever took it in.
+    #[serde(default)]
+    pub exclude: Vec<Selection>,
+}
+
+impl Scope {
+    /// One album, nothing left out — what every share was before scopes.
+    pub fn album(album: AlbumId) -> Self {
+        Scope {
+            include: vec![Selection::album(album)],
+            exclude: Vec::new(),
+        }
+    }
+
+    /// The same scope, tidied. Refuses one that takes nothing in.
+    pub fn normalised(&self) -> std::result::Result<Self, String> {
+        let tidy = |v: &[Selection]| {
+            v.iter()
+                .map(Selection::normalised)
+                .collect::<std::result::Result<Vec<_>, String>>()
+        };
+        let out = Scope {
+            include: tidy(&self.include)?,
+            exclude: tidy(&self.exclude)?,
+        };
+        if out.include.is_empty() {
+            return Err("a share has to take something in".into());
+        }
+        Ok(out)
+    }
+
+    /// A name for exactly the photos this scope holds: two shares with the
+    /// same key hold the same photos, and only then. It is what a relay
+    /// collection is filed under, so photos are sealed once per set of
+    /// photos — never under keys a peer holds for a smaller set.
+    pub fn key(&self) -> String {
+        let lines = |sign: char, v: &[Selection]| {
+            let mut l: Vec<String> = v.iter().map(|s| format!("{sign}{}", s.key())).collect();
+            l.sort();
+            l.dedup();
+            l
+        };
+        let mut out = lines('+', &self.include);
+        out.extend(lines('-', &self.exclude));
+        out.join("\n")
+    }
+
+    /// The albums it takes photos in from.
+    pub fn albums(&self) -> impl Iterator<Item = AlbumId> + '_ {
+        self.include.iter().filter_map(|s| s.album)
+    }
+}
+
+/// A grant of a scope of photos to one peer.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Share {
     /// Row identity.
     pub id: ShareId,
-    /// The album shared.
-    pub album: AlbumId,
+    /// What the peer sees it called. The owner's words: the scope itself
+    /// never leaves the hub, since its exclusions and folders would say
+    /// what is being kept back, and where.
+    pub name: String,
+    /// Which photos.
+    pub scope: Scope,
+    /// The album a contributing peer's photos are added to, when there is
+    /// one. Always one the scope takes in, so what they add is in the share.
+    pub landing: Option<AlbumId>,
     /// Who it is shared with.
     pub peer: PeerId,
     /// What they may do.
@@ -133,6 +311,26 @@ pub struct Share {
     pub created_at: Timestamp,
     /// When it was taken back, if it was.
     pub revoked_at: Option<Timestamp>,
+}
+
+/// A share to grant.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NewShare {
+    /// What the peer sees it called.
+    pub name: String,
+    /// Which photos.
+    pub scope: Scope,
+    /// Where contributions go; required for a contributing role, and must
+    /// be an album the scope takes in.
+    pub landing: Option<AlbumId>,
+    /// Who.
+    pub peer: PeerId,
+    /// The three dials.
+    pub role: Role,
+    /// See [`Share::content`].
+    pub content: ContentLevel,
+    /// See [`Share::memory`].
+    pub memory: MemoryLevel,
 }
 
 /// One request a peer made, and what became of it.
@@ -181,15 +379,15 @@ pub trait ShareStore {
     /// given outlives the pairing. `false` if there was no such peer.
     fn unpair_peer(&self, id: PeerId) -> Result<bool>;
 
-    /// Share an album with a peer.
-    fn create_share(
-        &self,
-        album: AlbumId,
-        peer: PeerId,
-        role: Role,
-        content: ContentLevel,
-        memory: MemoryLevel,
-    ) -> Result<ShareId>;
+    /// Grant a share. Checks the peer; the scope is stored as given.
+    fn create_share(&self, share: &NewShare) -> Result<ShareId>;
+
+    /// The photos a scope selects, oldest first — before anything is held
+    /// back from sharing; that is the policy's to decide, not storage's.
+    fn scope_photos(&self, scope: &Scope) -> Result<Vec<PhotoId>>;
+
+    /// Whether a scope selects one photo.
+    fn in_scope(&self, scope: &Scope, photo: PhotoId) -> Result<bool>;
 
     /// A share by id, revoked or not.
     fn get_share(&self, id: ShareId) -> Result<Option<Share>>;
@@ -227,12 +425,13 @@ pub trait ShareStore {
     fn recent_peer_audit(&self, limit: usize) -> Result<Vec<PeerAuditEntry>>;
 }
 
-/// An album shared through a relay: its queue there, and the key that names
-/// its photos without revealing their content hashes to the relay.
+/// A set of photos shared through a relay: its queue there, and the key
+/// that names its photos without revealing their content hashes to the
+/// relay. One per [`Scope::key`], however many shares hold that scope.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RelayCollection {
-    /// The album.
-    pub album: AlbumId,
+    /// The scope's key.
+    pub collection: String,
     /// The queue's name on the relay — random, so it says nothing either.
     pub queue: String,
     /// Keys the names of photos in the queue.
@@ -254,7 +453,7 @@ pub struct RelayEpoch {
     pub original_key: Vec<u8>,
 }
 
-/// A hub that was handed an album's current keys, and which of them. Kept
+/// A hub that was handed a collection's current keys, and which of them. Kept
 /// by key, not by peer row: a peer that is unpaired loses its row's key, and
 /// this is how the next publish knows whom to shut out and what to rotate.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -291,7 +490,7 @@ pub struct RelayManifest {
 }
 
 /// What the owner's hub remembers about sharing through a relay: which
-/// albums it keeps there, under which keys, who holds them, and what it has
+/// collections it keeps there, under which keys, who holds them, and what it has
 /// already put there. Owner-side only; the relay remembers none of this in
 /// a form it can read.
 pub trait RelayStore {
@@ -304,16 +503,16 @@ pub trait RelayStore {
     /// Remember the relay a peer said it uses.
     fn set_peer_relay(&self, peer: PeerId, relay: Option<&str>) -> Result<()>;
 
-    /// Every album kept on the relay.
+    /// Every collection kept on the relay.
     fn relay_collections(&self) -> Result<Vec<RelayCollection>>;
 
-    /// One album's, if it is kept there.
-    fn relay_collection(&self, album: AlbumId) -> Result<Option<RelayCollection>>;
+    /// One collection, if it is kept there.
+    fn relay_collection(&self, collection: &str) -> Result<Option<RelayCollection>>;
 
-    /// Begin keeping an album on the relay, at epoch 1 with these keys.
+    /// Begin keeping a collection on the relay, at epoch 1 with these keys.
     fn start_relay_collection(
         &self,
-        album: AlbumId,
+        collection: &str,
         queue: &str,
         naming_key: &[u8],
         preview_key: &[u8],
@@ -324,31 +523,31 @@ pub trait RelayStore {
     /// old keys holds none of the new ones until they are handed out again.
     fn rotate_relay_collection(
         &self,
-        album: AlbumId,
+        collection: &str,
         preview_key: &[u8],
         original_key: &[u8],
     ) -> Result<i64>;
 
-    /// Every epoch's keys for an album, oldest first.
-    fn relay_epochs(&self, album: AlbumId) -> Result<Vec<RelayEpoch>>;
+    /// Every epoch's keys for a collection, oldest first.
+    fn relay_epochs(&self, collection: &str) -> Result<Vec<RelayEpoch>>;
 
-    /// Who holds an album's current keys.
-    fn relay_holders(&self, album: AlbumId) -> Result<Vec<RelayHolder>>;
+    /// Who holds a collection's current keys.
+    fn relay_holders(&self, collection: &str) -> Result<Vec<RelayHolder>>;
 
-    /// Replace who holds an album's current keys.
-    fn set_relay_holders(&self, album: AlbumId, holders: &[RelayHolder]) -> Result<()>;
+    /// Replace who holds a collection's current keys.
+    fn set_relay_holders(&self, collection: &str, holders: &[RelayHolder]) -> Result<()>;
 
-    /// The photos already on the relay for an album.
-    fn relay_blobs(&self, album: AlbumId) -> Result<Vec<RelayBlob>>;
+    /// The photos already on the relay for a collection.
+    fn relay_blobs(&self, collection: &str) -> Result<Vec<RelayBlob>>;
 
     /// Record that a photo is on the relay.
-    fn record_relay_blob(&self, album: AlbumId, blob: &RelayBlob) -> Result<()>;
+    fn record_relay_blob(&self, collection: &str, blob: &RelayBlob) -> Result<()>;
 
     /// Forget a photo taken off the relay.
-    fn forget_relay_blob(&self, album: AlbumId, name: &str) -> Result<()>;
+    fn forget_relay_blob(&self, collection: &str, name: &str) -> Result<()>;
 
-    /// Forget an album entirely: its keys, holders and photos.
-    fn forget_relay_collection(&self, album: AlbumId) -> Result<()>;
+    /// Forget a collection entirely: its keys, holders and photos.
+    fn forget_relay_collection(&self, collection: &str) -> Result<()>;
 
     /// Every manifest left on the relay.
     fn relay_manifests(&self) -> Result<Vec<RelayManifest>>;

@@ -13,23 +13,27 @@
 //!    and only until it is revoked. Revoked, someone else's, and never
 //!    existed all get the same answer — *no such share* — so a peer learns
 //!    nothing about what else this hub holds.
-//! 3. **Which photos.** An album's photos, less everything the owner has put
-//!    beyond sharing: anything in a vault, anything tiered sensitive, and
-//!    anything no longer in the library. They are not refused; they are not
-//!    there — not listed, not counted, not fetchable by hash (spec §9.5).
+//! 3. **Which photos.** What the share's scope selects — albums, places,
+//!    dates, tags, folders, less its exclusions — and then less everything
+//!    the owner has put beyond sharing: anything in a vault, anything tiered
+//!    sensitive, and anything no longer in the library. No scope reaches
+//!    past that. They are not refused; they are not there — not listed, not
+//!    counted, not fetchable by hash (spec §9.5). The scope itself never
+//!    leaves the hub: the peer sees the share's name, never what it leaves
+//!    out or which folders it reads.
 //! 4. **How much of each.** The content dial decides which pixels, the
 //!    memory dial which facts. Face and person data is never sent at any
 //!    level (Design Law 7): nothing here reads the face layer at all.
 //! 5. **What they may add.** Only a contributing role may send a photo in,
-//!    and it lands in the shared album, marked with who sent it.
+//!    and it lands in the share's landing album, marked with who sent it.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore, MemoryLevel, Peer,
-    Photo, PhotoId, PhotoStatus, PhotoStore, RelayStore, Result as CoreResult, SensitivityTier,
-    Share, ShareId, ShareStore, Timestamp,
+    AlbumId, AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore,
+    MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus, PhotoStore, RelayStore,
+    Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore, Timestamp,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 
@@ -186,10 +190,17 @@ pub fn shareable(photo: &Photo) -> bool {
         )
 }
 
-/// The photos a share holds, in album order.
+/// The photos a share holds, oldest first.
 pub(crate) fn contents<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Vec<Photo>> {
+    holds(store, &share.scope)
+}
+
+/// The photos a scope would share right now, oldest first: what it selects,
+/// less everything held back from sharing. What the owner is shown before
+/// granting, and exactly what a peer would then see.
+pub fn holds<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Vec<Photo>> {
     let mut out = Vec::new();
-    for id in store.album_photos(share.album)? {
+    for id in store.scope_photos(scope)? {
         if let Some(photo) = store.get_photo(id)? {
             if shareable(&photo) {
                 out.push(photo);
@@ -199,21 +210,22 @@ pub(crate) fn contents<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<
     Ok(out)
 }
 
-pub(crate) fn describe<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Value> {
-    let album = store.get_album(share.album)?;
-    Ok(json!({
+/// A share as its peer sees it: the owner's name for it and the dials.
+/// Not the scope — its exclusions would say what is being kept back.
+pub(crate) fn describe(share: &Share) -> Value {
+    json!({
         "id": share.id.0,
-        "album": album.map(|a| a.name),
+        "name": share.name,
         "role": share.role,
         "content": share.content,
         "memory": share.memory,
-    }))
+    })
 }
 
 fn shares<S: ShareLibrary>(store: &S, peer: &Peer) -> CoreResult<Reply> {
     let mut out = Vec::new();
     for share in store.shares_for_peer(peer.id)? {
-        let mut described = describe(store, &share)?;
+        let mut described = describe(&share);
         described["photos"] = json!(contents(store, &share)?.len());
         out.push(described);
     }
@@ -268,7 +280,7 @@ fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
     let photos: Vec<Value> = entries(store, share)?.into_iter().map(|(_, e)| e).collect();
     let n = photos.len();
     Ok(Reply::ok(
-        json!({ "share": describe(store, share)?, "photos": photos }),
+        json!({ "share": describe(share), "photos": photos }),
         format!("{n} photos"),
     ))
 }
@@ -289,7 +301,7 @@ fn fetch<S: ShareLibrary>(
     let Some(found) = store.find_by_content_hash(&hash)? else {
         return Ok(Reply::refused(GONE));
     };
-    if !shareable(&found) || !store.album_photos(share.album)?.contains(&found.id) {
+    if !shareable(&found) || !store.in_scope(&share.scope, found.id)? {
         return Ok(Reply::refused(GONE));
     }
     let allowed = match size {
@@ -334,9 +346,9 @@ pub(crate) fn contribute<S: ShareLibrary>(
     filename: &str,
     body: Vec<u8>,
 ) -> CoreResult<Reply> {
-    if !share.role.may_contribute() {
+    let Some(landing) = share.landing.filter(|_| share.role.may_contribute()) else {
         return Ok(Reply::refused("this share does not take contributions"));
-    }
+    };
     if body.is_empty() {
         return Ok(Reply::refused("nothing was sent"));
     }
@@ -381,7 +393,7 @@ pub(crate) fn contribute<S: ShareLibrary>(
             if let Some(existing) = existing {
                 if shareable(&existing) && store.contributed_by(existing.id)?.is_some() {
                     store.add_photo_to_album(
-                        share.album,
+                        landing,
                         existing.id,
                         Some(&format!("peer:{}", peer.id.0)),
                     )?;
@@ -393,9 +405,144 @@ pub(crate) fn contribute<S: ShareLibrary>(
             ));
         }
     };
-    store.add_photo_to_album(share.album, id, Some(&format!("peer:{}", peer.id.0)))?;
+    store.add_photo_to_album(landing, id, Some(&format!("peer:{}", peer.id.0)))?;
     Ok(Reply::ok(
         json!({ "photo": hash.to_string() }),
         format!("received {safe} ({} bytes)", body.len()),
     ))
+}
+
+/// What the owner asks for when granting a share.
+#[derive(Clone, Debug)]
+pub struct Grant {
+    /// The peer's name for it; made up from the scope when not given.
+    pub name: Option<String>,
+    /// Which photos.
+    pub scope: Scope,
+    /// Where contributions go; the first album the scope takes in, when a
+    /// contributing share does not say.
+    pub landing: Option<AlbumId>,
+    /// Who.
+    pub peer: tessera_core::PeerId,
+    /// The dials.
+    pub role: Role,
+    /// See [`Share::content`].
+    pub content: ContentLevel,
+    /// See [`Share::memory`].
+    pub memory: MemoryLevel,
+}
+
+/// Check a grant and store it. Every share is made through here.
+///
+/// The scope is tidied and must take something in; every album it names
+/// must exist; a contributing share needs a landing album, and that album
+/// must be one the scope takes in — or what a peer adds would vanish from
+/// the share it was added to. Refusals are `InvalidData`, in words for the
+/// owner.
+pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
+    let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
+    let scope = grant.scope.normalised().map_err(|m| invalid(&m))?;
+    for album in scope
+        .include
+        .iter()
+        .chain(&scope.exclude)
+        .filter_map(|s| s.album)
+    {
+        if store.get_album(album)?.is_none() {
+            return Err(tessera_core::Error::not_found("album", album.0));
+        }
+    }
+    let landing = match grant.landing {
+        Some(a) if !scope.albums().any(|b| b == a) => {
+            return Err(invalid(
+                "contributions have to land in an album the share takes in",
+            ))
+        }
+        Some(a) => Some(a),
+        None => scope.albums().next(),
+    };
+    if grant.role.may_contribute() && landing.is_none() {
+        return Err(invalid(
+            "a share that takes contributions needs an album for them to land in",
+        ));
+    }
+    let name = match grant
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+    {
+        Some(n) => n.to_string(),
+        None => default_name(store, &scope)?,
+    };
+    store.create_share(&NewShare {
+        name,
+        scope,
+        landing,
+        peer: grant.peer,
+        role: grant.role,
+        content: grant.content,
+        memory: grant.memory,
+    })
+}
+
+/// A name for a share made from what it takes in: album names, places,
+/// tags, the last part of a folder, a span of dates. Never what it leaves
+/// out, and never a whole path — this is what the peer reads.
+pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<String> {
+    let month = |ms: i64| {
+        let days = ms.div_euclid(86_400_000);
+        // Civil date from days since the epoch (Howard Hinnant's algorithm).
+        let z = days + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let y = yoe + era * 400 + i64::from(m <= 2);
+        const NAMES: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        format!("{} {y}", NAMES[(m - 1) as usize])
+    };
+    let mut parts = Vec::new();
+    for sel in &scope.include {
+        let mut words = Vec::new();
+        if let Some(a) = sel.album {
+            words.push(
+                store
+                    .get_album(a)?
+                    .map_or_else(|| "An album".into(), |a| a.name),
+            );
+        }
+        if let Some(p) = &sel.place {
+            words.push(p.clone());
+        }
+        if let Some(t) = &sel.tag {
+            words.push(format!("#{t}"));
+        }
+        if let Some(f) = &sel.folder {
+            let last = f
+                .rsplit(['/', '\\'])
+                .find(|p| !p.is_empty())
+                .unwrap_or("Folder");
+            words.push(last.to_string());
+        }
+        match (sel.taken_from, sel.taken_to) {
+            (Some(a), Some(b)) => {
+                let (a, b) = (month(a), month(b - 1));
+                words.push(if a == b { a } else { format!("{a} – {b}") });
+            }
+            (Some(a), None) => words.push(format!("since {}", month(a))),
+            (None, Some(b)) => words.push(format!("until {}", month(b - 1))),
+            (None, None) => {}
+        }
+        parts.push(words.join(", "));
+    }
+    Ok(if parts.is_empty() {
+        "Shared photos".into()
+    } else {
+        parts.join(" + ")
+    })
 }

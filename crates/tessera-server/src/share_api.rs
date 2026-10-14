@@ -1,7 +1,8 @@
 //! The owner's side of sharing (spec §9.2–§9.3), over HTTP.
 //!
 //! Two directions, one screen. **Outgoing:** invite a hub, pair with one,
-//! share an album with a peer on three dials, take it back, read what each
+//! share a scope of photos — albums, places, dates, tags, folders, less
+//! exclusions — with a peer on three dials, take it back, read what each
 //! peer asked for. **Incoming:** see what a peer shares with this library,
 //! look through it, and add a photo to it when the share allows.
 //!
@@ -26,8 +27,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumId, AlbumStore, ContentLevel, MemoryLevel, Peer, PeerId, PhotoId, RelayStore, Role,
-    ShareId, ShareStore, VaultStore,
+    AlbumId, ContentLevel, MemoryLevel, Peer, PeerId, PhotoId, RelayStore, Role, Scope, ShareId,
+    ShareStore, VaultStore,
 };
 use tessera_share::{Hub, ShareError, Size};
 use tessera_store::SqliteStore;
@@ -45,6 +46,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/peers/:id", delete(unpair))
         .route("/api/share/peers/:id/audit", get(audit))
         .route("/api/share/shares", post(create_share))
+        .route("/api/share/preview", post(preview))
         .route("/api/share/shares/:id", delete(revoke))
         .route("/api/share/peers/:id/remote", get(remote_shares))
         .route("/api/share/peers/:id/remote/:share", get(remote_list))
@@ -95,6 +97,7 @@ impl From<tessera_core::Error> for ShareApiError {
     fn from(e: tessera_core::Error) -> Self {
         match e {
             tessera_core::Error::NotFound { .. } => ShareApiError::NotFound(e.to_string()),
+            tessera_core::Error::InvalidData(m) => ShareApiError::Bad(m),
             other => ShareApiError::Internal(other.to_string()),
         }
     }
@@ -139,25 +142,29 @@ async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
 /// This hub, its peers, and everything it has shared.
 async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
-    let (peers, shares, albums, relay) = blocking(move || {
-        Ok((
-            store.list_peers()?,
-            store.list_shares()?,
-            store.list_albums()?,
-            store.relay_addr()?,
-        ))
+    let (peers, shares, relay) = blocking(move || {
+        let mut shares = Vec::new();
+        for s in store.list_shares()? {
+            // How many it holds now, live ones only: a revoked share holds
+            // nothing, whatever its scope would select.
+            let photos = match s.revoked_at {
+                None => Some(tessera_share::policy::holds(store.as_ref(), &s.scope)?.len()),
+                Some(_) => None,
+            };
+            shares.push((s, photos));
+        }
+        Ok((store.list_peers()?, shares, store.relay_addr()?))
     })
     .await?;
     let peers: Vec<Peer> = peers
         .into_iter()
         .filter(|p| !p.endpoint.starts_with("unpaired:"))
         .collect();
-    let name_of_album = |id: AlbumId| albums.iter().find(|a| a.id == id).map(|a| a.name.clone());
     let shares: Vec<Value> = shares
         .into_iter()
-        .map(|s| {
+        .map(|(s, photos)| {
             let mut v = serde_json::to_value(&s).unwrap_or(Value::Null);
-            v["album_name"] = json!(name_of_album(s.album));
+            v["photos"] = json!(photos);
             v
         })
         .collect();
@@ -255,11 +262,27 @@ async fn audit(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Jso
 
 #[derive(Deserialize)]
 struct NewShare {
-    album: i64,
     peer: i64,
+    /// Which photos. Or `album`, which is shorthand for a scope of one.
+    scope: Option<Scope>,
+    album: Option<i64>,
+    /// What the peer sees it called; made up from the scope if absent.
+    name: Option<String>,
+    /// Where contributions land; the first album taken in, if absent.
+    landing: Option<i64>,
     role: Role,
     content: ContentLevel,
     memory: MemoryLevel,
+}
+
+fn scope_of(scope: Option<Scope>, album: Option<i64>) -> ApiResult<Scope> {
+    match (scope, album) {
+        (Some(s), None) => Ok(s),
+        (None, Some(a)) => Ok(Scope::album(AlbumId(a))),
+        _ => Err(ShareApiError::Bad(
+            "say which photos: a scope, or an album".into(),
+        )),
+    }
 }
 
 async fn create_share(
@@ -267,22 +290,51 @@ async fn create_share(
     Json(req): Json<NewShare>,
 ) -> ApiResult<Json<Value>> {
     let peer = peer(&st, req.peer).await?;
+    let scope = scope_of(req.scope, req.album)?;
     let store = st.store.clone();
     let id = blocking(move || {
-        if store.get_album(AlbumId(req.album))?.is_none() {
-            return Err(tessera_core::Error::not_found("album", req.album));
-        }
-        store.create_share(
-            AlbumId(req.album),
-            peer.id,
-            req.role,
-            req.content,
-            req.memory,
+        tessera_share::grant(
+            store.as_ref(),
+            tessera_share::Grant {
+                name: req.name,
+                scope,
+                landing: req.landing.map(AlbumId),
+                peer: peer.id,
+                role: req.role,
+                content: req.content,
+                memory: req.memory,
+            },
         )
     })
     .await?;
     st.relay.nudge();
     Ok(Json(json!({ "share": id.0 })))
+}
+
+#[derive(Deserialize)]
+struct PreviewRequest {
+    scope: Scope,
+}
+
+/// What a scope would share right now, before it is granted: how many
+/// photos — after everything held back from sharing is taken out — a few of
+/// them to look at, and the name the peer would see if the owner gives none.
+async fn preview(
+    State(st): State<AppState>,
+    Json(req): Json<PreviewRequest>,
+) -> ApiResult<Json<Value>> {
+    let scope = req.scope.normalised().map_err(ShareApiError::Bad)?;
+    let store = st.store.clone();
+    let (photos, name) = blocking(move || {
+        let photos = tessera_share::policy::holds(store.as_ref(), &scope)?;
+        let name = tessera_share::policy::default_name(store.as_ref(), &scope)?;
+        Ok((photos, name))
+    })
+    .await?;
+    let sample: Vec<i64> = photos.iter().rev().take(12).map(|p| p.id.0).collect();
+    Ok(Json(
+        json!({ "photos": photos.len(), "sample": sample, "name": name }),
+    ))
 }
 
 async fn revoke(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {

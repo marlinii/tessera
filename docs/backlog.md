@@ -6,7 +6,7 @@ browser. Nothing here is speculative; each item names what was observed.
 
 Ordered by how much it costs the owner, not by how hard it is.
 
-Items 1–8, 10 and 12–25 have been built. They are kept below, marked **done**,
+Items 1–8, 10 and 12–26 have been built. They are kept below, marked **done**,
 with what the work turned up — several of them found a second bug on the way,
 and those are worth remembering.
 
@@ -387,10 +387,44 @@ minutes before falling back. A six-second dial timeout, and thirty seconds
 of remembering a hub did not answer, made the first request six seconds and
 the rest instant.
 
+### 26. A share could only be one whole album — done
+Spec §9.2 grants a *scope*: albums, places, date ranges, tags, folders, less
+exclusions. A share was one album, so "Missouri, but not what I tagged
+private" meant building and maintaining an album by hand, and a narrower
+share of an album was impossible.
+
+Now a share holds a scope: selections taken in (every condition in one must
+hold) less selections left out, decided on the owner's hub each time the
+peer asks, so photos that come to match join the share and photos that stop
+matching leave it. The peer sees only the share's name, never the scope,
+since its exclusions would say what is being kept back. To take a photo in,
+only the owner's own tags count; a detector's guess does not widen a share.
+The Sharing screen builds a scope row by row and says how many photos it
+would share before anything is granted. Checked against two real daemons on
+twelve of the pole photos: "Missouri, except #private" previewed 7 of the 8
+Missouri photos, the crew saw a share called "Missouri" holding those 7 with
+their places, and a contributing share with no album was refused in words.
+See `docs/sharing.md`, "Scope".
+
+**Found on the way:** relay collections were keyed by album. With scopes,
+two shares of one album can hold different photos, and keys handed to the
+narrower one would have opened the wider one's photos on the relay. A
+collection is now one scope. Migration 0023 re-files what is already there
+under the album's scope key, so nothing is sent again. The share table had
+to be rebuilt to drop its required album, and SQLite's deferred foreign keys
+do not survive renaming a table into place: the violations counted when the
+old table is dropped are never uncounted. The migration renames the old
+table aside first and rebuilds `contribution` to point at the new one.
+Finally, asking whether one photo was in a scope took 10 ms at 50,000
+photos, because `IN (subquery)` built the whole album or tag set per
+question, and every fetch of a photo asks. Correlated `EXISTS` lookups, with
+the photo pushed into each selection, made it 30 µs.
+
 ## Next, from this round
 
-- **Phase 4 goes on.** Pairing, album shares, revocation, and sharing through
-  a relay while one side is offline all work; `docs/sharing.md` lists what
-  does not yet — scopes beyond an album, shared vaults, spaces, federated MCP.
+- **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
+  through a relay while one side is offline all work; `docs/sharing.md`
+  lists what does not yet — people in a scope, shared vaults, spaces,
+  federated MCP.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.
