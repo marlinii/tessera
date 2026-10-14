@@ -119,9 +119,12 @@ export function PhotoGrid({
   photos,
   onSelect,
   onReachEnd,
+  empty = 'No photos here yet — watch a folder to begin.',
 }: {
   photos: TilePhoto[];
   onSelect: (id: number) => void;
+  /** What to say when there is nothing to show. */
+  empty?: string;
   /** Called when the bottom comes into view — the timeline reads further back. */
   onReachEnd?: () => void;
 }) {
@@ -215,7 +218,7 @@ export function PhotoGrid({
   }
 
   if (photos.length === 0) {
-    return <div className="empty">No photos here yet — watch a folder to begin.</div>;
+    return <div className="empty">{empty}</div>;
   }
   return (
     <>

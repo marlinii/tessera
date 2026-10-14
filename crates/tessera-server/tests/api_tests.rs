@@ -2414,3 +2414,53 @@ async fn without_a_built_gui_the_daemon_is_still_a_daemon() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn on_this_day_groups_earlier_years_for_the_viewers_today() {
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let day = |y, seed: u8| {
+        let mut p = photo(seed, &format!("/x/{seed}.jpg"));
+        p.taken_at = Some(tessera_core::Timestamp(
+            tessera_core::Timestamp::from_civil(y, 10, 14).unwrap().0 + 9 * 3_600_000,
+        ));
+        p
+    };
+    store.insert_photo(&day(2024, 1)).unwrap();
+    store.insert_photo(&day(2021, 2)).unwrap();
+    store.insert_photo(&day(2021, 3)).unwrap();
+    store.insert_photo(&day(2026, 4)).unwrap();
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    let get = |uri: &str| {
+        router
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+    };
+
+    let j = body_json(get("/api/on-this-day?date=2026-10-14").await.unwrap()).await;
+    let years: Vec<(i64, usize)> = j["years"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|y| {
+            (
+                y["year"].as_i64().unwrap(),
+                y["photos"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        years,
+        vec![(2024, 1), (2021, 2)],
+        "newest first; not this year"
+    );
+
+    let resp = get("/api/on-this-day?date=October").await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}

@@ -146,6 +146,23 @@ pub trait AppearanceStore {
     /// highlight reel is photographs the owner would actually show.
     fn best_photos(&self, limit: usize) -> Result<Vec<PhotoId>>;
 
+    /// Photographs taken on this calendar day in earlier years — "On this
+    /// day" (spec §10.4) — newest year first, the best-looking first within
+    /// a year, at most `per_year` of each, one frame per burst. The day is
+    /// the camera's own date: capture times are its wall clock.
+    ///
+    /// The same things stay out as from highlights — screenshots, documents,
+    /// vaulted — and so does anything tiered sensitive: a memory surfaced
+    /// unasked should not be a scan of a passport. A photo the appearance
+    /// pass has not reached yet is let in, so this works before it runs.
+    fn on_this_day(
+        &self,
+        month: u32,
+        day: u32,
+        before_year: i32,
+        per_year: usize,
+    ) -> Result<Vec<(i32, PhotoId)>>;
+
     /// Dominant colors across the library with photo counts, most-used
     /// first. Vaulted photos are excluded (Design Law 6).
     fn color_counts(&self, limit: usize) -> Result<Vec<ColorCount>>;

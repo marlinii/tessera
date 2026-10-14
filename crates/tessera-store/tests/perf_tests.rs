@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use tessera_core::{ContentHash, NewPhoto, Phash, PhotoStore, Timestamp};
+use tessera_core::{AppearanceStore, ContentHash, NewPhoto, Phash, PhotoStore, Timestamp};
 use tessera_store::SqliteStore;
 
 fn hash_of(i: u32) -> ContentHash {
@@ -76,6 +76,16 @@ fn query_latency_at_50k() {
     let count_t = t.elapsed();
     assert_eq!(count, u64::from(n));
 
+    // "On this day" matches every row's date: one day with nothing on it,
+    // and the worst case — every photo here was taken on 13 Sep 2020.
+    let t = Instant::now();
+    assert!(store.on_this_day(1, 1, 2030, 12).unwrap().is_empty());
+    let otd_t = t.elapsed();
+    let t = Instant::now();
+    assert_eq!(store.on_this_day(9, 13, 2030, 12).unwrap().len(), 12);
+    let otd_full_t = t.elapsed();
+
+    println!("on this day: empty {otd_t:?}, all 50k on the day {otd_full_t:?}");
     println!(
         "50k rows — insert {ingest:?} | search {search:?} | dedup {dedup:?} | \
          whole-library read {timeline_t:?} | first page {page_t:?} | \
@@ -86,4 +96,8 @@ fn query_latency_at_50k() {
     assert!(search.as_millis() < 500, "search too slow: {search:?}");
     assert!(dedup.as_millis() < 50, "dedup too slow: {dedup:?}");
     assert!(count_t.as_millis() < 200, "count too slow: {count_t:?}");
+    assert!(
+        otd_full_t.as_millis() < 1000,
+        "on this day too slow: {otd_full_t:?}"
+    );
 }

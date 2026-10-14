@@ -494,6 +494,33 @@ for thirty seconds after a failure. Now redeeming it refreshes the address
 on both sides — the transport has just proved where that key is — and skips
 the memory of the failed dial: 502 to answered in 0.04 s.
 
+### 31. Nothing brought back a day — done
+Spec §10.4 promises rediscovery; the first piece is **On this day**: what
+was photographed on today's date in earlier years, a row a year, the best-
+looking first, one frame per burst. It leaves out what highlights leave out
+— screenshots, documents, vaulted — and anything tiered sensitive, since a
+memory surfaced unasked should not be a scan of a passport; a photo the
+appearance pass has not reached yet is let in, so it works from the first
+scan. "Today" is the viewer's, sent by the screen; the day matched is the
+camera's own date, since capture times are its wall clock. It sits at the
+top of Highlights and says nothing when there is nothing, and agents get it
+as `get_on_this_day` (granted by default, like the other reads). Checked on
+the pole photos with the browser's clock set to 1 July 2027: "A year ago —
+2026", all ten from that morning. 14 ms at 50,000 photos; 59 ms if every
+one of them was taken on the day asked.
+
+**Found on the way:** the 50k smoke test had been failing — page 51 of the
+timeline took 49 ms, longer than reading the whole library. Since vaults
+(migration 0018), every view carries `vault_id IS NULL`, and SQLite answered
+it with the vault index — which narrows nothing, since nearly every photo is
+in no vault — and then sorted all 50,000 rows to find one page, instead of
+walking the timeline's own index. The condition now tells the planner not
+to use that index: page 51 takes 0.23 ms. Under the old plan it got worse
+with every photo added. And Highlights said "No photos here yet — watch a
+folder to begin" under a row of photos while the appearance pass had not
+run; it now says the best photographs show once the library has looked at
+each one.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
