@@ -38,6 +38,9 @@ const MEMORY: Record<MemoryLevel, string> = {
   rich: 'places and descriptions',
 };
 
+const AGENTS_HINT =
+  'Let their AI agents search this share by place, date and description — only what the memory setting already lets them read, answered by this hub while it is running, and each question shown under what they have asked.';
+
 function dials(s: { role: ShareRole; content: ContentLevel; memory: MemoryLevel }): string {
   return `${ROLE[s.role]} · ${CONTENT[s.content]} · ${MEMORY[s.memory]}`;
 }
@@ -535,6 +538,7 @@ function NewShare({
   const [role, setRole] = useState<ShareRole>('view');
   const [content, setContent] = useState<ContentLevel>('thumbnails');
   const [memory, setMemory] = useState<MemoryLevel>('none');
+  const [agents, setAgents] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ photos: number; sealed: number; name: string } | null>(null);
   const [previewFailed, setPreviewFailed] = useState<string | null>(null);
@@ -579,11 +583,12 @@ function NewShare({
         if (empty) return;
         setFailed(null);
         api
-          .share({ scope, name: name.trim() || undefined, peer: peer.id, role, content, memory })
+          .share({ scope, name: name.trim() || undefined, peer: peer.id, role, content, memory, agents })
           .then(() => {
             setInclude([EMPTY]);
             setExclude([]);
             setName('');
+            setAgents(false);
             onShared();
           })
           .catch((err) => setFailed(message(err)));
@@ -684,6 +689,10 @@ function NewShare({
             </option>
           ))}
         </select>
+        <label className="share-agents" title={AGENTS_HINT}>
+          <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
+          their agents may search it
+        </label>
         <button type="submit" disabled={empty || previewFailed !== null}>
           Share
         </button>
@@ -886,6 +895,16 @@ function PeerCard({
             {s.sealed ? `🔒 ${s.sealed} more while unlocked · ` : ''}
             {dials(s)}
           </span>
+          <label className="share-agents" title={AGENTS_HINT}>
+            <input
+              type="checkbox"
+              checked={s.agents}
+              onChange={(e) => {
+                api.setShareAgents(s.id, e.target.checked).then(onChanged).catch(() => undefined);
+              }}
+            />
+            agents
+          </label>
           <button
             onClick={() => {
               api.revokeShare(s.id).then(onChanged).catch(() => undefined);
@@ -935,6 +954,7 @@ function PeerCard({
               <span className="share-album">{s.name ?? 'A share'}</span>
               <span className="share-dials">
                 {s.photos} photo{s.photos === 1 ? '' : 's'} · {dials(s)}
+                {s.agents ? ' · your agents may search it' : ''}
               </span>
               <button onClick={() => setOpen(open === s.id ? null : s.id)}>
                 {open === s.id ? 'Close' : 'Open'}

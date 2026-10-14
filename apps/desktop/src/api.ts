@@ -266,7 +266,10 @@ export const api = {
     role: ShareRole;
     content: ContentLevel;
     memory: MemoryLevel;
+    agents?: boolean;
   }): Promise<{ share: number }> => sendJson('POST', '/api/share/shares', share),
+  setShareAgents: (share: number, allowed: boolean): Promise<{ agents: boolean }> =>
+    sendJson('PUT', `/api/share/shares/${share}/agents`, { allowed }),
   previewShare: (
     scope: Scope,
   ): Promise<{ photos: number; sealed: number; sample: number[]; name: string }> =>

@@ -21,7 +21,7 @@ use tessera_core::{ContentLevel, MemoryLevel, Peer, Role, Timestamp};
 use crate::invite::{hex, secret_hash, Invite};
 use crate::policy::{self, Places, ShareLibrary, NOT_PAIRED};
 use crate::relay::{self, Mirror, PublishReport, SyncReport};
-use crate::wire::{read_frame, write_frame, Request, Size, ALPN, MAX_BODY};
+use crate::wire::{read_frame, write_frame, Question, Request, Size, ALPN, MAX_BODY};
 use crate::ShareError;
 use tessera_relay::Mailbox;
 
@@ -78,6 +78,20 @@ pub struct RemoteShare {
     /// How many photos it holds, when listed.
     #[serde(default)]
     pub photos: usize,
+    /// Whether our agents may search it (spec §8.7). Absent from what an
+    /// older hub says, and then it is no.
+    #[serde(default)]
+    pub agents: bool,
+}
+
+/// What a peer's hub answered one of our agents.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Answer {
+    /// How many of the share's photos fit — more than `photos` holds when
+    /// the answer was cut at its limit.
+    pub total: usize,
+    /// The photos that fit, as much of each as the share carries.
+    pub photos: Vec<RemotePhoto>,
 }
 
 /// A photo in a remote share, as much of it as the share carries.
@@ -338,6 +352,21 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         let (header, _) = self.ask(dial(peer)?, &Request::List { share }, &[]).await?;
         serde_json::from_value(header["photos"].clone())
             .map_err(|e| ShareError::Invalid(e.to_string()))
+    }
+
+    /// Ask one of `peer`'s shares a question on behalf of one of our
+    /// agents. Answered — and recorded — by `peer`, by its owner's rules;
+    /// refused unless that owner let agents into the share.
+    pub async fn remote_search(
+        &self,
+        peer: &Peer,
+        share: i64,
+        question: Question,
+    ) -> Result<Answer, ShareError> {
+        let (header, _) = self
+            .ask(dial(peer)?, &Request::Ask { share, question }, &[])
+            .await?;
+        serde_json::from_value(header).map_err(|e| ShareError::Invalid(e.to_string()))
     }
 
     /// One photo from one of `peer`'s shares.

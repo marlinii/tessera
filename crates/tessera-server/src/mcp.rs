@@ -41,7 +41,9 @@ use serde_json::{json, Value};
 
 use tokio::sync::broadcast;
 
-use tessera_core::Timestamp;
+use tessera_core::{Peer, PeerId, ShareStore, Timestamp};
+use tessera_share::{Hub, Question, ShareError};
+use tessera_store::SqliteStore;
 
 use crate::events::ServerEvent;
 use crate::state::AppState;
@@ -69,6 +71,124 @@ impl tessera_mcp::Presenter for Screen {
                 view,
             })
             .is_ok_and(|receivers| receivers > 0)
+    }
+}
+
+/// The daemon's way out to other hubs, for the peer tools (spec §9.3):
+/// each question goes to the hub that owns the share, live, and that hub's
+/// owner's rules answer it. Built per call inside the blocking task, so it
+/// can wait on the network there without holding up the runtime.
+struct PeerDesk {
+    hub: Option<Arc<Hub<SqliteStore>>>,
+    store: Arc<SqliteStore>,
+    runtime: tokio::runtime::Handle,
+}
+
+impl PeerDesk {
+    fn hub(&self) -> Result<&Arc<Hub<SqliteStore>>, String> {
+        self.hub
+            .as_ref()
+            .ok_or_else(|| "sharing is not running on this library".to_string())
+    }
+
+    fn paired(&self) -> Result<Vec<Peer>, String> {
+        Ok(self
+            .store
+            .list_peers()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|p| !p.endpoint.starts_with("unpaired:"))
+            .collect())
+    }
+}
+
+/// What went wrong asking `peer`, in words an agent can pass on.
+fn from_peer(peer: &Peer, e: ShareError) -> String {
+    match e {
+        ShareError::Refused(m) => format!("{} said: {m}", peer.name),
+        ShareError::Transport(m) => format!("{} did not answer ({m})", peer.name),
+        other => format!("asking {}: {other}", peer.name),
+    }
+}
+
+impl tessera_mcp::Federation for PeerDesk {
+    fn shares(&self) -> Result<Value, String> {
+        let hub = self.hub()?.clone();
+        let peers = self.paired()?;
+        // Every hub at once: one that is offline costs its dial timeout,
+        // not that times the number of peers.
+        let mut answers = self.runtime.block_on(async move {
+            let mut asking = tokio::task::JoinSet::new();
+            for peer in peers {
+                let hub = hub.clone();
+                asking.spawn(async move {
+                    let answer = hub.remote_shares(&peer).await;
+                    (peer, answer)
+                });
+            }
+            let mut out = Vec::new();
+            while let Some(Ok(answer)) = asking.join_next().await {
+                out.push(answer);
+            }
+            out
+        });
+        answers.sort_by_key(|(p, _)| p.id.0);
+        let (mut shares, mut closed, mut unreachable) = (Vec::new(), Vec::new(), Vec::new());
+        for (peer, answer) in answers {
+            match answer {
+                Ok(list) => {
+                    let shut = list.iter().filter(|s| !s.agents).count();
+                    if shut > 0 {
+                        closed.push(
+                            json!({ "peer": peer.id.0, "peer_name": peer.name, "shares": shut }),
+                        );
+                    }
+                    for s in list.into_iter().filter(|s| s.agents) {
+                        shares.push(json!({
+                            "peer": peer.id.0,
+                            "peer_name": peer.name,
+                            "share": s.id,
+                            "name": s.name,
+                            "photos": s.photos,
+                            "content": s.content,
+                            "memory": s.memory,
+                        }));
+                    }
+                }
+                Err(e) => unreachable.push(from_peer(&peer, e)),
+            }
+        }
+        Ok(json!({
+            "shares": shares,
+            // Shared with this library's people, not its agents: worth
+            // knowing, so the agent can say why it cannot look.
+            "closed_to_agents": closed,
+            "unreachable": unreachable,
+        }))
+    }
+
+    fn search(&self, peer: i64, share: i64, question: &Value) -> Result<Value, String> {
+        let hub = self.hub()?.clone();
+        let peer = self
+            .store
+            .get_peer(PeerId(peer))
+            .map_err(|e| e.to_string())?
+            .filter(|p| !p.endpoint.starts_with("unpaired:"))
+            .ok_or_else(|| format!("no paired hub {peer}"))?;
+        let question: Question =
+            serde_json::from_value(question.clone()).map_err(|e| e.to_string())?;
+        let asked = peer.clone();
+        let answer = self
+            .runtime
+            .block_on(async move { hub.remote_search(&asked, share, question).await })
+            .map_err(|e| from_peer(&peer, e))?;
+        Ok(json!({
+            "peer": peer.id.0,
+            "peer_name": peer.name,
+            "share": share,
+            "total": answer.total,
+            "photos": answer.photos,
+        }))
     }
 }
 
@@ -293,6 +413,11 @@ pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
     let store = st.store.clone();
     let events = st.events.clone();
     let workshop = st.workshop.clone();
+    let desk = PeerDesk {
+        hub: st.hub.get().cloned(),
+        store: store.clone(),
+        runtime: tokio::runtime::Handle::current(),
+    };
     let dispatched = tokio::task::spawn_blocking(move || {
         let screen = Screen {
             events,
@@ -300,7 +425,8 @@ pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         };
         let conn = tessera_mcp::Connection::new(store.as_ref(), &agent)
             .with_screen(&screen)
-            .with_editor(&workshop);
+            .with_editor(&workshop)
+            .with_peers(&desk);
         tessera_mcp::dispatch(&conn, &message)
     })
     .await;

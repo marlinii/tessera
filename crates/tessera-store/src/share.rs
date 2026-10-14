@@ -13,7 +13,7 @@ use crate::sqlite::SqliteStore;
 
 const PEER_COLUMNS: &str = "id, endpoint, name, addr_hint, paired_at, relay_hint";
 const SHARE_COLUMNS: &str =
-    "id, name, scope, landing_album, peer_id, role, content, memory, created_at, revoked_at";
+    "id, name, scope, landing_album, peer_id, role, content, memory, created_at, revoked_at, agents";
 const AUDIT_COLUMNS: &str = "id, peer_id, endpoint, request, share_id, allowed, detail, created_at";
 
 fn map_peer(r: &Row<'_>) -> rusqlite::Result<Peer> {
@@ -55,6 +55,7 @@ fn map_share(r: &Row<'_>) -> rusqlite::Result<Share> {
         memory: MemoryLevel::parse(&memory).ok_or_else(|| corrupt("memory level", &memory))?,
         created_at: Timestamp(r.get(8)?),
         revoked_at: r.get::<_, Option<i64>>(9)?.map(Timestamp),
+        agents: r.get(10)?,
     })
 }
 
@@ -307,8 +308,8 @@ impl ShareStore for SqliteStore {
         let conn = self.lock();
         conn.execute(
             "INSERT INTO share
-               (name, scope, landing_album, peer_id, role, content, memory, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+               (name, scope, landing_album, peer_id, role, content, memory, created_at, agents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 share.name,
                 scope,
@@ -317,7 +318,8 @@ impl ShareStore for SqliteStore {
                 share.role.as_str(),
                 share.content.as_str(),
                 share.memory.as_str(),
-                Timestamp::now().0
+                Timestamp::now().0,
+                share.agents
             ],
         )
         .map_err(|e| match e {
@@ -383,6 +385,17 @@ impl ShareStore for SqliteStore {
             .execute(
                 "UPDATE share SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
                 params![id.0, Timestamp::now().0],
+            )
+            .map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
+    fn set_share_agents(&self, id: ShareId, allowed: bool) -> Result<bool> {
+        let conn = self.lock();
+        let n = conn
+            .execute(
+                "UPDATE share SET agents = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id.0, allowed],
             )
             .map_err(Error::storage)?;
         Ok(n > 0)

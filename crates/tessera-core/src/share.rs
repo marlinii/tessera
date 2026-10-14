@@ -316,6 +316,10 @@ pub struct Share {
     pub content: ContentLevel,
     /// How much of the library's knowledge they get.
     pub memory: MemoryLevel,
+    /// Whether their agents may search it through this hub (spec §8.7).
+    /// Off unless the owner turns it on: "family can view my photos, but
+    /// their agents can't scrape them".
+    pub agents: bool,
     /// When it was granted.
     pub created_at: Timestamp,
     /// When it was taken back, if it was.
@@ -340,6 +344,8 @@ pub struct NewShare {
     pub content: ContentLevel,
     /// See [`Share::memory`].
     pub memory: MemoryLevel,
+    /// See [`Share::agents`].
+    pub agents: bool,
 }
 
 /// One request a peer made, and what became of it.
@@ -409,6 +415,11 @@ pub trait ShareStore {
 
     /// Take a share back. `false` if it did not exist or was already revoked.
     fn revoke_share(&self, id: ShareId) -> Result<bool>;
+
+    /// Let the peer's agents search a live share, or stop them. `false` if
+    /// there is no such live share. Unlike the scope this can change in
+    /// place: it decides who on their side may ask, not what is shared.
+    fn set_share_agents(&self, id: ShareId, allowed: bool) -> Result<bool>;
 
     /// Record that a photo arrived from a peer through a share.
     fn record_contribution(&self, photo: PhotoId, peer: PeerId, share: ShareId) -> Result<()>;

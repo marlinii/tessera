@@ -103,6 +103,7 @@ fn view(peer: PeerId, scope: Scope) -> Grant {
         role: Role::View,
         content: ContentLevel::Full,
         memory: MemoryLevel::Facts,
+        agents: false,
     }
 }
 

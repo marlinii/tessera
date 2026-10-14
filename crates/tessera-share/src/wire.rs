@@ -69,6 +69,74 @@ pub enum Request {
         /// The file's name on the contributor's side.
         filename: String,
     },
+    /// A question from one of the asker's agents (spec §9.3, "agent
+    /// passthrough"): which photos in a share fit. Answered only when the
+    /// owner has let agents into that share.
+    Ask {
+        /// The share to search.
+        share: i64,
+        /// What to look for.
+        question: Question,
+    },
+}
+
+/// What a peer's agent asks of a share. Every part is optional and every
+/// part given must hold.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Question {
+    /// Words to find in what the share says about each photo — its place,
+    /// and its description when the share carries one.
+    #[serde(default)]
+    pub text: Option<String>,
+    /// A town, or a county or state, as the share names places.
+    #[serde(default)]
+    pub place: Option<String>,
+    /// Taken at or after, Unix ms.
+    #[serde(default)]
+    pub from: Option<i64>,
+    /// Taken before, Unix ms.
+    #[serde(default)]
+    pub to: Option<i64>,
+    /// How many photos to send back at most.
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+impl Question {
+    /// The question in a few words, for the owner's audit log: what was
+    /// asked is half of what the owner is shown (spec §9.3).
+    pub fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(t) = &self.text {
+            parts.push(format!("{t:?}"));
+        }
+        if let Some(p) = &self.place {
+            parts.push(format!("in {p}"));
+        }
+        let day = |ms: i64| {
+            let (y, m, d) = crate::policy::civil_date(ms);
+            format!("{y}-{m:02}-{d:02}")
+        };
+        match (self.from, self.to) {
+            // `to` is exclusive; the owner reads the last day asked about.
+            (Some(a), Some(b)) => {
+                let (first, last) = (day(a), day(b - 1));
+                parts.push(if first == last {
+                    format!("on {first}")
+                } else {
+                    format!("{first} to {last}")
+                });
+            }
+            (Some(a), None) => parts.push(format!("since {}", day(a))),
+            (None, Some(b)) => parts.push(format!("before {}", day(b))),
+            (None, None) => {}
+        }
+        if parts.is_empty() {
+            "anything".to_string()
+        } else {
+            parts.join(" ")
+        }
+    }
 }
 
 impl Request {
@@ -80,6 +148,7 @@ impl Request {
             Request::List { .. } => "list",
             Request::Fetch { .. } => "fetch",
             Request::Contribute { .. } => "contribute",
+            Request::Ask { .. } => "ask",
         }
     }
 
@@ -88,7 +157,8 @@ impl Request {
         match self {
             Request::List { share }
             | Request::Fetch { share, .. }
-            | Request::Contribute { share, .. } => Some(*share),
+            | Request::Contribute { share, .. }
+            | Request::Ask { share, .. } => Some(*share),
             _ => None,
         }
     }

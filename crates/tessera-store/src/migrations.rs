@@ -80,6 +80,8 @@ const MIGRATIONS: &[&str] = &[
     // v24 — the old record of who a vault is shared with goes: a vault is
     //       shared by a share whose scope names it.
     include_str!("sql/0024_vault_share_gone.sql"),
+    // v25 — whether a share's peer may let its agents search it (§8.7).
+    include_str!("sql/0025_share_agents.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

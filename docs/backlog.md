@@ -440,10 +440,35 @@ free-text records were dropped, not converted: a name typed in a box is not
 a grant. One detour on the way was a loopback-only quirk — a restarted hub
 has a new port and loopback has no discovery — noted in `docs/sharing.md`.
 
+### 28. A peer's agent could not ask anything — done
+Spec §9.3 promises agent passthrough — your agent → your hub → her hub →
+her policy → a filtered answer — and §8.7 an owner's switch over it. Peers'
+people could look through a share; their agents had no way in, and the
+owner no way to say yes or no.
+
+Now each share has an **agents** switch, off unless the owner turns it on,
+changeable in place. A peer's agent calls `list_peer_shares` and
+`search_peer_share` on its own hub, which asks the owner's hub live; the
+owner's policy answers from exactly what the share's memory dial already
+carries, refuses in words when a question needs more, and records each
+question with its answer under the peer. The peer tools are off by default
+on the asking side too, in their own group on the Agents screen. Checked
+against two real daemons on the pole photos: with the Missouri share shut,
+the crew's agent saw it counted under `closed_to_agents` and was refused in
+the owner's words; opened, it found the six photos, one in Ferguson and two
+on 26 June; shut again, refused again — and the owner's audit read
+`in Ferguson: 1 of 1 photos`.
+
+**Found on the way:** the audit first wrote a one-day question as
+"2026-06-26–2026-06-27", because the span the hubs exchange ends at the
+next midnight. It now names the last day asked about, and "on 2026-06-26"
+when there is one.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet — people in a scope, spaces, federated MCP.
+  lists what does not yet — people in a scope, spaces, an agent looking at
+  a peer's pictures.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

@@ -3,13 +3,21 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import type { AgentInfo, AuditEntry, Correction, GrantInfo, ToolInfo, Vault } from '../types';
 
-const CATEGORY_ORDER: ToolInfo['category'][] = ['read', 'presentation', 'edit', 'write', 'faces'];
+const CATEGORY_ORDER: ToolInfo['category'][] = [
+  'read',
+  'presentation',
+  'edit',
+  'write',
+  'peers',
+  'faces',
+];
 
 const CATEGORY_LABEL: Record<ToolInfo['category'], string> = {
   read: 'Reading your library',
   presentation: 'Driving your screen',
   edit: 'Composing edits',
   write: 'Changing your library',
+  peers: 'Asking what other hubs share with you (what it asks is sent to them)',
   faces: 'Faces (off unless you enable them)',
 };
 

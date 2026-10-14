@@ -30,6 +30,11 @@ three dials of §9.2:
 | Content | `none` · `thumbnails` · `full` | which pixels: none, previews, or the original bytes |
 | Memory | `none` · `facts` · `rich` | what the library knows: dates only; + places; + descriptions |
 
+And a fourth switch, beside the dials: **agents** — whether the peer's AI
+agents may search the share (spec §8.7). Off for every share unless the
+owner turns it on, and it can be turned on or off in place, since it decides
+who on their side may ask, not what is shared. See "Their agents", below.
+
 Every request is decided on the owner's hub, against the store, at the time
 it is asked (`policy.rs`, Design Law 5):
 
@@ -116,6 +121,43 @@ key; its history stays, so the audit still says who.
 answered, what was returned or why not. A stranger's knock is logged too,
 under the key that knocked.
 
+## Their agents
+
+"Family can view my photos, but their agents can't scrape them" (spec §8.7)
+is the default: a share is for the peer's people. When the owner ticks
+**agents** on a share, the peer's agents may *search* it — and the path is
+the spec's MCP-to-MCP passthrough: their agent asks their hub, their hub
+asks this one (`Ask` on the wire), and this hub's policy answers.
+
+- **Only what the share carries.** A question is answered from exactly what
+  the share's list would give the peer: places only at `facts` or above,
+  descriptions only at `rich`. A question that needs more than the share
+  carries is refused in words, not answered with an empty list that would
+  read as "none of these". Vaults, sensitivity and the scope apply as they
+  do to everything else.
+- **Live only.** A share kept from the relay is for its person to look
+  through; agents are answered by this hub, while it is running, so that
+  every question meets the owner's current rules. Nothing about the switch
+  is on the relay.
+- **What was asked is in the audit.** Each question is recorded under the
+  peer with its words and its answer — `"red truck" in Belleville: 1 of 1
+  photos` — and the Sharing screen shows it under what they have asked.
+- **Search, not pixels.** An agent gets photos by content hash with the
+  facts the share carries. It does not get the pictures themselves.
+
+On the asking side, two MCP tools reach out: `list_peer_shares` (every
+paired hub, asked at once; shares open to agents, plus a count of those
+shared only with people, and which hubs did not answer) and
+`search_peer_share` (text, place, `YYYY-MM-DD` days, a limit). They are
+**off by default here too**, in their own group on the Agents screen: they
+send words an agent chose to someone else's hub, where they are kept. The
+stdio binary has no hub and says so.
+
+The switch is honoured by the peer's hub, not proven to this one: a peer
+running modified software could feed what its person can list to an agent
+anyway. What it does guarantee is that an honest hub never does, and that
+every question this hub answers is one its owner allowed and can read back.
+
 ## The wire
 
 ALPN `tessera/share/1`. One request per bidirectional stream: a JSON header
@@ -137,7 +179,8 @@ The owner's endpoints are under `/api/share` (`share_api.rs`): invite, pair,
 unpair, share a scope on the three dials (`POST /api/share/shares` takes
 `scope`, or `album` as shorthand for a scope of one), see what a scope would
 share before granting it (`POST /api/share/preview`: how many photos, and
-the name the peer would see), stop sharing, read a peer's audit — and, the other way, ask a peer what it shares, look through it
+the name the peer would see), let a share's agents in or out
+(`PUT /api/share/shares/{id}/agents`), stop sharing, read a peer's audit — and, the other way, ask a peer what it shares, look through it
 (photos stream through this daemon and are not stored), and send photos
 into it. A refusal from the other hub comes back as a 403 in its owner's
 words. The **Sharing** screen does all of it.
@@ -242,7 +285,10 @@ import.
   owner types. Fine until someone shares a whole large library.
 - **Sensitive photos, deliberately added.** §9.1 allows it; nothing here
   does yet.
-- **Spaces, federated MCP, artifacts.** §9.4, §9.3, §10.5.
+- **Agents search; they do not see.** A peer's agent gets hashes and facts,
+  not pictures — an `analyze` over a peer's photo would need the content
+  dial and the agents switch to agree, and the owner to say so.
+- **Spaces, artifacts.** §9.4, §10.5.
 - **A peer's address is learned only at pairing.** On the internet that is
   fine — a hub is dialled by its key and discovery finds where it is now. On
   `TESSERA_NETWORK=loopback`, which has no discovery, a hub that restarts

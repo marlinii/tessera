@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub mod edit;
+pub mod peers;
 pub mod present;
 pub mod protocol;
 pub mod resources;
@@ -31,6 +32,7 @@ use tessera_core::{
 };
 
 pub use edit::{Committed, Draft, Editor, NoEditor};
+pub use peers::{Federation, NoPeers};
 pub use present::{NoScreen, Presenter, View};
 pub use protocol::{dispatch, McpServer, PROTOCOL_VERSION};
 pub use tools::{catalog, category};
@@ -46,6 +48,7 @@ pub struct Connection<'a, S> {
     agent: &'a str,
     screen: &'a dyn Presenter,
     editor: &'a dyn Editor,
+    peers: &'a dyn Federation,
 }
 
 /// The presenter used when no screen is attached (the stdio transport).
@@ -53,6 +56,9 @@ static NO_SCREEN: NoScreen = NoScreen;
 
 /// The editor used when no editing surface is attached.
 static NO_EDITOR: NoEditor = NoEditor;
+
+/// The way out used when no hub is running.
+static NO_PEERS: NoPeers = NoPeers;
 
 impl<'a, S: Library> Connection<'a, S> {
     /// A headless connection: tools return data, nothing is displayed.
@@ -62,6 +68,7 @@ impl<'a, S: Library> Connection<'a, S> {
             agent,
             screen: &NO_SCREEN,
             editor: &NO_EDITOR,
+            peers: &NO_PEERS,
         }
     }
 
@@ -75,6 +82,17 @@ impl<'a, S: Library> Connection<'a, S> {
     pub fn with_editor(mut self, editor: &'a dyn Editor) -> Self {
         self.editor = editor;
         self
+    }
+
+    /// Attach the hub, so the peer tools can ask other hubs.
+    pub fn with_peers(mut self, peers: &'a dyn Federation) -> Self {
+        self.peers = peers;
+        self
+    }
+
+    /// The way out to other hubs, which refuses when there is none.
+    pub fn peers(&self) -> &dyn Federation {
+        self.peers
     }
 
     /// The editing surface, which refuses everything when none is attached.
