@@ -73,6 +73,10 @@ const MIGRATIONS: &[&str] = &[
     //       album's queue and epoch keys, who holds them, what is already
     //       there, and the relay each peer said it uses (spec §9.3).
     include_str!("sql/0022_relay.sql"),
+    // v23 — a share holds a scope rather than an album: selections in and
+    //       out, the name its peer sees, the album contributions land in;
+    //       the relay's bookkeeping filed by scope (spec §9.2).
+    include_str!("sql/0023_share_scope.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
@@ -137,5 +141,114 @@ mod tests {
                 (2, "Shawneetown".into(), None, "Illinois".into()),
             ]
         );
+    }
+
+    /// v23 rebuilds `share` under live foreign keys, the way `run` applies
+    /// it. Every share keeps its id, peer, dials and history; its album
+    /// becomes its scope, its name and its landing; contributions still
+    /// point at it; and an id once handed out is not handed out again.
+    #[test]
+    fn v23_turns_each_album_share_into_a_scope_and_keeps_its_history() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        for (i, sql) in MIGRATIONS[..22].iter().enumerate() {
+            conn.execute_batch(&format!(
+                "BEGIN;\n{sql}\nPRAGMA user_version = {};\nCOMMIT;",
+                i + 1
+            ))
+            .unwrap();
+        }
+        conn.execute_batch(
+            "INSERT INTO photo (id, content_hash, file_path, imported_at, mime)
+               VALUES (1, x'01', '/a.jpg', 0, 'image/jpeg');
+             INSERT INTO album (id, name) VALUES (7, 'Job 42');
+             INSERT INTO peer (id, endpoint, name, paired_at) VALUES (1, 'k', 'Crew', 0);
+             INSERT INTO share (id, album_id, peer_id, role, content, memory, created_at)
+               VALUES (1, 7, 1, 'contribute', 'thumbnails', 'facts', 5);
+             INSERT INTO share (id, album_id, peer_id, role, content, memory, created_at, revoked_at)
+               VALUES (3, 7, 1, 'view', 'full', 'rich', 6, 9);
+             INSERT INTO contribution (photo_id, peer_id, share_id, received_at) VALUES (1, 1, 1, 8);
+             INSERT INTO relay_collection (album_id, queue, naming_key, epoch) VALUES (7, 'c-q', x'00', 2);
+             INSERT INTO relay_epoch (album_id, epoch, preview_key, original_key, created_at)
+               VALUES (7, 2, x'01', x'02', 0);
+             INSERT INTO relay_holder (album_id, endpoint, content) VALUES (7, 'k', 'thumbnails');
+             INSERT INTO relay_blob (album_id, name, epoch, digest, size) VALUES (7, 'n', 2, 'd', 1);",
+        )
+        .unwrap();
+        run(&conn).unwrap();
+
+        type Row = (i64, String, String, Option<i64>, String, Option<i64>);
+        let shares: Vec<Row> = conn
+            .prepare(
+                "SELECT id, name, scope, landing_album, role, revoked_at FROM share ORDER BY id",
+            )
+            .unwrap()
+            .query_map([], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .unwrap()
+            .collect::<std::result::Result<_, _>>()
+            .unwrap();
+        assert_eq!(shares.len(), 2);
+        assert_eq!(shares[0].0, 1);
+        assert_eq!(shares[0].1, "Job 42");
+        let scope: tessera_core::Scope = serde_json::from_str(&shares[0].2).unwrap();
+        assert_eq!(scope, tessera_core::Scope::album(tessera_core::AlbumId(7)));
+        assert_eq!(shares[0].3, Some(7));
+        assert_eq!(shares[0].4, "contribute");
+        assert_eq!(
+            (shares[1].0, shares[1].5),
+            (3, Some(9)),
+            "revoked stays revoked"
+        );
+
+        let contributed: i64 = conn
+            .query_row(
+                "SELECT share_id FROM contribution WHERE photo_id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(contributed, 1);
+        let fk: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(fk, 0);
+
+        // Id 3 was handed out; the next share is not 3, nor 2.
+        conn.execute(
+            "INSERT INTO share (peer_id, name, scope, role, content, memory, created_at)
+             VALUES (1, 'n', '{}', 'view', 'none', 'none', 0)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(conn.last_insert_rowid(), 4);
+
+        // The relay's rows are filed under the album's scope key, unchanged.
+        let key = tessera_core::Scope::album(tessera_core::AlbumId(7)).key();
+        for table in [
+            "relay_collection",
+            "relay_epoch",
+            "relay_holder",
+            "relay_blob",
+        ] {
+            let n: i64 = conn
+                .query_row(
+                    &format!("SELECT count(*) FROM {table} WHERE collection = ?1"),
+                    [&key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "{table}");
+        }
     }
 }

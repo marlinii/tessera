@@ -13,7 +13,7 @@
 //!   forge one. Manifests and contributions travel this way, and so do the
 //!   collection keys, inside the manifests.
 //! - **Under a collection key** ([`CollectionKey::seal`]): a random 32-byte
-//!   key per shared album and epoch, for the photos themselves, so one
+//!   key per collection (one scope's photos) and epoch, for the photos themselves, so one
 //!   preview is stored once on the relay however many peers may see it.
 //!
 //! A hub key is Ed25519. Its X25519 form is the standard birational map, so
@@ -180,7 +180,7 @@ pub fn open_from(
     Ok(body.to_vec())
 }
 
-/// The key one shared album's photos are sealed under, for one epoch.
+/// The key one collection's photos are sealed under, for one epoch.
 ///
 /// Whoever holds it can read every photo sealed under it, so it is only ever
 /// handed out inside a box sealed to a peer the owner's policy allows, and a

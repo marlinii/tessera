@@ -7,18 +7,20 @@
 //! absences — sealed so the relay can read none of it:
 //!
 //! - a **manifest** per share, sealed to that peer alone and signed by the
-//!   owner: the album, the photos, and what this peer may know about each —
+//!   owner: the share's name, its photos, and what this peer may know about
+//!   each —
 //!   plus the collection keys this peer may hold;
-//! - each photo **once**, in the album's queue, sealed under the album's
-//!   collection key for its rendition and named by a keyed hash, so the
-//!   relay never sees a content hash it could look up;
+//! - each photo **once** per collection — the photos of one scope, however
+//!   many shares hold it — in the collection's queue, sealed under its key
+//!   for that rendition and named by a keyed hash, so the relay never sees a
+//!   content hash it could look up;
 //! - an **inbox** where contributing peers leave photos, sealed to the owner
 //!   and signed by the sender, imported when the owner is next online.
 //!
 //! **Keys rotate when someone should stop reading.** Previews and originals
 //! have separate keys, so a previews-only peer cannot open an original it
 //! finds. When a peer loses a share, or drops from originals to previews,
-//! the album starts a new epoch with new keys, handed only to whoever is
+//! the collection starts a new epoch with new keys, handed only to whoever is
 //! still entitled; the relay is also told to stop serving them. What they
 //! already collected stays with them — that is cryptographic reality, and
 //! the documentation says so.
@@ -35,7 +37,7 @@ use std::sync::Arc;
 use iroh::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 use tessera_core::{
-    AlbumId, ContentLevel, Peer, RelayBlob, RelayCollection, RelayHolder, Share, ShareId, Timestamp,
+    ContentLevel, Peer, RelayBlob, RelayCollection, RelayHolder, Share, ShareId, Timestamp,
 };
 use tessera_relay::{Access, Mailbox, RelayError};
 
@@ -64,7 +66,7 @@ fn manifest_key(share: ShareId) -> String {
 }
 
 /// Associated data for one photo in one queue: a sealed preview cannot be
-/// passed off as another photo, another rendition or another album's.
+/// passed off as another photo, another rendition or another collection's.
 fn blob_aad(queue: &str, name: &str) -> Vec<u8> {
     format!("tessera/relay/blob/1|{queue}|{name}").into_bytes()
 }
@@ -102,7 +104,7 @@ fn random32() -> Result<[u8; 32], ShareError> {
 /// it must hash to once opened.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct BlobRef {
-    /// Its name in the album's queue.
+    /// Its name in the collection's queue.
     pub name: String,
     /// Which epoch's key sealed it.
     pub epoch: i64,
@@ -140,7 +142,7 @@ pub struct ManifestPhoto {
 pub struct Manifest {
     /// The share, as the peer sees it.
     pub share: RemoteShare,
-    /// The album's queue on the relay, when the share carries pictures.
+    /// The collection's queue on the relay, when the share carries pictures.
     pub queue: Option<String>,
     /// The keys this peer may hold, oldest epoch first.
     pub keys: Vec<EpochKeys>,
@@ -170,9 +172,9 @@ impl Manifest {
 /// What a publish did.
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct PublishReport {
-    /// Albums kept on the relay.
-    pub albums: usize,
-    /// Albums that started a new epoch because someone lost access.
+    /// Collections kept on the relay — one per distinct scope shared.
+    pub collections: usize,
+    /// Collections that started a new epoch because someone lost access.
     pub rotated: usize,
     /// Photos put on the relay.
     pub uploaded: usize,
@@ -211,13 +213,13 @@ fn live(peer: &Peer) -> bool {
     !peer.endpoint.starts_with("unpaired:")
 }
 
-/// One album's part of a publish, as decided against the store.
-struct AlbumPlan {
+/// One collection's part of a publish, as decided against the store.
+struct CollectionPlan {
     collection: RelayCollection,
     /// Current-epoch key for each rendition.
     preview: CollectionKey,
     original: CollectionKey,
-    /// Who may read the album's queue.
+    /// Who may read the collection's queue.
     readers: Vec<String>,
     /// Who held keys before and should be shut out now.
     shut_out: Vec<String>,
@@ -228,14 +230,15 @@ struct AlbumPlan {
     stale: Vec<String>,
 }
 
-/// Decide one album's state on the relay: its keys (rotating when a holder
-/// is losing access), who may read it, and which photos must go up or come
-/// down. Store only; no network.
-fn plan_album<S: ShareLibrary>(
+/// Decide one collection's state on the relay — the photos of one scope,
+/// however many shares hold it: its keys (rotating when a holder is losing
+/// access), who may read it, and which photos must go up or come down.
+/// Store only; no network.
+fn plan_collection<S: ShareLibrary>(
     store: &S,
-    album: AlbumId,
+    key: &str,
     shares: &[(Share, Peer)],
-) -> Result<AlbumPlan, ShareError> {
+) -> Result<CollectionPlan, ShareError> {
     // Who should hold keys, at the most generous of their shares.
     let mut wanted: BTreeMap<String, ContentLevel> = BTreeMap::new();
     for (share, peer) in shares {
@@ -244,14 +247,14 @@ fn plan_album<S: ShareLibrary>(
             *level = (*level).max(share.content);
         }
     }
-    let collection = match store.relay_collection(album)? {
+    let collection = match store.relay_collection(key)? {
         Some(c) => c,
         None => {
             let queue = format!("c-{}", &hex(&random32()?)[..24]);
-            store.start_relay_collection(album, &queue, &random32()?, &random32()?, &random32()?)?
+            store.start_relay_collection(key, &queue, &random32()?, &random32()?, &random32()?)?
         }
     };
-    let before = store.relay_holders(album)?;
+    let before = store.relay_holders(key)?;
     let losing = |h: &RelayHolder| match wanted.get(&h.endpoint) {
         None => true,
         Some(level) => h.content == ContentLevel::Full && *level < ContentLevel::Full,
@@ -263,7 +266,7 @@ fn plan_album<S: ShareLibrary>(
         .collect();
     let rotated = before.iter().any(losing);
     let collection = if rotated {
-        let epoch = store.rotate_relay_collection(album, &random32()?, &random32()?)?;
+        let epoch = store.rotate_relay_collection(key, &random32()?, &random32()?)?;
         RelayCollection {
             epoch,
             ..collection
@@ -278,12 +281,12 @@ fn plan_album<S: ShareLibrary>(
             content: *content,
         })
         .collect();
-    store.set_relay_holders(album, &holders)?;
-    let epochs = store.relay_epochs(album)?;
+    store.set_relay_holders(key, &holders)?;
+    let epochs = store.relay_epochs(key)?;
     let current = epochs
         .iter()
         .find(|e| e.epoch == collection.epoch)
-        .ok_or_else(|| ShareError::Invalid("an album's current keys are missing".into()))?;
+        .ok_or_else(|| ShareError::Invalid("a collection's current keys are missing".into()))?;
     let preview = CollectionKey::from_slice(&current.preview_key)?;
     let original = CollectionKey::from_slice(&current.original_key)?;
 
@@ -293,8 +296,10 @@ fn plan_album<S: ShareLibrary>(
     let full = wanted.values().any(|c| *c == ContentLevel::Full);
     let mut needed: HashMap<String, (Size, PathBuf, String)> = HashMap::new();
     if any {
-        // The album's shareable photos are the same for every share of it;
-        // only what is said about them differs.
+        // A scope's shareable photos are the same for every share holding
+        // it; only what is said about them differs. That is why a
+        // collection is one scope and never one album: a peer given part of
+        // an album must not hold the keys to the rest of it.
         for photo in policy::contents(store, &shares[0].0)? {
             let hash = photo.content_hash.to_hex();
             let path = PathBuf::from(&photo.file_path);
@@ -307,7 +312,7 @@ fn plan_album<S: ShareLibrary>(
         }
     }
     let have: HashSet<String> = store
-        .relay_blobs(album)?
+        .relay_blobs(key)?
         .into_iter()
         .map(|b| b.name)
         .collect();
@@ -321,7 +326,7 @@ fn plan_album<S: ShareLibrary>(
         .filter(|name| !needed.contains_key(*name))
         .cloned()
         .collect();
-    Ok(AlbumPlan {
+    Ok(CollectionPlan {
         collection,
         preview,
         original,
@@ -345,7 +350,7 @@ fn seal_manifest<S: ShareLibrary>(
 ) -> Result<Option<(Vec<u8>, String)>, ShareError> {
     let blobs: HashMap<String, RelayBlob> = match collection {
         Some(c) => store
-            .relay_blobs(c.album)?
+            .relay_blobs(&c.collection)?
             .into_iter()
             .map(|b| (b.name.clone(), b))
             .collect(),
@@ -378,7 +383,7 @@ fn seal_manifest<S: ShareLibrary>(
     }
     let keys = match collection {
         Some(c) if share.content >= ContentLevel::Thumbnails => store
-            .relay_epochs(c.album)?
+            .relay_epochs(&c.collection)?
             .into_iter()
             .map(|e| EpochKeys {
                 epoch: e.epoch,
@@ -388,7 +393,7 @@ fn seal_manifest<S: ShareLibrary>(
             .collect(),
         _ => Vec::new(),
     };
-    let mut described: RemoteShare = serde_json::from_value(policy::describe(store, share)?)
+    let mut described: RemoteShare = serde_json::from_value(policy::describe(share))
         .map_err(|e| ShareError::Invalid(e.to_string()))?;
     described.photos = photos.len();
     let mut manifest = Manifest {
@@ -433,13 +438,13 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
     mailbox: &Mailbox,
 ) -> Result<PublishReport, ShareError> {
     // --- First what contributors left, so their photos go up with the rest
-    //     of the album in this same publish.
+    //     of the share in this same publish.
     let mut report = PublishReport {
         contributions: drain_inbox(store.clone(), places.clone(), key.clone(), mailbox).await?,
         ..PublishReport::default()
     };
 
-    // --- What is shared, by album, with whom.
+    // --- What is shared, by scope, with whom.
     let s = store.clone();
     let live_shares: Vec<(Share, Peer)> = blocking(move || {
         let mut out = Vec::new();
@@ -454,20 +459,19 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
         Ok(out)
     })
     .await?;
-    let mut by_album: BTreeMap<i64, Vec<(Share, Peer)>> = BTreeMap::new();
+    let mut by_scope: BTreeMap<String, Vec<(Share, Peer)>> = BTreeMap::new();
     for (share, peer) in &live_shares {
-        by_album
-            .entry(share.album.0)
+        by_scope
+            .entry(share.scope.key())
             .or_default()
             .push((share.clone(), peer.clone()));
     }
 
-    // --- Each album: keys, readers, photos.
-    let mut collections: HashMap<i64, RelayCollection> = HashMap::new();
-    for (album, shares) in &by_album {
-        let (s, shares_for_plan) = (store.clone(), shares.clone());
-        let album = AlbumId(*album);
-        let plan = blocking(move || plan_album(s.as_ref(), album, &shares_for_plan)).await?;
+    // --- Each collection: keys, readers, photos.
+    let mut collections: HashMap<String, RelayCollection> = HashMap::new();
+    for (key, shares) in &by_scope {
+        let (s, k, shares_for_plan) = (store.clone(), key.clone(), shares.clone());
+        let plan = blocking(move || plan_collection(s.as_ref(), &k, &shares_for_plan)).await?;
         let queue = plan.collection.queue.clone();
         for endpoint in &plan.shut_out {
             mailbox.deny(&queue, endpoint).await?;
@@ -505,25 +509,25 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
             };
             report.uploaded += 1;
             report.uploaded_bytes += blob.size;
-            let s = store.clone();
-            blocking(move || Ok(s.record_relay_blob(album, &blob)?)).await?;
+            let (s, k) = (store.clone(), key.clone());
+            blocking(move || Ok(s.record_relay_blob(&k, &blob)?)).await?;
         }
         for name in &plan.stale {
             mailbox.delete(&queue, name).await?;
-            let (s, name) = (store.clone(), name.clone());
-            blocking(move || Ok(s.forget_relay_blob(album, &name)?)).await?;
+            let (s, k, name) = (store.clone(), key.clone(), name.clone());
+            blocking(move || Ok(s.forget_relay_blob(&k, &name)?)).await?;
             report.removed += 1;
         }
-        report.albums += 1;
+        report.collections += 1;
         report.rotated += usize::from(plan.rotated);
-        collections.insert(album.0, plan.collection);
+        collections.insert(key.clone(), plan.collection);
     }
 
     // --- A manifest per live share, sealed to its peer.
     let me = mailbox.me();
     for (share, peer) in &live_shares {
         let (s, k, sh, pe) = (store.clone(), key.clone(), share.clone(), peer.clone());
-        let collection = collections.get(&share.album.0).cloned();
+        let collection = collections.get(&share.scope.key()).cloned();
         let sealed =
             blocking(move || seal_manifest(s.as_ref(), &k, &sh, &pe, collection.as_ref())).await?;
         let queue = to_queue(&peer.endpoint);
@@ -562,11 +566,11 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
 
     // --- Take back what is no longer shared.
     let s = store.clone();
-    let (published, gone_albums) = blocking(move || {
+    let (published, gone_collections) = blocking(move || {
         let gone: Vec<RelayCollection> = s
             .relay_collections()?
             .into_iter()
-            .filter(|c| !by_album.contains_key(&c.album.0))
+            .filter(|c| !by_scope.contains_key(&c.collection))
             .collect();
         Ok((s.relay_manifests()?, gone))
     })
@@ -597,10 +601,10 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
         blocking(move || Ok(s.forget_relay_manifest(id)?)).await?;
         report.withdrawn += 1;
     }
-    for c in gone_albums {
+    for c in gone_collections {
         mailbox.drop_queue(&c.queue).await?;
         let s = store.clone();
-        blocking(move || Ok(s.forget_relay_collection(c.album)?)).await?;
+        blocking(move || Ok(s.forget_relay_collection(&c.collection)?)).await?;
     }
 
     Ok(report)
@@ -945,7 +949,7 @@ pub async fn sync(
         }
     }
 
-    // Previews, so the album can be looked through while the owner is away.
+    // Previews, so the share can be looked through while the owner is away.
     // Originals are collected when asked for.
     for manifest in &manifests {
         for photo in &manifest.photos {

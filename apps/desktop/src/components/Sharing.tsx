@@ -12,8 +12,11 @@ import type {
   RelayStatus,
   RemotePhoto,
   RemoteShare,
+  Scope,
+  Selection,
   ShareRole,
   SharingOverview,
+  SourceFolder,
 } from '../types';
 
 const ROLE: Record<ShareRole, string> = {
@@ -69,11 +72,11 @@ function relaySummary(status: RelayStatus | null): string | null {
   if (!p) return busy.trim() || null;
   if (!p.ok) return `Could not reach the relay ${ago(at)}: ${p.error}.${busy}`;
   const r = p.report;
-  const parts = [`${plural(r.albums, 'album')} kept there`];
+  const parts = [`${plural(r.collections, 'share')} kept there`];
   if (r.uploaded) parts.push(`${plural(r.uploaded, 'photo')} sent`);
   if (r.removed) parts.push(`${plural(r.removed, 'photo')} taken down`);
   if (r.withdrawn) parts.push(`${plural(r.withdrawn, 'share')} withdrawn`);
-  if (r.rotated) parts.push(`keys changed on ${plural(r.rotated, 'album')}`);
+  if (r.rotated) parts.push(`keys changed on ${plural(r.rotated, 'share')}`);
   if (r.contributions) parts.push(`${plural(r.contributions, 'contribution')} collected`);
   return `Updated ${ago(at)}: ${parts.join(', ')}.${busy}`;
 }
@@ -267,7 +270,224 @@ function Join({ onPaired }: { onPaired: (peer: Peer) => void }) {
   );
 }
 
-/** Give a peer an album, on the three dials of spec §9.2. */
+const MONTH = /^(\d{4})-(\d{2})$/;
+
+/** `2024-05` → the first ms of May 2024 (UTC), or of the month after. */
+function monthStart(text: string, after = false): number | undefined {
+  const m = MONTH.exec(text);
+  if (!m) return undefined;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1 + (after ? 1 : 0), 1);
+}
+
+function monthName(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** One selection in words, for the owner — who may see what it leaves out. */
+function describeSelection(sel: Selection, albums: Album[]): string {
+  const words: string[] = [];
+  if (sel.album !== undefined) {
+    words.push(albums.find((a) => a.id === sel.album)?.name ?? 'a deleted album');
+  }
+  if (sel.place) words.push(sel.place);
+  if (sel.tag) words.push(`#${sel.tag}`);
+  if (sel.folder) words.push(sel.folder);
+  const { taken_from: from, taken_to: to } = sel;
+  if (from !== undefined && to !== undefined) {
+    const a = monthName(from);
+    const b = monthName(to - 1);
+    words.push(a === b ? a : `${a} – ${b}`);
+  } else if (from !== undefined) words.push(`since ${monthName(from)}`);
+  else if (to !== undefined) words.push(`until ${monthName(to - 1)}`);
+  return words.join(' · ');
+}
+
+function describeScope(scope: Scope, albums: Album[]): string {
+  const taken = scope.include.map((s) => describeSelection(s, albums)).join(' + ');
+  if (scope.exclude.length === 0) return taken;
+  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums)).join(', ')}`;
+}
+
+/** A selection as it is being written: every condition optional. */
+interface Draft {
+  album: number | '';
+  place: string | null;
+  from: string | null;
+  to: string | null;
+  tag: string | null;
+  folder: string | null;
+}
+
+const EMPTY: Draft = { album: '', place: null, from: null, to: null, tag: null, folder: null };
+
+type Condition = 'place' | 'dates' | 'tag' | 'folder';
+
+const CONDITION: Record<Condition, string> = {
+  place: 'a place',
+  dates: 'a span of months',
+  tag: 'a tag',
+  folder: 'a folder',
+};
+
+function selectionOf(d: Draft): Selection | null {
+  const sel: Selection = {};
+  if (d.album !== '') sel.album = d.album;
+  if (d.place?.trim()) sel.place = d.place.trim();
+  if (d.tag?.trim()) sel.tag = d.tag.trim();
+  if (d.folder?.trim()) sel.folder = d.folder.trim();
+  const from = d.from ? monthStart(d.from) : undefined;
+  const to = d.to ? monthStart(d.to, true) : undefined;
+  if (from !== undefined) sel.taken_from = from;
+  if (to !== undefined) sel.taken_to = to;
+  return Object.keys(sel).length > 0 ? sel : null;
+}
+
+/** One row of the scope: an album and any further conditions, all of which must hold. */
+function SelectionRow({
+  draft,
+  albums,
+  leavingOut,
+  onChange,
+  onRemove,
+}: {
+  draft: Draft;
+  albums: Album[];
+  leavingOut: boolean;
+  onChange: (d: Draft) => void;
+  onRemove: (() => void) | null;
+}) {
+  const set = (patch: Partial<Draft>): void => onChange({ ...draft, ...patch });
+  const shown: Record<Condition, boolean> = {
+    place: draft.place !== null,
+    dates: draft.from !== null || draft.to !== null,
+    tag: draft.tag !== null,
+    folder: draft.folder !== null,
+  };
+  const remove = (c: Condition) => (
+    <button
+      type="button"
+      className="scope-x"
+      title="Remove this condition"
+      onClick={() =>
+        set(c === 'dates' ? { from: null, to: null } : ({ [c]: null } as Partial<Draft>))
+      }
+    >
+      ×
+    </button>
+  );
+  return (
+    <div className="scope-row">
+      <select value={draft.album} onChange={(e) => set({ album: e.target.value ? Number(e.target.value) : '' })}>
+        <option value="">{leavingOut ? 'In any album' : 'From the whole library'}</option>
+        {albums.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+      {shown.place ? (
+        <span className="scope-cond">
+          in
+          <input
+            list="share-places"
+            placeholder="town or area"
+            value={draft.place ?? ''}
+            onChange={(e) => set({ place: e.target.value })}
+          />
+          {remove('place')}
+        </span>
+      ) : null}
+      {shown.dates ? (
+        <span className="scope-cond">
+          from
+          <input type="month" value={draft.from ?? ''} onChange={(e) => set({ from: e.target.value })} />
+          to
+          <input type="month" value={draft.to ?? ''} onChange={(e) => set({ to: e.target.value })} />
+          {remove('dates')}
+        </span>
+      ) : null}
+      {shown.tag ? (
+        <span className="scope-cond" title={leavingOut ? 'Any tag' : 'Only tags you added count — not ones a detector guessed'}>
+          tagged
+          <input
+            list="share-tags"
+            placeholder={leavingOut ? 'tag' : 'one of your tags'}
+            value={draft.tag ?? ''}
+            onChange={(e) => set({ tag: e.target.value })}
+          />
+          {remove('tag')}
+        </span>
+      ) : null}
+      {shown.folder ? (
+        <span className="scope-cond">
+          under
+          <input
+            list="share-folders"
+            placeholder="/path/to/folder"
+            value={draft.folder ?? ''}
+            onChange={(e) => set({ folder: e.target.value })}
+          />
+          {remove('folder')}
+        </span>
+      ) : null}
+      <select
+        className="scope-add"
+        value=""
+        onChange={(e) => {
+          const c = e.target.value as Condition;
+          if (c === 'dates') set({ from: draft.from ?? '', to: draft.to ?? '' });
+          else if (c) set({ [c]: '' } as Partial<Draft>);
+        }}
+      >
+        <option value="">and…</option>
+        {(Object.keys(CONDITION) as Condition[])
+          .filter((c) => !shown[c])
+          .map((c) => (
+            <option key={c} value={c}>
+              {CONDITION[c]}
+            </option>
+          ))}
+      </select>
+      {onRemove ? (
+        <button type="button" className="scope-x" title="Remove this row" onClick={onRemove}>
+          ×
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Suggestions for the scope's text fields; typing anything else is fine. */
+function useScopeSuggestions(): { places: string[]; tags: string[]; folders: string[] } {
+  const [places, setPlaces] = useState<string[]>([]);
+  const [tags, setTags] = useState<string[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  useEffect(() => {
+    api
+      .entities('place')
+      .then((r) => setPlaces(r.entities.map((e) => e.label)))
+      .catch(() => undefined);
+    api
+      .tags()
+      .then((r) => setTags(r.tags.map((t) => t.tag)))
+      .catch(() => undefined);
+    api
+      .sources()
+      .then((r) => setFolders(r.sources.map((f: SourceFolder) => f.path)))
+      .catch(() => undefined);
+  }, []);
+  return { places, tags, folders };
+}
+
+/**
+ * Give a peer a scope of photos — albums, places, months, tags, folders,
+ * less anything left out — on the three dials of spec §9.2. Says how many
+ * photos that is before anything is shared; the peer sees only the name.
+ */
 function NewShare({
   peer,
   albums,
@@ -277,60 +497,160 @@ function NewShare({
   albums: Album[];
   onShared: () => void;
 }) {
-  const [album, setAlbum] = useState<number | ''>('');
+  const [include, setInclude] = useState<Draft[]>([EMPTY]);
+  const [exclude, setExclude] = useState<Draft[]>([]);
+  const [name, setName] = useState('');
   const [role, setRole] = useState<ShareRole>('view');
   const [content, setContent] = useState<ContentLevel>('thumbnails');
   const [memory, setMemory] = useState<MemoryLevel>('none');
   const [failed, setFailed] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ photos: number; name: string } | null>(null);
+  const [previewFailed, setPreviewFailed] = useState<string | null>(null);
+  const suggestions = useScopeSuggestions();
 
-  if (albums.length === 0) {
-    return <p className="share-note">Make an album to share one.</p>;
-  }
+  const scope: Scope = {
+    include: include.map(selectionOf).filter((s): s is Selection => s !== null),
+    exclude: exclude.map(selectionOf).filter((s): s is Selection => s !== null),
+  };
+  const key = JSON.stringify(scope);
+  const empty = scope.include.length === 0;
+
+  // What it would share, asked a moment after the owner stops typing.
+  useEffect(() => {
+    setPreviewFailed(null);
+    if (empty) {
+      setPreview(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      api
+        .previewShare(JSON.parse(key) as Scope)
+        .then(setPreview)
+        .catch((e) => {
+          setPreview(null);
+          setPreviewFailed(message(e));
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [key, empty]);
+
+  const landing = scope.include.find((s) => s.album !== undefined)?.album;
+  const landingName = albums.find((a) => a.id === landing)?.name;
+  const edit = (list: Draft[], set: (d: Draft[]) => void, i: number) => (d: Draft) =>
+    set(list.map((x, j) => (j === i ? d : x)));
+
   return (
     <form
       className="share-new"
       onSubmit={(e) => {
         e.preventDefault();
-        if (album === '') return;
+        if (empty) return;
         setFailed(null);
         api
-          .shareAlbum({ album, peer: peer.id, role, content, memory })
+          .share({ scope, name: name.trim() || undefined, peer: peer.id, role, content, memory })
           .then(() => {
-            setAlbum('');
+            setInclude([EMPTY]);
+            setExclude([]);
+            setName('');
             onShared();
           })
           .catch((err) => setFailed(message(err)));
       }}
     >
-      <select value={album} onChange={(e) => setAlbum(e.target.value ? Number(e.target.value) : '')}>
-        <option value="">Share an album…</option>
-        {albums.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
-          </option>
+      <datalist id="share-places">
+        {suggestions.places.map((p) => (
+          <option key={p} value={p} />
         ))}
-      </select>
-      <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
-        <option value="view">{ROLE.view}</option>
-        <option value="contribute">{ROLE.contribute}</option>
-      </select>
-      <select value={content} onChange={(e) => setContent(e.target.value as ContentLevel)}>
-        {(['none', 'thumbnails', 'full'] as ContentLevel[]).map((c) => (
-          <option key={c} value={c}>
-            {CONTENT[c]}
-          </option>
+      </datalist>
+      <datalist id="share-tags">
+        {suggestions.tags.map((t) => (
+          <option key={t} value={t} />
         ))}
-      </select>
-      <select value={memory} onChange={(e) => setMemory(e.target.value as MemoryLevel)}>
-        {(['none', 'facts', 'rich'] as MemoryLevel[]).map((m) => (
-          <option key={m} value={m}>
-            {MEMORY[m]}
-          </option>
+      </datalist>
+      <datalist id="share-folders">
+        {suggestions.folders.map((f) => (
+          <option key={f} value={f} />
         ))}
-      </select>
-      <button type="submit" disabled={album === ''}>
-        Share
-      </button>
+      </datalist>
+
+      <div className="scope-h">Share</div>
+      {include.map((d, i) => (
+        <SelectionRow
+          key={`in-${i}`}
+          draft={d}
+          albums={albums}
+          leavingOut={false}
+          onChange={edit(include, setInclude, i)}
+          onRemove={include.length > 1 ? () => setInclude(include.filter((_, j) => j !== i)) : null}
+        />
+      ))}
+      <div className="scope-more">
+        <button type="button" onClick={() => setInclude([...include, EMPTY])}>
+          + also share…
+        </button>
+        <button type="button" onClick={() => setExclude([...exclude, EMPTY])}>
+          + leave out…
+        </button>
+      </div>
+      {exclude.length > 0 ? <div className="scope-h">Leave out</div> : null}
+      {exclude.map((d, i) => (
+        <SelectionRow
+          key={`out-${i}`}
+          draft={d}
+          albums={albums}
+          leavingOut
+          onChange={edit(exclude, setExclude, i)}
+          onRemove={() => setExclude(exclude.filter((_, j) => j !== i))}
+        />
+      ))}
+
+      <p className="share-note">
+        {empty
+          ? 'Choose an album, or add a condition, to say which photos.'
+          : previewFailed
+            ? previewFailed
+            : preview
+              ? `${plural(preview.photos, 'photo')} now, and whatever else comes to match. Vaulted and sensitive photos are never included.`
+              : 'Counting…'}
+      </p>
+
+      <div className="share-dials-row">
+        <input
+          className="share-name"
+          placeholder={preview ? `Called “${preview.name}”` : 'What they see it called'}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          title={`${peer.name} sees only this name — not what is left out, nor which folders it reads`}
+        />
+        <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
+          <option value="view">{ROLE.view}</option>
+          <option value="contribute">{ROLE.contribute}</option>
+        </select>
+        <select value={content} onChange={(e) => setContent(e.target.value as ContentLevel)}>
+          {(['none', 'thumbnails', 'full'] as ContentLevel[]).map((c) => (
+            <option key={c} value={c}>
+              {CONTENT[c]}
+            </option>
+          ))}
+        </select>
+        <select value={memory} onChange={(e) => setMemory(e.target.value as MemoryLevel)}>
+          {(['none', 'facts', 'rich'] as MemoryLevel[]).map((m) => (
+            <option key={m} value={m}>
+              {MEMORY[m]}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={empty || previewFailed !== null}>
+          Share
+        </button>
+      </div>
+      {role === 'contribute' ? (
+        <p className="share-note">
+          {landingName
+            ? `What ${peer.name} adds goes into ${landingName}.`
+            : `What ${peer.name} adds needs an album to go into — choose one above.`}
+        </p>
+      ) : null}
       {failed ? <span className="share-failed">{failed}</span> : null}
     </form>
   );
@@ -509,8 +829,16 @@ function PeerCard({
       {live.length === 0 ? <p className="share-note">Nothing yet.</p> : null}
       {live.map((s) => (
         <div className="share-row" key={s.id}>
-          <span className="share-album">{s.album_name ?? `Album ${s.album}`}</span>
-          <span className="share-dials">{dials(s)}</span>
+          <span className="share-album">
+            {s.name}
+            {describeScope(s.scope, albums) !== s.name ? (
+              <span className="share-scope">{describeScope(s.scope, albums)}</span>
+            ) : null}
+          </span>
+          <span className="share-dials">
+            {s.photos !== null ? `${plural(s.photos, 'photo')} · ` : ''}
+            {dials(s)}
+          </span>
           <button
             onClick={() => {
               api.revokeShare(s.id).then(onChanged).catch(() => undefined);
@@ -522,7 +850,7 @@ function PeerCard({
       ))}
       {revoked.length > 0 ? (
         <p className="share-note">
-          Stopped: {revoked.map((s) => s.album_name ?? `Album ${s.album}`).join(', ')}. What was
+          Stopped: {revoked.map((s) => s.name).join(', ')}. What was
           already received stays with them.
         </p>
       ) : null}
@@ -557,7 +885,7 @@ function PeerCard({
           <div key={s.id} className="share-incoming">
             {i === 0 ? <OfflineNote peer={peer} reached={reached} /> : null}
             <div className="share-row">
-              <span className="share-album">{s.album ?? 'An album'}</span>
+              <span className="share-album">{s.name ?? 'A share'}</span>
               <span className="share-dials">
                 {s.photos} photo{s.photos === 1 ? '' : 's'} · {dials(s)}
               </span>

@@ -9,6 +9,7 @@ import type {
   Reached,
   RelayStatus,
   RemoteShare,
+  Scope,
   ShareRole,
   SharingOverview,
   AuditEntry,
@@ -264,13 +265,18 @@ export const api = {
   unpair: (peer: number): Promise<unknown> => sendJson('DELETE', `/api/share/peers/${peer}`),
   peerAudit: (peer: number): Promise<{ entries: PeerAuditEntry[] }> =>
     sendJson('GET', `/api/share/peers/${peer}/audit`),
-  shareAlbum: (share: {
-    album: number;
+  share: (share: {
+    scope: Scope;
+    name?: string;
     peer: number;
     role: ShareRole;
     content: ContentLevel;
     memory: MemoryLevel;
   }): Promise<{ share: number }> => sendJson('POST', '/api/share/shares', share),
+  previewShare: (scope: Scope): Promise<{ photos: number; sample: number[]; name: string }> =>
+    sendJson('POST', '/api/share/preview', { scope }),
+  tags: (limit = 300): Promise<{ tags: { tag: string; photos: number }[] }> =>
+    getJson(`/api/tags?limit=${limit}`),
   revokeShare: (share: number): Promise<unknown> =>
     sendJson('DELETE', `/api/share/shares/${share}`),
   remoteShares: (peer: number): Promise<{ shares: RemoteShare[] } & Reached> =>

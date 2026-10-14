@@ -11,7 +11,7 @@
 //! - [`relay`] — sharing while one side is offline: what the owner leaves
 //!   on a relay, and how a peer collects it.
 //! - [`seal`] — encryption for what waits on a relay: boxes sealed to a
-//!   hub, and per-album collection keys.
+//!   hub, and per-collection keys.
 //! - [`wire`] — the requests and how they are framed.
 //!
 //! Zero AI dependencies: sharing is trust infrastructure, and lives in the
@@ -26,7 +26,7 @@ pub mod seal;
 pub mod wire;
 
 pub use hub::{load_or_create_key, Hub, HubConfig, Network, RemotePhoto, RemoteShare};
-pub use policy::{Places, ShareLibrary};
+pub use policy::{grant, Grant, Places, ShareLibrary};
 pub use relay::{Manifest, Mirror, PublishReport, SyncReport};
 pub use tessera_relay::{Relay, RelayConfig};
 pub use wire::Size;

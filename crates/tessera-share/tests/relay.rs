@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tessera_core::{
     AlbumStore, ContentHash, ContentLevel, Location, MemoryLevel, NewAlbum, Peer, PhotoId,
-    PhotoStore, RelayStore, Role, SensitivityTier, ShareStore,
+    PhotoStore, RelayStore, Role, Scope, SensitivityTier, ShareStore,
 };
 use tessera_index::ingest::{Indexer, Outcome};
 use tessera_index::thumbnail::ThumbnailCache;
@@ -148,29 +148,37 @@ async fn peers_look_through_contribute_to_and_lose_a_share_while_the_owner_is_of
         Some(relay_addr.as_str())
     );
 
-    let crew_share = store
-        .create_share(
-            album,
-            crew_seen.id,
-            Role::Contribute,
-            ContentLevel::Full,
-            MemoryLevel::Facts,
-        )
-        .unwrap();
-    let viewer_share = store
-        .create_share(
-            album,
-            viewer_seen.id,
-            Role::View,
-            ContentLevel::Thumbnails,
-            MemoryLevel::None,
-        )
-        .unwrap();
+    let crew_share = tessera_share::grant(
+        store,
+        tessera_share::Grant {
+            name: None,
+            scope: Scope::album(album),
+            landing: None,
+            peer: crew_seen.id,
+            role: Role::Contribute,
+            content: ContentLevel::Full,
+            memory: MemoryLevel::Facts,
+        },
+    )
+    .unwrap();
+    let viewer_share = tessera_share::grant(
+        store,
+        tessera_share::Grant {
+            name: None,
+            scope: Scope::album(album),
+            landing: None,
+            peer: viewer_seen.id,
+            role: Role::View,
+            content: ContentLevel::Thumbnails,
+            memory: MemoryLevel::None,
+        },
+    )
+    .unwrap();
 
     // --- Publish: one preview and one original (the sensitive photo is not
     //     there at all), and a manifest each.
     let report = owner.hub.publish().await.unwrap().expect("a relay is set");
-    assert_eq!(report.albums, 1);
+    assert_eq!(report.collections, 1);
     assert_eq!(report.uploaded, 2, "{report:?}");
     assert_eq!(report.manifests, 2);
     // Nothing changed, nothing is sent again.
@@ -209,7 +217,7 @@ async fn peers_look_through_contribute_to_and_lose_a_share_while_the_owner_is_of
     assert_eq!(manifests.len(), 1);
     let m = &manifests[0];
     assert_eq!(m.share.id, crew_share.0);
-    assert_eq!(m.share.album.as_deref(), Some("Job 42"));
+    assert_eq!(m.share.name.as_deref(), Some("Job 42"));
     assert_eq!(m.photos.len(), 1, "the sensitive photo is absent");
     assert_eq!(m.photos[0].photo.photo, hash_of(&plain_bytes));
     assert_eq!(m.photos[0].photo.place.as_deref(), Some("Sauget"));
@@ -326,13 +334,20 @@ async fn peers_look_through_contribute_to_and_lose_a_share_while_the_owner_is_of
     assert_eq!(report.uploaded, 2, "{report:?}");
 
     // --- Revoking the viewer: a new epoch, the viewer shut out.
-    let epoch_before = store.relay_collection(album).unwrap().unwrap().epoch;
+    let epoch_before = store
+        .relay_collection(&Scope::album(album).key())
+        .unwrap()
+        .unwrap()
+        .epoch;
     assert!(store.revoke_share(viewer_share).unwrap());
     let report = owner_hub.publish().await.unwrap().unwrap();
     assert_eq!((report.rotated, report.withdrawn), (1, 1), "{report:?}");
-    let collection = store.relay_collection(album).unwrap().unwrap();
+    let collection = store
+        .relay_collection(&Scope::album(album).key())
+        .unwrap()
+        .unwrap();
     assert_eq!(collection.epoch, epoch_before + 1);
-    let epochs = store.relay_epochs(album).unwrap();
+    let epochs = store.relay_epochs(&Scope::album(album).key()).unwrap();
     assert_ne!(epochs[0].preview_key, epochs[1].preview_key);
 
     // The viewer's next sync takes the share away on its side too, and the
@@ -380,8 +395,11 @@ async fn peers_look_through_contribute_to_and_lose_a_share_while_the_owner_is_of
     // --- Revoking the last share takes the album off the relay entirely.
     assert!(store.revoke_share(crew_share).unwrap());
     let report = owner_hub.publish().await.unwrap().unwrap();
-    assert_eq!(report.albums, 0);
-    assert!(store.relay_collection(album).unwrap().is_none());
+    assert_eq!(report.collections, 0);
+    assert!(store
+        .relay_collection(&Scope::album(album).key())
+        .unwrap()
+        .is_none());
     let gone = crew.hub.sync(&owner_by_crew).await.unwrap().unwrap();
     assert_eq!(gone.removed, 1);
     let (used, _) = Mailbox::new(

@@ -128,6 +128,35 @@ async fn two_daemons_share_contribute_and_revoke_through_the_api() {
     assert_eq!(status, StatusCode::OK, "{created}");
     let share = created["share"].as_i64().unwrap();
 
+    // Before granting, the owner is told what a scope would share, and
+    // what it would be called; a grant that cannot work is refused in words.
+    let place_scope = json!({ "include": [{ "place": "nowhere at all" }] });
+    let (status, preview) = call(
+        &owner,
+        "POST",
+        "/api/share/preview",
+        Some(json!({ "scope": { "include": [{ "album": album.0 }] } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["photos"], 1);
+    assert_eq!(preview["name"], "Job 42");
+    let (status, refused) = call(
+        &owner,
+        "POST",
+        "/api/share/shares",
+        Some(json!({
+            "scope": place_scope, "peer": truck,
+            "role": "contribute", "content": "full", "memory": "facts",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(refused["error"].as_str().unwrap().contains("land in"));
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["shares"][0]["name"], "Job 42");
+    assert_eq!(overview["shares"][0]["photos"], 1);
+
     // The crew browses it, through its own daemon.
     let (_, remote) = call(
         &crew,
@@ -136,7 +165,7 @@ async fn two_daemons_share_contribute_and_revoke_through_the_api() {
         None,
     )
     .await;
-    assert_eq!(remote["shares"][0]["album"], "Job 42");
+    assert_eq!(remote["shares"][0]["name"], "Job 42");
     let (_, listed) = call(
         &crew,
         "GET",
@@ -344,7 +373,7 @@ async fn an_offline_owner_is_read_from_its_relay_through_the_api() {
     assert_eq!(status, StatusCode::OK, "{shares}");
     assert_eq!(shares["offline"], true);
     assert!(shares["synced_at"].is_i64());
-    assert_eq!(shares["shares"][0]["album"], "Job 42");
+    assert_eq!(shares["shares"][0]["name"], "Job 42");
     let (_, listed) = call(&crew, "GET", &format!("{base}/{share}"), None).await;
     assert_eq!(listed["offline"], true);
     let hash = listed["photos"][0]["photo"].as_str().unwrap().to_string();

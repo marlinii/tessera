@@ -436,11 +436,40 @@ export interface Peer {
   relay_hint: string | null;
 }
 
-/** An album this library shares with a peer. */
+/**
+ * One kind of photo a share takes in or leaves out: every field given must
+ * hold. To take a photo in, only the owner's own tags count; to leave one
+ * out, any tag does.
+ */
+export interface Selection {
+  album?: number;
+  /** A town, or an area: `Illinois` takes in `St. Clair County, Illinois`. */
+  place?: string;
+  /** Taken at or after, ms. */
+  taken_from?: number;
+  /** Taken before, ms. */
+  taken_to?: number;
+  tag?: string;
+  /** Somewhere under this folder. */
+  folder?: string;
+}
+
+/** What a share holds: any `include`, less any `exclude` (spec §9.2). */
+export interface Scope {
+  include: Selection[];
+  exclude: Selection[];
+}
+
+/** What this library shares with a peer. */
 export interface OutgoingShare {
   id: number;
-  album: number;
-  album_name: string | null;
+  /** What the peer sees it called — all they are told of the scope. */
+  name: string;
+  scope: Scope;
+  /** The album contributions land in. */
+  landing: number | null;
+  /** How many photos it holds now; null once revoked. */
+  photos: number | null;
   peer: number;
   role: ShareRole;
   content: ContentLevel;
@@ -451,7 +480,8 @@ export interface OutgoingShare {
 
 /** What one turn of the relay loop did (see `relay_sync.rs`). */
 export interface PublishReport {
-  albums: number;
+  /** One per distinct scope shared. */
+  collections: number;
   rotated: number;
   uploaded: number;
   uploaded_bytes: number;
@@ -499,7 +529,8 @@ export interface Reached {
 /** A share another hub grants this one, as that hub describes it. */
 export interface RemoteShare {
   id: number;
-  album: string | null;
+  /** What its owner called it. */
+  name: string | null;
   role: ShareRole;
   content: ContentLevel;
   memory: MemoryLevel;

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use tessera_core::{
     AlbumStore, ContentHash, ContentLevel, Location, MemoryLevel, NewAlbum, PhotoId, PhotoStore,
-    Role, SensitivityTier, ShareStore, VaultStore,
+    Role, Scope, SensitivityTier, ShareStore, VaultStore,
 };
 use tessera_index::ingest::{Indexer, Outcome};
 use tessera_index::thumbnail::ThumbnailCache;
@@ -147,20 +147,24 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
         .await
         .unwrap()
         .is_empty());
-    let share = store
-        .create_share(
-            album,
-            crew_as_seen.id,
-            Role::Contribute,
-            ContentLevel::Full,
-            MemoryLevel::Facts,
-        )
-        .unwrap();
+    let share = tessera_share::grant(
+        store,
+        tessera_share::Grant {
+            name: None,
+            scope: Scope::album(album),
+            landing: None,
+            peer: crew_as_seen.id,
+            role: Role::Contribute,
+            content: ContentLevel::Full,
+            memory: MemoryLevel::Facts,
+        },
+    )
+    .unwrap();
 
     // The vaulted and the sensitive photo are not refused — they are absent.
     let shares = crew.hub.remote_shares(&owner_as_seen).await.unwrap();
     assert_eq!(shares.len(), 1);
-    assert_eq!(shares[0].album.as_deref(), Some("Job 42"));
+    assert_eq!(shares[0].name.as_deref(), Some("Job 42"));
     assert_eq!(shares[0].photos, 1);
     let listed = crew.hub.remote_list(&owner_as_seen, share.0).await.unwrap();
     assert_eq!(listed.len(), 1);
@@ -301,15 +305,19 @@ async fn the_dials_hold_a_view_share_to_what_it_says() {
         .await
         .unwrap();
     let peer = store.peer_by_endpoint(&friend.hub.id()).unwrap().unwrap();
-    let share = store
-        .create_share(
-            album,
-            peer.id,
-            Role::View,
-            ContentLevel::Thumbnails,
-            MemoryLevel::None,
-        )
-        .unwrap();
+    let share = tessera_share::grant(
+        store,
+        tessera_share::Grant {
+            name: None,
+            scope: Scope::album(album),
+            landing: None,
+            peer: peer.id,
+            role: Role::View,
+            content: ContentLevel::Thumbnails,
+            memory: MemoryLevel::None,
+        },
+    )
+    .unwrap();
 
     let listed = friend
         .hub
