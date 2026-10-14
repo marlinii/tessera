@@ -30,6 +30,10 @@ fn place(store: &SqliteStore, id: PhotoId, town: &str, area: &str) {
         .unwrap();
 }
 
+fn ids(photos: Vec<tessera_core::Photo>) -> Vec<PhotoId> {
+    photos.into_iter().map(|p| p.id).collect()
+}
+
 fn sel() -> Selection {
     Selection::default()
 }
@@ -91,7 +95,7 @@ fn library() -> Library {
 #[test]
 fn each_kind_of_selection_takes_in_what_it_names() {
     let l = library();
-    let got = |s: Selection| l.store.scope_photos(&scope(vec![s], vec![])).unwrap();
+    let got = |s: Selection| ids(l.store.scope_photos(&scope(vec![s], vec![])).unwrap());
 
     assert_eq!(got(Selection::album(l.job)), vec![l.a, l.b]);
     assert_eq!(
@@ -153,9 +157,10 @@ fn only_the_owners_own_tags_take_a_photo_in_and_any_tag_leaves_one_out() {
         ..sel()
     };
     assert_eq!(
-        l.store
+        ids(l
+            .store
             .scope_photos(&scope(vec![crew.clone()], vec![]))
-            .unwrap(),
+            .unwrap()),
         vec![l.a],
         "the detector's guess about c does not widen the share"
     );
@@ -164,9 +169,10 @@ fn only_the_owners_own_tags_take_a_photo_in_and_any_tag_leaves_one_out() {
         ..sel()
     };
     assert_eq!(
-        l.store
+        ids(l
+            .store
             .scope_photos(&scope(vec![everyone], vec![crew]))
-            .unwrap(),
+            .unwrap()),
         vec![l.b],
         "while either kind of tag is enough to keep a photo out"
     );
@@ -183,9 +189,10 @@ fn conditions_in_a_selection_all_hold_and_selections_add_up() {
         ..sel()
     };
     assert_eq!(
-        l.store
+        ids(l
+            .store
             .scope_photos(&scope(vec![belleville_in_may.clone()], vec![]))
-            .unwrap(),
+            .unwrap()),
         vec![l.a]
     );
     // Two selections: either.
@@ -194,9 +201,10 @@ fn conditions_in_a_selection_all_hold_and_selections_add_up() {
         ..sel()
     };
     assert_eq!(
-        l.store
+        ids(l
+            .store
             .scope_photos(&scope(vec![belleville_in_may, sauget], vec![]))
-            .unwrap(),
+            .unwrap()),
         vec![l.a, l.c]
     );
 }
@@ -217,7 +225,7 @@ fn an_exclusion_wins_over_every_inclusion() {
             ..sel()
         }],
     );
-    assert_eq!(l.store.scope_photos(&s).unwrap(), vec![l.a, l.e, l.d]);
+    assert_eq!(ids(l.store.scope_photos(&s).unwrap()), vec![l.a, l.e, l.d]);
     assert!(l.store.in_scope(&s, l.a).unwrap());
     assert!(!l.store.in_scope(&s, l.b).unwrap(), "June is left out");
     assert!(!l.store.in_scope(&s, l.c).unwrap(), "never taken in");

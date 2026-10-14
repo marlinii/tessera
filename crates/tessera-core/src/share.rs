@@ -19,7 +19,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::model::{AlbumId, PhotoId, Timestamp, VaultId};
+use crate::model::{AlbumId, Photo, PhotoId, Timestamp, VaultId};
 
 /// Row identity of a paired peer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -399,7 +399,7 @@ pub trait ShareStore {
 
     /// The photos a scope selects, oldest first — before anything is held
     /// back from sharing; that is the policy's to decide, not storage's.
-    fn scope_photos(&self, scope: &Scope) -> Result<Vec<PhotoId>>;
+    fn scope_photos(&self, scope: &Scope) -> Result<Vec<Photo>>;
 
     /// Whether a scope selects one photo.
     fn in_scope(&self, scope: &Scope, photo: PhotoId) -> Result<bool>;

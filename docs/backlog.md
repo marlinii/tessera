@@ -464,6 +464,20 @@ on 26 June; shut again, refused again — and the owner's audit read
 next midnight. It now names the last day asked about, and "on 2026-06-26"
 when there is one.
 
+### 29. Counting a large share took most of a second — done
+The Sharing screen counts every live share, and the owner's count of a
+share naming a vault runs the scope twice: once as it stands, once as if the
+vault were open. Measured at 50,000 photos (`tessera-share/tests/perf.rs`,
+release): 0.46 s for what a peer sees, 0.85 s for the owner's view — per
+share. The scope query selected ids and then loaded each photo on its own.
+It now returns whole rows in the one query, and the sealed count is taken
+in the same pass: 0.10 s and 0.11 s.
+
+Also measured, and kept: a live contribution answers only once it is
+imported, 0.38–0.44 s for a 2.5 MB field photo between two release daemons,
+sending included. Answering before the import would save a fraction of that
+and leave the sender not knowing whether it landed.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

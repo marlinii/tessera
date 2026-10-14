@@ -14,7 +14,8 @@ use tessera_core::{
 use crate::migrations;
 
 /// The columns of `photo`, in the order [`map_raw`] expects.
-const PHOTO_COLS: &str = "id, content_hash, phash, file_path, taken_at, imported_at, width, \
+pub(crate) const PHOTO_COLS: &str =
+    "id, content_hash, phash, file_path, taken_at, imported_at, width, \
                           height, mime, device_id, live_photo_pair_id, sensitivity_tier, \
                           vault_id, status, quality_json";
 
@@ -237,7 +238,7 @@ impl SqliteStore {
 }
 
 /// Native-typed projection of a `photo` row, converted to [`Photo`] by [`raw_to_photo`].
-struct RawPhoto {
+pub(crate) struct RawPhoto {
     id: i64,
     content_hash: Vec<u8>,
     phash: Option<i64>,
@@ -255,7 +256,7 @@ struct RawPhoto {
     quality_json: Option<String>,
 }
 
-fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
+pub(crate) fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
     Ok(RawPhoto {
         id: row.get(0)?,
         content_hash: row.get(1)?,
@@ -275,7 +276,7 @@ fn map_raw(row: &Row) -> rusqlite::Result<RawPhoto> {
     })
 }
 
-fn raw_to_photo(raw: RawPhoto) -> Result<Photo> {
+pub(crate) fn raw_to_photo(raw: RawPhoto) -> Result<Photo> {
     Ok(Photo {
         id: PhotoId(raw.id),
         content_hash: ContentHash::from_slice(&raw.content_hash)?,

@@ -4,9 +4,9 @@
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, PhotoId,
-    RelayBlob, RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Result, Role,
-    Scope, Selection, Share, ShareId, ShareStore, Timestamp,
+    AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, Photo,
+    PhotoId, RelayBlob, RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore,
+    Result, Role, Scope, Selection, Share, ShareId, ShareStore, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -143,7 +143,11 @@ fn selection_sql(
 }
 
 /// A scope as one query over photo ids, optionally narrowed to one photo.
-fn scope_sql(scope: &Scope, one: Option<PhotoId>) -> (String, Vec<rusqlite::types::Value>) {
+fn scope_sql(
+    scope: &Scope,
+    one: Option<PhotoId>,
+    cols: &str,
+) -> (String, Vec<rusqlite::types::Value>) {
     let mut args = Vec::new();
     let union = |v: &[Selection], taking_in: bool, args: &mut Vec<rusqlite::types::Value>| {
         v.iter()
@@ -151,7 +155,7 @@ fn scope_sql(scope: &Scope, one: Option<PhotoId>) -> (String, Vec<rusqlite::type
             .collect::<Vec<_>>()
             .join(" UNION ")
     };
-    let mut sql = "SELECT q.id FROM photo q WHERE q.id IN (".to_string();
+    let mut sql = format!("SELECT {cols} FROM photo q WHERE q.id IN (");
     if scope.include.is_empty() {
         sql.push_str("SELECT NULL WHERE 0");
     } else {
@@ -333,15 +337,23 @@ impl ShareStore for SqliteStore {
         Ok(ShareId(conn.last_insert_rowid()))
     }
 
-    fn scope_photos(&self, scope: &Scope) -> Result<Vec<PhotoId>> {
-        let (sql, args) = scope_sql(scope, None);
-        self.query_all(&sql, rusqlite::params_from_iter(args), |r| {
-            Ok(PhotoId(r.get(0)?))
-        })
+    fn scope_photos(&self, scope: &Scope) -> Result<Vec<Photo>> {
+        // Whole rows in the one query: loading each photo after selecting
+        // its id cost 0.4 s at 50,000 photos, and every live share is
+        // counted each time the Sharing screen opens.
+        let (sql, args) = scope_sql(scope, None, crate::sqlite::PHOTO_COLS);
+        self.query_all(
+            &sql,
+            rusqlite::params_from_iter(args),
+            crate::sqlite::map_raw,
+        )?
+        .into_iter()
+        .map(crate::sqlite::raw_to_photo)
+        .collect()
     }
 
     fn in_scope(&self, scope: &Scope, photo: PhotoId) -> Result<bool> {
-        let (sql, args) = scope_sql(scope, Some(photo));
+        let (sql, args) = scope_sql(scope, Some(photo), "q.id");
         Ok(!self
             .query_all(&sql, rusqlite::params_from_iter(args), |r| {
                 r.get::<_, i64>(0)
