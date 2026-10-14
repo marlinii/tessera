@@ -6,7 +6,7 @@ browser. Nothing here is speculative; each item names what was observed.
 
 Ordered by how much it costs the owner, not by how hard it is.
 
-Items 1–8, 10 and 12–26 have been built. They are kept below, marked **done**,
+Items 1–8, 10 and 12–27 have been built. They are kept below, marked **done**,
 with what the work turned up — several of them found a second bug on the way,
 and those are worth remembering.
 
@@ -420,11 +420,30 @@ photos, because `IN (subquery)` built the whole album or tag set per
 question, and every fetch of a photo asks. Correlated `EXISTS` lookups, with
 the photo pushed into each selection, made it 30 µs.
 
+### 27. A vault could be "shared" and nothing carried it — done
+The Vaults screen took a peer's name in a text box and recorded it; nothing
+ever left the machine. Now a vault is shared like anything else: a share
+whose scope names it. Only that share reaches in, only while the vault is
+unlocked (the same lock the owner and agents answer to), and only live —
+never onto a relay, which is read while the owner is away and the vault is
+sealed again. Checked against two real daemons: a place share that took in a
+St. Louis photo stopped holding it the moment it went into a vault (7 → 6),
+open or not; the crew saw "Paperwork" holding 0 photos while it was locked,
+2 when it was unlocked, and got "no such photo" for one of them as soon as it
+was locked again. The owner's own count says "0 photos · 🔒 2 more while
+unlocked", so a sealed vault does not read as empty.
+
+**Found on the way:** SQLite gives a deleted vault's id to the next vault
+made — so a share naming vault 3 would have reached into whatever vault
+became 3 next. Deleting a vault now revokes every share into it. And the old
+free-text records were dropped, not converted: a name typed in a box is not
+a grant. One detour on the way was a loopback-only quirk — a restarted hub
+has a new port and loopback has no discovery — noted in `docs/sharing.md`.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet — people in a scope, shared vaults, spaces,
-  federated MCP.
+  lists what does not yet — people in a scope, spaces, federated MCP.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

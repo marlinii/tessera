@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { api } from '../api';
+import { Link } from './Link';
 import type { Vault, VaultContents } from '../types';
 
 /**
@@ -49,6 +50,9 @@ function DeleteVault({
         {vault.photos > 0
           ? `It holds ${vault.photos} ${vault.photos === 1 ? 'photo' : 'photos'} — what should happen to them?`
           : 'It is empty.'}
+        {vault.shared_with.length > 0
+          ? ` Sharing it with ${vault.shared_with.map((s) => s.peer ?? 'a peer').join(', ')} ends with it.`
+          : ''}
       </p>
       {vault.photos > 0 ? (
         <div className="vault-choices">
@@ -132,8 +136,6 @@ function VaultRow({
 }) {
   const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
-  const [sharing, setSharing] = useState(false);
-  const [peer, setPeer] = useState('');
 
   const act = (p: Promise<unknown>): void => {
     p.then(onChanged).catch(() => undefined);
@@ -188,40 +190,25 @@ function VaultRow({
             <span className="muted">shared with nobody</span>
           ) : (
             vault.shared_with.map((s) => (
-              <span className="sharechip" key={s.peer}>
-                {s.peer}
+              <span
+                className="sharechip"
+                key={s.share}
+                title={`“${s.name}” — they see into it only while it is unlocked, and only while Tessera is running`}
+              >
+                {s.peer ?? 'a peer'}
                 <button
-                  onClick={() => act(api.unshareVault(vault.id, s.peer))}
-                  aria-label={`Stop sharing with ${s.peer}`}
-                  title={`Stop sharing with ${s.peer}`}
+                  onClick={() => act(api.revokeShare(s.share))}
+                  aria-label={`Stop sharing with ${s.peer ?? 'this peer'}`}
+                  title={`Stop sharing with ${s.peer ?? 'this peer'}`}
                 >
                   ×
                 </button>
               </span>
             ))
           )}
-          {sharing ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const who = peer.trim();
-                if (who) act(api.shareVault(vault.id, who));
-                setPeer('');
-                setSharing(false);
-              }}
-            >
-              <input
-                value={peer}
-                onChange={(e) => setPeer(e.target.value)}
-                placeholder="who?"
-                autoFocus
-              />
-            </form>
-          ) : (
-            <button className="linky" onClick={() => setSharing(true)}>
-              share…
-            </button>
-          )}
+          <Link className="linky" to="/sharing">
+            share…
+          </Link>
         </span>
         <button className="linky danger" onClick={() => setDeleting(true)}>
           delete

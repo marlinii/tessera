@@ -2179,12 +2179,9 @@ async fn the_owner_makes_opens_fills_and_deletes_vaults() {
     post(format!("/api/vaults/{paperwork}/lock"), "{}".into()).await;
     assert_eq!(timeline_len(router.clone()).await, 1);
 
-    // Sharing is recorded and can be taken back.
-    post(
-        format!("/api/vaults/{paperwork}/shares"),
-        r#"{"peer":"laura"}"#.into(),
-    )
-    .await;
+    // Shared with nobody: a vault is shared by a share whose scope names it
+    // (`share_api_tests`, `tessera-share`'s `vaults` tests), and there is
+    // none yet.
     let listed = body_json(get("/api/vaults".into()).await).await;
     let v = listed["vaults"]
         .as_array()
@@ -2193,13 +2190,7 @@ async fn the_owner_makes_opens_fills_and_deletes_vaults() {
         .find(|v| v["id"] == paperwork)
         .unwrap()
         .clone();
-    assert_eq!(v["shared_with"][0]["peer"], "laura");
-    assert_eq!(
-        del(format!("/api/vaults/{paperwork}/shares/laura"))
-            .await
-            .status(),
-        StatusCode::OK
-    );
+    assert_eq!(v["shared_with"], serde_json::json!([]));
 
     // Deleting says nothing about the photos, so it is refused.
     assert_ne!(

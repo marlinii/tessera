@@ -61,5 +61,5 @@ pub use share::{
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
 pub use tag::{NewTag, Tag, TagCount, TagSource, TagStore};
-pub use vault::{Vault, VaultContents, VaultShare, VaultStore};
+pub use vault::{Vault, VaultContents, VaultStore};
 pub use vector::{VectorHit, VectorStore};

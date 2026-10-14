@@ -17,7 +17,9 @@
 //!    dates, tags, folders, less its exclusions — and then less everything
 //!    the owner has put beyond sharing: anything in a vault, anything tiered
 //!    sensitive, and anything no longer in the library. No scope reaches
-//!    past that. They are not refused; they are not there — not listed, not
+//!    past that — except into a vault, and only one the scope names, only
+//!    while it is unlocked, and only live: a vault's photos are never left
+//!    on a relay. They are not refused; they are not there — not listed, not
 //!    counted, not fetchable by hash (spec §9.5). The scope itself never
 //!    leaves the hub: the peer sees the share's name, never what it leaves
 //!    out or which folders it reads.
@@ -34,6 +36,7 @@ use tessera_core::{
     AlbumId, AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore,
     MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus, PhotoStore, RelayStore,
     Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore, Timestamp,
+    VaultStore,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 
@@ -42,12 +45,26 @@ use crate::wire::{Request, Size};
 
 /// Everything the owner's hub needs to answer a peer.
 pub trait ShareLibrary:
-    PhotoStore + AlbumStore + CaptionStore + ShareStore + RelayStore + JobStore + DecodeStore
+    PhotoStore
+    + AlbumStore
+    + CaptionStore
+    + ShareStore
+    + RelayStore
+    + JobStore
+    + DecodeStore
+    + VaultStore
 {
 }
 
 impl<T> ShareLibrary for T where
-    T: PhotoStore + AlbumStore + CaptionStore + ShareStore + RelayStore + JobStore + DecodeStore
+    T: PhotoStore
+        + AlbumStore
+        + CaptionStore
+        + ShareStore
+        + RelayStore
+        + JobStore
+        + DecodeStore
+        + VaultStore
 {
 }
 
@@ -177,32 +194,113 @@ pub(crate) fn usable<S: ShareLibrary>(
         .filter(|s| s.peer == peer.id && s.revoked_at.is_none()))
 }
 
-/// Whether a photo may leave this hub through any share at all.
+/// Whether a photo may leave this hub through any share that does not
+/// name its vault — that is, through almost every share.
 ///
 /// Not a filter the peer can see the edges of: what fails here is simply
 /// absent from every list and count, and unfetchable by hash.
 pub fn shareable(photo: &Photo) -> bool {
+    photo.vault.is_none() && may_ever_leave(photo)
+}
+
+/// What no share reaches past, vault or not: a photo no longer in the
+/// library, or one tiered sensitive.
+fn may_ever_leave(photo: &Photo) -> bool {
     photo.status == PhotoStatus::Active
-        && photo.vault.is_none()
         && !matches!(
             photo.sensitivity_tier,
             SensitivityTier::Sensitive | SensitivityTier::Vaulted
         )
 }
 
+/// Where an answer is going.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reach {
+    /// To a peer asking now, while this hub is running.
+    Live,
+    /// Onto a relay, to be read while this hub may be off.
+    Relay,
+}
+
+/// Whether a photo the scope selects may go out through it.
+///
+/// A photo in a vault goes out only through a selection that names its
+/// vault, only while that vault is unlocked, and only live. The lock is the
+/// same lock the owner turns for their own screen and for agents: the share
+/// says *who* may look, the lock says *whether anyone can*. Never onto a
+/// relay — what waits there is read while the owner is away, and a vault is
+/// sealed again by then (on restart by default), so it would be serving
+/// what the lock had closed.
+fn admits<S: ShareLibrary>(
+    store: &S,
+    scope: &Scope,
+    photo: &Photo,
+    reach: Reach,
+    unlocked: &[tessera_core::VaultId],
+) -> CoreResult<bool> {
+    if !may_ever_leave(photo) {
+        return Ok(false);
+    }
+    let Some(vault) = photo.vault else {
+        return Ok(true);
+    };
+    if reach == Reach::Relay || !unlocked.contains(&vault) {
+        return Ok(false);
+    }
+    let into_vault = Scope {
+        include: scope
+            .include
+            .iter()
+            .filter(|s| s.vault == Some(vault))
+            .cloned()
+            .collect(),
+        exclude: scope.exclude.clone(),
+    };
+    Ok(!into_vault.include.is_empty() && store.in_scope(&into_vault, photo.id)?)
+}
+
 /// The photos a share holds, oldest first.
-pub(crate) fn contents<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Vec<Photo>> {
-    holds(store, &share.scope)
+pub(crate) fn contents<S: ShareLibrary>(
+    store: &S,
+    share: &Share,
+    reach: Reach,
+) -> CoreResult<Vec<Photo>> {
+    holds(store, &share.scope, reach)
 }
 
 /// The photos a scope would share right now, oldest first: what it selects,
 /// less everything held back from sharing. What the owner is shown before
 /// granting, and exactly what a peer would then see.
-pub fn holds<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Vec<Photo>> {
+pub fn holds<S: ShareLibrary>(store: &S, scope: &Scope, reach: Reach) -> CoreResult<Vec<Photo>> {
+    holds_with(store, scope, reach, &store.unlocked_vaults()?)
+}
+
+/// What a scope holds now, and how many more photos it would hold live if
+/// every vault it names were unlocked — for the owner, so that a share of a
+/// sealed vault reads as sealed, not as empty. Never for a peer.
+pub fn holds_and_sealed<S: ShareLibrary>(
+    store: &S,
+    scope: &Scope,
+) -> CoreResult<(Vec<Photo>, usize)> {
+    let now = holds(store, scope, Reach::Live)?;
+    let mut all = store.unlocked_vaults()?;
+    all.extend(scope.include.iter().filter_map(|s| s.vault));
+    let open = holds_with(store, scope, Reach::Live, &all)?.len();
+    let sealed = open.saturating_sub(now.len());
+    Ok((now, sealed))
+}
+
+fn holds_with<S: ShareLibrary>(
+    store: &S,
+    scope: &Scope,
+    reach: Reach,
+    unlocked: &[tessera_core::VaultId],
+) -> CoreResult<Vec<Photo>> {
+    let unlocked = unlocked.to_vec();
     let mut out = Vec::new();
     for id in store.scope_photos(scope)? {
         if let Some(photo) = store.get_photo(id)? {
-            if shareable(&photo) {
+            if admits(store, scope, &photo, reach, &unlocked)? {
                 out.push(photo);
             }
         }
@@ -226,7 +324,7 @@ fn shares<S: ShareLibrary>(store: &S, peer: &Peer) -> CoreResult<Reply> {
     let mut out = Vec::new();
     for share in store.shares_for_peer(peer.id)? {
         let mut described = describe(&share);
-        described["photos"] = json!(contents(store, &share)?.len());
+        described["photos"] = json!(contents(store, &share, Reach::Live)?.len());
         out.push(described);
     }
     let n = out.len();
@@ -245,9 +343,10 @@ fn shares<S: ShareLibrary>(store: &S, peer: &Peer) -> CoreResult<Reply> {
 pub(crate) fn entries<S: ShareLibrary>(
     store: &S,
     share: &Share,
+    reach: Reach,
 ) -> CoreResult<Vec<(Photo, Value)>> {
     let mut out = Vec::new();
-    for photo in contents(store, share)? {
+    for photo in contents(store, share, reach)? {
         let mut entry = json!({
             "photo": photo.content_hash.to_hex(),
             "taken_at": photo.taken_at.map(|t| t.0),
@@ -277,7 +376,10 @@ pub(crate) fn entries<S: ShareLibrary>(
 }
 
 fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
-    let photos: Vec<Value> = entries(store, share)?.into_iter().map(|(_, e)| e).collect();
+    let photos: Vec<Value> = entries(store, share, Reach::Live)?
+        .into_iter()
+        .map(|(_, e)| e)
+        .collect();
     let n = photos.len();
     Ok(Reply::ok(
         json!({ "share": describe(share), "photos": photos }),
@@ -301,7 +403,15 @@ fn fetch<S: ShareLibrary>(
     let Some(found) = store.find_by_content_hash(&hash)? else {
         return Ok(Reply::refused(GONE));
     };
-    if !shareable(&found) || !store.in_scope(&share.scope, found.id)? {
+    if !store.in_scope(&share.scope, found.id)?
+        || !admits(
+            store,
+            &share.scope,
+            &found,
+            Reach::Live,
+            &store.unlocked_vaults()?,
+        )?
+    {
         return Ok(Reply::refused(GONE));
     }
     let allowed = match size {
@@ -452,6 +562,16 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
             return Err(tessera_core::Error::not_found("album", album.0));
         }
     }
+    for vault in scope
+        .include
+        .iter()
+        .chain(&scope.exclude)
+        .filter_map(|s| s.vault)
+    {
+        if store.get_vault(vault)?.is_none() {
+            return Err(tessera_core::Error::not_found("vault", vault.0));
+        }
+    }
     let landing = match grant.landing {
         Some(a) if !scope.albums().any(|b| b == a) => {
             return Err(invalid(
@@ -514,6 +634,13 @@ pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Str
                 store
                     .get_album(a)?
                     .map_or_else(|| "An album".into(), |a| a.name),
+            );
+        }
+        if let Some(v) = sel.vault {
+            words.push(
+                store
+                    .get_vault(v)?
+                    .map_or_else(|| "A vault".into(), |v| v.name),
             );
         }
         if let Some(p) = &sel.place {

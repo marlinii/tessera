@@ -39,7 +39,8 @@ it is asked (`policy.rs`, Design Law 5):
    such share* — so a peer learns nothing about what else the hub holds.
 3. **Which photos.** What the scope selects (below), less anything in a
    vault, anything tiered sensitive, and anything no longer in the library
-   — no scope reaches past that. Those are not refused; they are absent —
+   — no scope reaches past that, except into a vault it names, while that
+   vault is unlocked. Those are not refused; they are absent —
    not listed, not counted, and not fetchable by hash (spec §9.5). Photos
    are named between hubs by content hash, never by the owner's row ids.
 4. **How much of each.** By the dials. Face and person data is never sent at
@@ -65,6 +66,7 @@ hold. Selections add up; any exclusion wins over every inclusion.
 | Belleville in May 2024 | `+ place Belleville, taken May 2024` |
 | Job 42, and anything tagged *crew* | `+ album 42` `+ tag crew` |
 | Missouri, but not what is tagged *private* | `+ place Missouri` `− tag private` |
+| The Paperwork vault, while it is unlocked | `+ vault Paperwork` |
 
 - **A place** matches a town by name, or an area by name or as the end of a
   longer one: `Illinois` takes in `St. Clair County, Illinois`. Case does
@@ -76,6 +78,9 @@ hold. Selections add up; any exclusion wins over every inclusion.
   *out*, any tag is enough: excluding more is the safe direction.
 - **A folder** is a path prefix compared as text: `/jobs/4` does not take in
   `/jobs/42`, and `%` or `_` in a folder name mean nothing special.
+- **A vault** is reached only by a selection that names it, only while it is
+  unlocked, and only live — never through a relay. See `docs/vaults.md`,
+  "Sharing a vault".
 - **People-clusters**, which §9.2 also names, are not offered. Choosing
   photos by who is in them would read the face layer, and nothing in the
   sharing path does (Design Law 7). That is its own decision.
@@ -235,13 +240,14 @@ import.
   (the selection itself is 40 ms, and asking about one photo 30 µs). The
   Sharing screen counts each live share, and the preview counts as the
   owner types. Fine until someone shares a whole large library.
-- **Shared vaults.** A vault records who it is shared with; shares never
-  carry vaulted photos at all. Carrying a shared vault is its own
-  slice, and has to keep the rule that a peer it is not shared with is never
-  told it exists.
 - **Sensitive photos, deliberately added.** §9.1 allows it; nothing here
   does yet.
 - **Spaces, federated MCP, artifacts.** §9.4, §9.3, §10.5.
+- **A peer's address is learned only at pairing.** On the internet that is
+  fine — a hub is dialled by its key and discovery finds where it is now. On
+  `TESSERA_NETWORK=loopback`, which has no discovery, a hub that restarts
+  binds a new port and its peers cannot reach it until they pair again.
+  Tests only, but easy to mistake for something worse.
 - **A duplicate contribution tells the sender something.** If a peer uploads
   bytes the owner holds but has not shared, the photo does not appear in the
   album, which says the owner has it. The sender already had the bytes; this

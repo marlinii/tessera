@@ -89,8 +89,6 @@ pub fn app(state: AppState) -> Router {
         .route("/api/vaults/:id/unlock", post(unlock_vault))
         .route("/api/vaults/:id/photos", post(add_to_vault))
         .route("/api/vaults/:id/photos/:photo", delete(take_out_of_vault))
-        .route("/api/vaults/:id/shares", post(share_vault))
-        .route("/api/vaults/:id/shares/:peer", delete(unshare_vault))
         .route("/api/entities", get(list_entities))
         .route("/api/entities/:id", get(get_entity))
         .route("/api/people", get(list_people))
@@ -1113,11 +1111,30 @@ fn vault_dto(st: &AppState, v: &tessera_core::Vault) -> tessera_core::Result<Val
         "unlocked": v.unlocked,
         "relock_on_restart": v.relock_on_restart,
         "photos": st.store.vault_photo_count(v.id)?,
-        "shared_with": st.store.vault_shares(v.id)?
-            .into_iter()
-            .map(|s| json!({ "peer": s.peer, "shared_at": s.shared_at.0 }))
-            .collect::<Vec<_>>(),
+        "shared_with": vault_shares(st, v.id)?,
     }))
+}
+
+/// The live shares that reach into a vault, and with whom. A vault is
+/// shared on the Sharing screen like anything else; this is where the owner
+/// sees it from the vault's side.
+fn vault_shares(st: &AppState, vault: tessera_core::VaultId) -> tessera_core::Result<Vec<Value>> {
+    use tessera_core::ShareStore;
+    let mut out = Vec::new();
+    for share in st.store.list_shares()? {
+        if share.revoked_at.is_some() || !share.scope.include.iter().any(|s| s.vault == Some(vault))
+        {
+            continue;
+        }
+        let peer = st.store.get_peer(share.peer)?;
+        out.push(json!({
+            "share": share.id.0,
+            "name": share.name,
+            "peer": peer.map(|p| p.name),
+            "shared_at": share.created_at.0,
+        }));
+    }
+    Ok(out)
 }
 
 async fn list_vaults(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -1303,39 +1320,6 @@ async fn take_out_of_vault(
 ) -> Result<Json<Value>, ApiError> {
     blocking(move || st.store.put_in_vault(PhotoId(photo), None)).await?;
     Ok(Json(json!({ "status": "ok" })))
-}
-
-#[derive(Deserialize)]
-struct NewShare {
-    peer: String,
-}
-
-/// Share a vault with someone.
-///
-/// This records the owner's intent. The transport is Phase 4
-/// (`tessera-share`, spec §16), and until it exists nothing leaves this
-/// machine — but the decision is the owner's to make and to look at, and a
-/// model that already holds it is one less thing for a peer layer to invent.
-async fn share_vault(
-    State(st): State<AppState>,
-    Path(id): Path<i64>,
-    Json(req): Json<NewShare>,
-) -> Result<Json<Value>, ApiError> {
-    let vid = tessera_core::VaultId(id);
-    blocking(move || st.store.share_vault(vid, &req.peer)).await?;
-    Ok(Json(json!({ "status": "shared" })))
-}
-
-async fn unshare_vault(
-    State(st): State<AppState>,
-    Path((id, peer)): Path<(i64, String)>,
-) -> Result<Json<Value>, ApiError> {
-    let vid = tessera_core::VaultId(id);
-    let gone = blocking(move || st.store.unshare_vault(vid, &peer)).await?;
-    if !gone {
-        return Err(ApiError::NotFound("share".into()));
-    }
-    Ok(Json(json!({ "status": "stopped" })))
 }
 
 // ---------------------------------------------------------------------------

@@ -300,7 +300,7 @@ fn plan_collection<S: ShareLibrary>(
         // it; only what is said about them differs. That is why a
         // collection is one scope and never one album: a peer given part of
         // an album must not hold the keys to the rest of it.
-        for photo in policy::contents(store, &shares[0].0)? {
+        for photo in policy::contents(store, &shares[0].0, policy::Reach::Relay)? {
             let hash = photo.content_hash.to_hex();
             let path = PathBuf::from(&photo.file_path);
             let name = blob_name(&collection.naming_key, Size::Thumb, &hash)?;
@@ -374,7 +374,7 @@ fn seal_manifest<S: ShareLibrary>(
             }))
     };
     let mut photos = Vec::new();
-    for (_, entry) in policy::entries(store, share)? {
+    for (_, entry) in policy::entries(store, share, policy::Reach::Relay)? {
         let photo: RemotePhoto =
             serde_json::from_value(entry).map_err(|e| ShareError::Invalid(e.to_string()))?;
         let thumb = refer(Size::Thumb, &photo.photo)?;

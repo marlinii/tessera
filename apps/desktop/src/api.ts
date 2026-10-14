@@ -174,12 +174,6 @@ export const api = {
       },
     );
   },
-  shareVault: (id: number, peer: string): Promise<{ status: string }> =>
-    postJson(`/api/vaults/${id}/shares`, { peer }),
-  unshareVault: (id: number, peer: string): Promise<unknown> =>
-    fetch(`${BASE}/api/vaults/${id}/shares/${encodeURIComponent(peer)}`, {
-      method: 'DELETE',
-    }).then((r) => r.json()),
 
   brainEvents: (): Promise<BrainEvent[]> => getJson('/api/brain/events'),
   brainEvent: (id: number): Promise<BrainEventDetails> => getJson(`/api/brain/events/${id}`),
@@ -273,7 +267,9 @@ export const api = {
     content: ContentLevel;
     memory: MemoryLevel;
   }): Promise<{ share: number }> => sendJson('POST', '/api/share/shares', share),
-  previewShare: (scope: Scope): Promise<{ photos: number; sample: number[]; name: string }> =>
+  previewShare: (
+    scope: Scope,
+  ): Promise<{ photos: number; sealed: number; sample: number[]; name: string }> =>
     sendJson('POST', '/api/share/preview', { scope }),
   tags: (limit = 300): Promise<{ tags: { tag: string; photos: number }[] }> =>
     getJson(`/api/tags?limit=${limit}`),

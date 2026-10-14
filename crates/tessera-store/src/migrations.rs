@@ -77,6 +77,9 @@ const MIGRATIONS: &[&str] = &[
     //       out, the name its peer sees, the album contributions land in;
     //       the relay's bookkeeping filed by scope (spec §9.2).
     include_str!("sql/0023_share_scope.sql"),
+    // v24 — the old record of who a vault is shared with goes: a vault is
+    //       shared by a share whose scope names it.
+    include_str!("sql/0024_vault_share_gone.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

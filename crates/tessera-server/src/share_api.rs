@@ -147,8 +147,14 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         for s in store.list_shares()? {
             // How many it holds now, live ones only: a revoked share holds
             // nothing, whatever its scope would select.
+            // And how many more go out while the vaults it names are open,
+            // so a share of a sealed vault reads as sealed, not empty.
             let photos = match s.revoked_at {
-                None => Some(tessera_share::policy::holds(store.as_ref(), &s.scope)?.len()),
+                None => {
+                    let (now, sealed) =
+                        tessera_share::policy::holds_and_sealed(store.as_ref(), &s.scope)?;
+                    Some((now.len(), sealed))
+                }
                 Some(_) => None,
             };
             shares.push((s, photos));
@@ -164,7 +170,8 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         .into_iter()
         .map(|(s, photos)| {
             let mut v = serde_json::to_value(&s).unwrap_or(Value::Null);
-            v["photos"] = json!(photos);
+            v["photos"] = json!(photos.map(|p| p.0));
+            v["sealed"] = json!(photos.map(|p| p.1));
             v
         })
         .collect();
@@ -325,15 +332,15 @@ async fn preview(
 ) -> ApiResult<Json<Value>> {
     let scope = req.scope.normalised().map_err(ShareApiError::Bad)?;
     let store = st.store.clone();
-    let (photos, name) = blocking(move || {
-        let photos = tessera_share::policy::holds(store.as_ref(), &scope)?;
+    let (photos, sealed, name) = blocking(move || {
+        let (photos, sealed) = tessera_share::policy::holds_and_sealed(store.as_ref(), &scope)?;
         let name = tessera_share::policy::default_name(store.as_ref(), &scope)?;
-        Ok((photos, name))
+        Ok((photos, sealed, name))
     })
     .await?;
     let sample: Vec<i64> = photos.iter().rev().take(12).map(|p| p.id.0).collect();
     Ok(Json(
-        json!({ "photos": photos.len(), "sample": sample, "name": name }),
+        json!({ "photos": photos.len(), "sealed": sealed, "sample": sample, "name": name }),
     ))
 }
 
