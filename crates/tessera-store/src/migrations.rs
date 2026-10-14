@@ -82,6 +82,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0024_vault_share_gone.sql"),
     // v25 — whether a share's peer may let its agents search it (§8.7).
     include_str!("sql/0025_share_agents.sql"),
+    // v26 — spaces: an album several peers look at and add to, each through
+    //       a share of their own (§9.4).
+    include_str!("sql/0026_spaces.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

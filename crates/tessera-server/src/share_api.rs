@@ -27,8 +27,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumId, ContentLevel, MemoryLevel, Peer, PeerId, PhotoId, RelayStore, Role, Scope, ShareId,
-    ShareStore, VaultStore,
+    AlbumId, AlbumStore, ContentLevel, MemoryLevel, NewAlbum, Peer, PeerId, PhotoId, RelayStore,
+    Role, Scope, ShareId, ShareStore, SpaceId, VaultStore,
 };
 use tessera_share::{Hub, ShareError, Size};
 use tessera_store::SqliteStore;
@@ -49,6 +49,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/preview", post(preview))
         .route("/api/share/shares/:id", delete(revoke))
         .route("/api/share/shares/:id/agents", put(set_agents))
+        .route("/api/share/shares/:id/role", put(set_role))
+        .route("/api/share/spaces", post(create_space))
+        .route("/api/share/spaces/:id", delete(close_space))
+        .route("/api/share/spaces/:id/agents", put(set_space_agents))
+        .route("/api/share/spaces/:id/members", post(add_member))
         .route("/api/share/peers/:id/remote", get(remote_shares))
         .route("/api/share/peers/:id/remote/:share", get(remote_list))
         .route(
@@ -58,6 +63,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route(
             "/api/share/peers/:id/remote/:share/contribute",
             post(contribute),
+        )
+        .route(
+            "/api/share/peers/:id/remote/:share/remove",
+            post(remote_remove),
         )
 }
 
@@ -143,7 +152,7 @@ async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
 /// This hub, its peers, and everything it has shared.
 async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
-    let (peers, shares, relay) = blocking(move || {
+    let (peers, shares, spaces, relay) = blocking(move || {
         let mut shares = Vec::new();
         for s in store.list_shares()? {
             // How many it holds now, live ones only: a revoked share holds
@@ -160,9 +169,34 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             };
             shares.push((s, photos));
         }
-        Ok((store.list_peers()?, shares, store.relay_addr()?))
+        let mut spaces = Vec::new();
+        for space in store.list_spaces()? {
+            let album = store.get_album(space.album)?;
+            let (now, _) = tessera_share::policy::holds_and_sealed(
+                store.as_ref(),
+                &Scope::album(space.album),
+            )?;
+            spaces.push((space, album.map(|a| a.name), now.len()));
+        }
+        Ok((store.list_peers()?, shares, spaces, store.relay_addr()?))
     })
     .await?;
+    // A space's members are its live shares; each is also in `shares`.
+    let spaces: Vec<Value> = spaces
+        .into_iter()
+        .map(|(space, name, photos)| {
+            let members: Vec<Value> = shares
+                .iter()
+                .filter(|(s, _)| s.space == Some(space.id) && s.revoked_at.is_none())
+                .map(|(s, _)| json!({ "share": s.id.0, "peer": s.peer.0, "role": s.role }))
+                .collect();
+            let mut v = serde_json::to_value(&space).unwrap_or(Value::Null);
+            v["name"] = json!(name);
+            v["photos"] = json!(photos);
+            v["members"] = json!(members);
+            v
+        })
+        .collect();
     let peers: Vec<Peer> = peers
         .into_iter()
         .filter(|p| !p.endpoint.starts_with("unpaired:"))
@@ -182,7 +216,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         .map(|h| json!({ "id": h.id(), "name": h.name() }));
     let relay = json!({ "addr": relay, "status": st.relay.status() });
     Ok(Json(
-        json!({ "hub": hub, "peers": peers, "shares": shares, "relay": relay }),
+        json!({ "hub": hub, "peers": peers, "shares": shares, "spaces": spaces, "relay": relay }),
     ))
 }
 
@@ -381,6 +415,114 @@ async fn set_agents(
     Ok(Json(json!({ "agents": req.allowed })))
 }
 
+#[derive(Deserialize)]
+struct RoleRequest {
+    role: Role,
+}
+
+/// Change what a space's member may do — view, add, or add and take out.
+async fn set_role(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<RoleRequest>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    blocking(move || tessera_share::policy::set_member_role(store.as_ref(), ShareId(id), req.role))
+        .await?;
+    Ok(Json(json!({ "role": req.role })))
+}
+
+#[derive(Deserialize)]
+struct NewSpace {
+    /// The album to make a space of; or `name`, for a new, empty one.
+    album: Option<i64>,
+    name: Option<String>,
+    content: ContentLevel,
+    memory: MemoryLevel,
+    #[serde(default)]
+    agents: bool,
+}
+
+/// Make a space: of an album the owner already has, or of a new one.
+async fn create_space(
+    State(st): State<AppState>,
+    Json(req): Json<NewSpace>,
+) -> ApiResult<Json<Value>> {
+    let name = req
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(str::to_string);
+    let store = st.store.clone();
+    let (space, album) = blocking(move || {
+        let album = match (req.album, name) {
+            (Some(a), None) => AlbumId(a),
+            (None, Some(n)) => store.create_album(&NewAlbum::manual(n))?,
+            _ => {
+                return Err(tessera_core::Error::InvalidData(
+                    "say which album, or name a new one".into(),
+                ))
+            }
+        };
+        let space = tessera_share::policy::open_space(
+            store.as_ref(),
+            album,
+            req.content,
+            req.memory,
+            req.agents,
+        )?;
+        Ok((space, album))
+    })
+    .await?;
+    Ok(Json(json!({ "space": space.0, "album": album.0 })))
+}
+
+/// Close a space: every member loses it at once. The album stays.
+async fn close_space(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.close_space(SpaceId(id))).await? {
+        return Err(ShareApiError::NotFound(format!("open space {id}")));
+    }
+    st.relay.nudge();
+    Ok(Json(json!({ "status": "closed" })))
+}
+
+/// Let every member's agents search a space, or none of them.
+async fn set_space_agents(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<AgentsRequest>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.set_space_agents(SpaceId(id), req.allowed)).await? {
+        return Err(ShareApiError::NotFound(format!("open space {id}")));
+    }
+    Ok(Json(json!({ "agents": req.allowed })))
+}
+
+#[derive(Deserialize)]
+struct NewMember {
+    peer: i64,
+    role: Role,
+}
+
+/// Add a paired peer to a space.
+async fn add_member(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<NewMember>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, req.peer).await?;
+    let store = st.store.clone();
+    let share = blocking(move || {
+        tessera_share::policy::add_member(store.as_ref(), SpaceId(id), peer.id, req.role)
+    })
+    .await?;
+    st.relay.nudge();
+    Ok(Json(json!({ "share": share.0 })))
+}
+
 /// Whether to answer from the mirror: only when the other hub could not be
 /// reached. A refusal is its owner's answer and stands.
 fn offline(e: &ShareError) -> bool {
@@ -476,6 +618,24 @@ async fn remote_photo(
 #[derive(Deserialize)]
 struct Contribution {
     photo: i64,
+}
+
+#[derive(Deserialize)]
+struct Removal {
+    /// The photo's content hash, as the share listed it.
+    photo: String,
+}
+
+/// Take a photo out of a peer's space. Live only: it changes what every
+/// other member sees, so it is the owner's hub that has to say yes, now.
+async fn remote_remove(
+    State(st): State<AppState>,
+    Path((id, share)): Path<(i64, i64)>,
+    Json(req): Json<Removal>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, id).await?;
+    hub(&st)?.remove(&peer, share, &req.photo).await?;
+    Ok(Json(json!({ "status": "removed" })))
 }
 
 /// Send one of this library's photos into a peer's share.

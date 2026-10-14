@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import type {
   Album,
+  OwnedSpace,
   ContentLevel,
   MemoryLevel,
   OutgoingShare,
@@ -23,8 +24,19 @@ import type {
 const ROLE: Record<ShareRole, string> = {
   view: 'can look',
   contribute: 'can add photos',
+  curate: 'can add and remove photos',
   admin: 'can manage',
 };
+
+/** What a space's member may be: a share, or one of two collaborations. */
+const MEMBER_ROLES: ShareRole[] = ['view', 'contribute', 'curate'];
+
+function memberRole(role: ShareRole): string {
+  return `${role === 'view' ? 'Share' : 'Collaboration'} — ${ROLE[role]}`;
+}
+
+const SPACE_HINT =
+  'A space is one of your albums that several peers see. Everyone in it sees every photo in it — yours, and whatever members add — at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos, or add and remove them). Removing takes a photo out of the space, never out of your library.';
 
 const CONTENT: Record<ContentLevel, string> = {
   none: 'no pictures',
@@ -41,8 +53,14 @@ const MEMORY: Record<MemoryLevel, string> = {
 const AGENTS_HINT =
   'Let their AI agents search this share by place, date and description — only what the memory setting already lets them read, answered by this hub while it is running, and each question shown under what they have asked.';
 
-function dials(s: { role: ShareRole; content: ContentLevel; memory: MemoryLevel }): string {
-  return `${ROLE[s.role]} · ${CONTENT[s.content]} · ${MEMORY[s.memory]}`;
+function dials(s: {
+  role: ShareRole;
+  content: ContentLevel;
+  memory: MemoryLevel;
+  space?: unknown;
+}): string {
+  const role = s.space ? memberRole(s.role) : ROLE[s.role];
+  return `${role} · ${CONTENT[s.content]} · ${MEMORY[s.memory]}`;
 }
 
 function short(key: string): string {
@@ -848,6 +866,19 @@ function RemoteAlbum({
   const [failed, setFailed] = useState<string | null>(null);
   const [from, setFrom] = useState<number | ''>('');
   const [sending, setSending] = useState<string | null>(null);
+  const mayRemove = share.space === true && (share.role === 'curate' || share.role === 'admin');
+
+  const takeOut = (photo: string): void => {
+    const name = share.name ?? 'the space';
+    if (!window.confirm(`Take this photo out of ${name}? It leaves the space for everyone in it. ${peer.name} keeps it.`)) {
+      return;
+    }
+    setFailed(null);
+    api
+      .removeFromRemote(peer.id, share.id, photo)
+      .then(load)
+      .catch((e) => setFailed(message(e)));
+  };
 
   const load = useCallback((): void => {
     setFailed(null);
@@ -928,6 +959,12 @@ function RemoteAlbum({
                 {p.taken_at ? new Date(p.taken_at).toLocaleDateString() : 'undated'}
                 {p.place ? ` · ${p.place}` : ''}
                 {p.caption ? <span className="remote-caption">{p.caption}</span> : null}
+                {p.mine ? <span className="remote-mine">added by you</span> : null}
+                {mayRemove && !reached.offline ? (
+                  <button className="remote-out" onClick={() => takeOut(p.photo)}>
+                    Remove
+                  </button>
+                ) : null}
               </figcaption>
             </figure>
           ))}
@@ -953,15 +990,265 @@ function RemoteAlbum({
   );
 }
 
+/** One space this library owns: its photos, its members, their roles. */
+function SpaceCard({
+  space,
+  peers,
+  onChanged,
+}: {
+  space: OwnedSpace;
+  peers: Peer[];
+  onChanged: () => void;
+}) {
+  const [photos, setPhotos] = useState<number[] | null>(null);
+  const [peer, setPeer] = useState<number | ''>('');
+  const [role, setRole] = useState<ShareRole>('view');
+  const [failed, setFailed] = useState<string | null>(null);
+  const name = space.name ?? 'A space';
+  const outside = peers.filter((p) => !space.members.some((m) => m.peer === p.id));
+  const peerName = (id: number): string => peers.find((p) => p.id === id)?.name ?? 'A peer';
+
+  const act = (call: Promise<unknown>): void => {
+    setFailed(null);
+    call.then(onChanged).catch((e) => setFailed(message(e)));
+  };
+  const loadPhotos = (): void => {
+    api
+      .album(space.album)
+      .then((r) => setPhotos(r.photo_ids))
+      .catch((e) => setFailed(message(e)));
+  };
+
+  return (
+    <div className="space-card">
+      <div className="peer-head">
+        <span className="peer-name">{name}</span>
+        <span className="share-dials">
+          {plural(space.photos, 'photo')} · {CONTENT[space.content]} · {MEMORY[space.memory]}
+        </span>
+        <label className="share-agents" title={AGENTS_HINT}>
+          <input
+            type="checkbox"
+            checked={space.agents}
+            onChange={(e) => act(api.setSpaceAgents(space.id, e.target.checked))}
+          />
+          agents
+        </label>
+        <button onClick={() => (photos === null ? loadPhotos() : setPhotos(null))}>
+          {photos === null ? 'Photos' : 'Hide photos'}
+        </button>
+        <button
+          className="peer-unpair"
+          onClick={() => {
+            if (
+              window.confirm(
+                `Close ${name}? Every member loses it at once. The album and its photos stay in your library. What members already received stays with them.`,
+              )
+            ) {
+              act(api.closeSpace(space.id));
+            }
+          }}
+        >
+          Close space
+        </button>
+      </div>
+
+      {photos !== null ? (
+        photos.length === 0 ? (
+          <p className="share-note">
+            Nothing in it yet. Add photos from any photo’s “Add to album…”, choosing {name}.
+          </p>
+        ) : (
+          <div className="remote-grid">
+            {photos.map((id) => (
+              <figure key={id} className="remote-photo">
+                <img loading="lazy" src={api.thumbUrl(id)} alt="" />
+                <figcaption>
+                  <button
+                    className="remote-out"
+                    onClick={() => {
+                      setFailed(null);
+                      api
+                        .removeFromAlbum(space.album, id)
+                        .then(() => {
+                          loadPhotos();
+                          onChanged();
+                        })
+                        .catch((e) => setFailed(message(e)));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        )
+      ) : null}
+
+      {space.members.length === 0 ? <p className="share-note">No one in it yet.</p> : null}
+      {space.members.map((m) => (
+        <div className="share-row" key={m.share}>
+          <span className="share-album">{peerName(m.peer)}</span>
+          <select value={m.role} onChange={(e) => act(api.setMemberRole(m.share, e.target.value as ShareRole))}>
+            {MEMBER_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {memberRole(r)}
+              </option>
+            ))}
+          </select>
+          <button onClick={() => act(api.revokeShare(m.share))}>Remove from space</button>
+        </div>
+      ))}
+      {outside.length > 0 ? (
+        <div className="share-actions">
+          <select value={peer} onChange={(e) => setPeer(e.target.value ? Number(e.target.value) : '')}>
+            <option value="">Add someone…</option>
+            {outside.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
+            {MEMBER_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {memberRole(r)}
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={peer === ''}
+            onClick={() => {
+              if (peer === '') return;
+              act(api.addSpaceMember(space.id, peer, role));
+              setPeer('');
+            }}
+          >
+            Add
+          </button>
+        </div>
+      ) : null}
+      {failed ? <p className="share-failed">{failed}</p> : null}
+    </div>
+  );
+}
+
+/** Make a space: a new album, or one the owner already has. */
+function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[]; onMade: () => void }) {
+  const [name, setName] = useState('');
+  const [album, setAlbum] = useState<number | ''>('');
+  const [content, setContent] = useState<ContentLevel>('full');
+  const [memory, setMemory] = useState<MemoryLevel>('facts');
+  const [agents, setAgents] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const free = albums.filter((a) => a.kind === 'manual' && !taken.includes(a.id));
+  const ready = album !== '' || name.trim() !== '';
+
+  return (
+    <form
+      className="share-dials-row space-new"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!ready) return;
+        setFailed(null);
+        api
+          .createSpace({
+            ...(album !== '' ? { album } : { name: name.trim() }),
+            content,
+            memory,
+            agents,
+          })
+          .then(() => {
+            setName('');
+            setAlbum('');
+            setAgents(false);
+            onMade();
+          })
+          .catch((err) => setFailed(message(err)));
+      }}
+    >
+      <input
+        className="share-name"
+        placeholder="New space called…"
+        value={name}
+        disabled={album !== ''}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <select value={album} onChange={(e) => setAlbum(e.target.value ? Number(e.target.value) : '')}>
+        <option value="">or make one of your albums a space…</option>
+        {free.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name}
+          </option>
+        ))}
+      </select>
+      <select value={content} onChange={(e) => setContent(e.target.value as ContentLevel)}>
+        {(['none', 'thumbnails', 'full'] as ContentLevel[]).map((c) => (
+          <option key={c} value={c}>
+            {CONTENT[c]}
+          </option>
+        ))}
+      </select>
+      <select value={memory} onChange={(e) => setMemory(e.target.value as MemoryLevel)}>
+        {(['none', 'facts', 'rich'] as MemoryLevel[]).map((m) => (
+          <option key={m} value={m}>
+            {MEMORY[m]}
+          </option>
+        ))}
+      </select>
+      <label className="share-agents" title={AGENTS_HINT}>
+        <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
+        members’ agents may search it
+      </label>
+      <button type="submit" disabled={!ready}>
+        Make space
+      </button>
+      {failed ? <span className="share-failed">{failed}</span> : null}
+    </form>
+  );
+}
+
+/** The spaces this library owns (spec §9.4). */
+function Spaces({
+  spaces,
+  peers,
+  albums,
+  onChanged,
+}: {
+  spaces: OwnedSpace[];
+  peers: Peer[];
+  albums: Album[];
+  onChanged: () => void;
+}) {
+  return (
+    <div className="peer spaces">
+      <div className="peer-head">
+        <span className="peer-name">Spaces</span>
+      </div>
+      <p className="share-note">{SPACE_HINT}</p>
+      {spaces.map((sp) => (
+        <SpaceCard key={sp.id} space={sp} peers={peers} onChanged={onChanged} />
+      ))}
+      {peers.length === 0 && spaces.length > 0 ? (
+        <p className="share-note">Pair with a hub to add someone to a space.</p>
+      ) : null}
+      <NewSpace albums={albums} taken={spaces.map((sp) => sp.album)} onMade={onChanged} />
+    </div>
+  );
+}
+
 function PeerCard({
   peer,
   shares,
+  spaces,
   albums,
   vaults,
   onChanged,
 }: {
   peer: Peer;
   shares: OutgoingShare[];
+  spaces: OwnedSpace[];
   albums: Album[];
   vaults: Vault[];
   onChanged: () => void;
@@ -972,8 +1259,13 @@ function PeerCard({
   const [open, setOpen] = useState<number | null>(null);
   const [audit, setAudit] = useState<PeerAuditEntry[] | null>(null);
 
-  const live = shares.filter((s) => s.revoked_at === null);
-  const revoked = shares.filter((s) => s.revoked_at !== null);
+  // A space's members are managed with the space, not one by one here.
+  const own = shares.filter((s) => s.space === null);
+  const live = own.filter((s) => s.revoked_at === null);
+  const revoked = own.filter((s) => s.revoked_at !== null);
+  const memberOf = spaces.flatMap((sp) =>
+    sp.members.filter((m) => m.peer === peer.id).map((m) => ({ space: sp, role: m.role })),
+  );
 
   return (
     <div className="peer">
@@ -999,7 +1291,13 @@ function PeerCard({
       </div>
 
       <div className="side-h">You share with {peer.name}</div>
-      {live.length === 0 ? <p className="share-note">Nothing yet.</p> : null}
+      {live.length === 0 && memberOf.length === 0 ? <p className="share-note">Nothing yet.</p> : null}
+      {memberOf.length > 0 ? (
+        <p className="share-note">
+          In your spaces:{' '}
+          {memberOf.map((m) => `${m.space.name ?? 'a space'} (${memberRole(m.role).toLowerCase()})`).join(', ')}.
+        </p>
+      ) : null}
       {live.map((s) => (
         <div className="share-row" key={s.id}>
           <span className="share-album">
@@ -1069,7 +1367,10 @@ function PeerCard({
           <div key={s.id} className="share-incoming">
             {i === 0 ? <OfflineNote peer={peer} reached={reached} /> : null}
             <div className="share-row">
-              <span className="share-album">{s.name ?? 'A share'}</span>
+              <span className="share-album">
+                {s.name ?? 'A share'}
+                {s.space ? <span className="space-tag">space</span> : null}
+              </span>
               <span className="share-dials">
                 {s.photos} photo{s.photos === 1 ? '' : 's'} · {dials(s)}
                 {s.agents ? ' · your agents may search it' : ''}
@@ -1167,6 +1468,8 @@ export function Sharing() {
         <RelayCard addr={overview.relay.addr} status={overview.relay.status} onChanged={load} />
       </div>
 
+      <Spaces spaces={overview.spaces} peers={overview.peers} albums={albums} onChanged={load} />
+
       {overview.peers.length === 0 ? (
         <p className="empty">No peers yet. Invite a hub, or paste an invite from one.</p>
       ) : (
@@ -1177,6 +1480,7 @@ export function Sharing() {
             albums={albums}
             vaults={vaults}
             shares={overview.shares.filter((s) => s.peer === p.id)}
+            spaces={overview.spaces}
             onChanged={load}
           />
         ))

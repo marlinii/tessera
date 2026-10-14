@@ -596,3 +596,151 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_space_is_made_joined_added_to_and_taken_from_through_the_api() {
+    let owner = daemon("Mom").await;
+    let sister = daemon("Sister").await;
+    let (_, invite) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    call(
+        &sister,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": invite["invite"] })),
+    )
+    .await;
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let peer = overview["peers"][0]["id"].as_i64().unwrap();
+
+    // A new space, with a new album to hold it.
+    let (status, made) = call(
+        &owner,
+        "POST",
+        "/api/share/spaces",
+        Some(json!({ "name": "Beach week", "content": "full", "memory": "facts" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let space = made["space"].as_i64().unwrap();
+    let album = made["album"].as_i64().unwrap();
+    let towel = photo(&owner, 10, "towel.png");
+    call(
+        &owner,
+        "POST",
+        &format!("/api/albums/{album}/photos"),
+        Some(json!({ "photo_id": towel.0 })),
+    )
+    .await;
+
+    let (status, joined) = call(
+        &owner,
+        "POST",
+        &format!("/api/share/spaces/{space}/members"),
+        Some(json!({ "peer": peer, "role": "view" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{joined}");
+    let member = joined["share"].as_i64().unwrap();
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["spaces"][0]["name"], "Beach week");
+    assert_eq!(overview["spaces"][0]["photos"], 1);
+    assert_eq!(
+        overview["spaces"][0]["members"],
+        json!([{ "share": member, "peer": peer, "role": "view" }])
+    );
+    assert_eq!(overview["shares"][0]["space"], space);
+
+    // The sister sees it; looking is all a share allows.
+    let (_, theirs) = call(&sister, "GET", "/api/share", None).await;
+    let mom = theirs["peers"][0]["id"].as_i64().unwrap();
+    let (_, remote) = call(
+        &sister,
+        "GET",
+        &format!("/api/share/peers/{mom}/remote"),
+        None,
+    )
+    .await;
+    assert_eq!(remote["shares"][0]["space"], true);
+    assert_eq!(remote["shares"][0]["role"], "view");
+    let (_, listed) = call(
+        &sister,
+        "GET",
+        &format!("/api/share/peers/{mom}/remote/{member}"),
+        None,
+    )
+    .await;
+    let towel_hash = listed["photos"][0]["photo"].as_str().unwrap().to_string();
+    let take_out = || async {
+        call(
+            &sister,
+            "POST",
+            &format!("/api/share/peers/{mom}/remote/{member}/remove"),
+            Some(json!({ "photo": towel_hash })),
+        )
+        .await
+    };
+    let (status, said) = take_out().await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(said["error"], "this share does not let you take photos out");
+
+    // Made a collaborator who may take photos out, she does.
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        &format!("/api/share/shares/{member}/role"),
+        Some(json!({ "role": "curate" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, said) = take_out().await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["spaces"][0]["photos"], 0);
+
+    // The owner's own way out of an album, which is the space.
+    call(
+        &owner,
+        "POST",
+        &format!("/api/albums/{album}/photos"),
+        Some(json!({ "photo_id": towel.0 })),
+    )
+    .await;
+    let (status, _) = call(
+        &owner,
+        "DELETE",
+        &format!("/api/albums/{album}/photos/{}", towel.0),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(
+        &owner,
+        "DELETE",
+        &format!("/api/albums/{album}/photos/{}", towel.0),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Closed, it is gone for her; the album is still the owner's.
+    let (status, _) = call(
+        &owner,
+        "DELETE",
+        &format!("/api/share/spaces/{space}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["spaces"], json!([]));
+    let (_, remote) = call(
+        &sister,
+        "GET",
+        &format!("/api/share/peers/{mom}/remote"),
+        None,
+    )
+    .await;
+    assert_eq!(remote["shares"], json!([]));
+    let (status, _) = call(&owner, "GET", &format!("/api/albums/{album}"), None).await;
+    assert_eq!(status, StatusCode::OK);
+}

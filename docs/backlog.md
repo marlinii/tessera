@@ -521,11 +521,28 @@ folder to begin" under a row of photos while the appearance pass had not
 run; it now says the best photographs show once the library has looked at
 each one.
 
+### 32. Nothing let several people share one gallery — done
+Spec §9.4's spaces, shaped by the owner's call: whoever makes a space owns
+it, and shares it member by member with one of three permissions — view (a
+*share*), add, or add and remove (both *collaborations*). A space is one of
+the owner's albums plus a share of it per member, so everything a share
+already did — scope, vaults, dials, relay, audit, revocation — carries over;
+new are the `curate` role, the `Remove` request, membership (migration
+0026), and taking a photo out of an album at all, which nothing could do
+before. Removing takes a photo out of the space, never out of anyone's
+library. A member is shown which photos they added, never who added the
+rest. Checked with two daemons in the browser: the owner made "Reunion
+2026" and added the crew as an add-only collaborator; the crew sent two
+photos ("added by you"), had no Remove; promoted to add-and-remove, took
+one of the owner's photos out (`took f1c03512c6f7 out` in the owner's
+audit, 6 → 5 for everyone); closing it left the crew with nothing and the
+owner's album with all five.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet — people in a scope, spaces, an agent looking at
-  a peer's pictures.
+  lists what does not yet — people in a scope, artifacts built on spaces, an
+  agent looking at a peer's pictures.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

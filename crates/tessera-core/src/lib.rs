@@ -56,7 +56,7 @@ pub use quality::Quality;
 pub use share::{
     ContentLevel, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, RelayBlob, RelayCollection,
     RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Scope, Selection, Share, ShareId,
-    ShareStore,
+    ShareStore, Space, SpaceId,
 };
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};

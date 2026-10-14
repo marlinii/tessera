@@ -425,7 +425,11 @@ export type ServerEvent =
 // Sharing between hubs (spec §9.2–§9.3)
 // ---------------------------------------------------------------------------
 
-export type ShareRole = 'view' | 'contribute' | 'admin';
+/**
+ * What a peer may do. In a space, `view` is a *share* and `contribute` and
+ * `curate` (add and take out) are *collaborations*; `curate` is a space's alone.
+ */
+export type ShareRole = 'view' | 'contribute' | 'curate' | 'admin';
 export type ContentLevel = 'none' | 'thumbnails' | 'full';
 export type MemoryLevel = 'none' | 'facts' | 'rich';
 
@@ -484,8 +488,35 @@ export interface OutgoingShare {
   memory: MemoryLevel;
   /** Whether their agents may search it through this hub (spec §8.7). */
   agents: boolean;
+  /** The space it makes its peer a member of, if it does. */
+  space: number | null;
   created_at: number;
   revoked_at: number | null;
+}
+
+/** A member of a space: a peer, through a share of their own. */
+export interface SpaceMember {
+  share: number;
+  peer: number;
+  role: ShareRole;
+}
+
+/**
+ * A space this library owns (spec §9.4): one of its albums, which every
+ * member looks at and — as their role allows — adds to and takes out of.
+ */
+export interface OwnedSpace {
+  id: number;
+  /** The album that holds it; its name is the space's. */
+  album: number;
+  name: string | null;
+  content: ContentLevel;
+  memory: MemoryLevel;
+  agents: boolean;
+  created_at: number;
+  /** How many of the album's photos members see. */
+  photos: number;
+  members: SpaceMember[];
 }
 
 /** What one turn of the relay loop did (see `relay_sync.rs`). */
@@ -524,6 +555,7 @@ export interface SharingOverview {
   hub: { id: string; name: string } | null;
   peers: Peer[];
   shares: OutgoingShare[];
+  spaces: OwnedSpace[];
   relay: { addr: string | null; status: RelayStatus | null };
 }
 
@@ -547,6 +579,8 @@ export interface RemoteShare {
   photos: number;
   /** Whether this library's agents may search it; absent from older hubs. */
   agents?: boolean;
+  /** Whether it is a space other members see and add to too. */
+  space?: boolean;
 }
 
 /** A photo in a remote share: only as much as the share carries. */
@@ -559,6 +593,8 @@ export interface RemotePhoto {
   place?: string | null;
   area?: string | null;
   caption?: string | null;
+  /** In a space, whether this library added it. */
+  mine?: boolean;
 }
 
 export interface PeerAuditEntry {

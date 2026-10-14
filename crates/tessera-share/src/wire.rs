@@ -69,6 +69,14 @@ pub enum Request {
         /// The file's name on the contributor's side.
         filename: String,
     },
+    /// Take a photo out of a space. Only a member the owner let remove
+    /// photos may; the photo leaves the space, never the owner's library.
+    Remove {
+        /// The share the asker is a member through.
+        share: i64,
+        /// The photo, by content hash.
+        photo: String,
+    },
     /// A question from one of the asker's agents (spec §9.3, "agent
     /// passthrough"): which photos in a share fit. Answered only when the
     /// owner has let agents into that share.
@@ -149,6 +157,7 @@ impl Request {
             Request::Fetch { .. } => "fetch",
             Request::Contribute { .. } => "contribute",
             Request::Ask { .. } => "ask",
+            Request::Remove { .. } => "remove",
         }
     }
 
@@ -158,7 +167,8 @@ impl Request {
             Request::List { share }
             | Request::Fetch { share, .. }
             | Request::Contribute { share, .. }
-            | Request::Ask { share, .. } => Some(*share),
+            | Request::Ask { share, .. }
+            | Request::Remove { share, .. } => Some(*share),
             _ => None,
         }
     }

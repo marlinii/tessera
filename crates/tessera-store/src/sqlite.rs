@@ -863,6 +863,17 @@ impl AlbumStore for SqliteStore {
         Ok(())
     }
 
+    fn remove_photo_from_album(&self, album: AlbumId, photo: PhotoId) -> Result<bool> {
+        let conn = self.lock();
+        let n = conn
+            .execute(
+                "DELETE FROM album_photo WHERE album_id = ?1 AND photo_id = ?2",
+                params![album.0, photo.0],
+            )
+            .map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
     fn album_photos(&self, album: AlbumId) -> Result<Vec<PhotoId>> {
         let conn = self.lock();
         let mut stmt = conn

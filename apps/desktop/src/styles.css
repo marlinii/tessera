@@ -1616,7 +1616,8 @@ button.danger {
   font-size: 12px;
 }
 
-.share-new input {
+.share-new input,
+.space-new input {
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--line);
@@ -1824,4 +1825,28 @@ button.danger {
   background: rgba(0, 0, 0, 0.6);
   color: #fff;
   font-size: 11px;
+}
+
+.space-card {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 6px;
+}
+.space-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 11px;
+  color: var(--muted);
+}
+.remote-mine {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+.remote-out {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  padding: 1px 6px;
 }

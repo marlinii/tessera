@@ -31,15 +31,18 @@
 //! 6. **Whether their agents may ask.** A peer's agent searches a share
 //!    only when the owner turned that on for the share (spec §8.7), and
 //!    only by what the memory dial already lets the peer read.
+//! 7. **What they may take out.** Only a space's member whose role lets
+//!    them, and only out of the space: the photo stays in the owner's
+//!    library. A photo they could not see is not one they can remove.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumId, AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore,
+    AlbumId, AlbumKind, AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore,
     MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus, PhotoStore, RelayStore,
-    Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore, Timestamp,
-    VaultStore,
+    Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore, SpaceId,
+    Timestamp, VaultStore,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 
@@ -202,6 +205,12 @@ pub fn answer<S: ShareLibrary>(
             };
             ask(store, &share, question)
         }
+        Request::Remove { share, photo } => {
+            let Some(share) = usable(store, peer, *share)? else {
+                return Ok(Reply::refused(NO_SUCH_SHARE));
+            };
+            remove(store, &share, photo)
+        }
     }
 }
 
@@ -346,6 +355,7 @@ pub(crate) fn describe(share: &Share) -> Value {
         "content": share.content,
         "memory": share.memory,
         "agents": share.agents,
+        "space": share.space.is_some(),
     })
 }
 
@@ -383,6 +393,12 @@ pub(crate) fn entries<S: ShareLibrary>(
             "width": photo.width,
             "height": photo.height,
         });
+        // In a space, which photos the member added themselves — theirs to
+        // recognise. Never who added the rest: members are the owner's
+        // peers, not necessarily each other's.
+        if share.space.is_some() && store.contributed_by(photo.id)? == Some(share.peer) {
+            entry["mine"] = json!(true);
+        }
         if share.memory >= MemoryLevel::Facts {
             if let Some(location) = store.get_location(photo.id)? {
                 entry["place"] = json!(location.place_name);
@@ -485,6 +501,29 @@ fn ask<S: ShareLibrary>(store: &S, share: &Share, question: &Question) -> CoreRe
     ))
 }
 
+/// The same answer for a hash that is not in the library, not in this
+/// share, or held back from sharing: none of those photos exist here.
+const GONE: &str = "no such photo";
+
+/// A photo the share holds right now, by its hash.
+fn held<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> CoreResult<Option<Photo>> {
+    let Ok(hash) = ContentHash::from_hex(photo) else {
+        return Ok(None);
+    };
+    let Some(found) = store.find_by_content_hash(&hash)? else {
+        return Ok(None);
+    };
+    let holds = store.in_scope(&share.scope, found.id)?
+        && admits(
+            store,
+            &share.scope,
+            &found,
+            Reach::Live,
+            &store.unlocked_vaults()?,
+        )?;
+    Ok(holds.then_some(found))
+}
+
 fn fetch<S: ShareLibrary>(
     store: &S,
     places: &Places,
@@ -492,26 +531,10 @@ fn fetch<S: ShareLibrary>(
     photo: &str,
     size: Size,
 ) -> CoreResult<Reply> {
-    // The same answer for a hash that is not in the library, not in this
-    // album, or held back from sharing: none of those photos exist here.
-    const GONE: &str = "no such photo";
-    let Ok(hash) = ContentHash::from_hex(photo) else {
+    let Some(found) = held(store, share, photo)? else {
         return Ok(Reply::refused(GONE));
     };
-    let Some(found) = store.find_by_content_hash(&hash)? else {
-        return Ok(Reply::refused(GONE));
-    };
-    if !store.in_scope(&share.scope, found.id)?
-        || !admits(
-            store,
-            &share.scope,
-            &found,
-            Reach::Live,
-            &store.unlocked_vaults()?,
-        )?
-    {
-        return Ok(Reply::refused(GONE));
-    }
+    let hash = found.content_hash;
     let allowed = match size {
         Size::Thumb => share.content >= ContentLevel::Thumbnails,
         Size::Full => share.content >= ContentLevel::Full,
@@ -544,6 +567,27 @@ fn fetch<S: ShareLibrary>(
     );
     reply.body = bytes;
     Ok(reply)
+}
+
+/// The refusal for a member who may not take photos out.
+pub const MAY_NOT_REMOVE: &str = "this share does not let you take photos out";
+
+/// Take a photo out of a space, for a member allowed to.
+fn remove<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> CoreResult<Reply> {
+    let Some(album) = share
+        .landing
+        .filter(|_| share.space.is_some() && share.role.may_remove())
+    else {
+        return Ok(Reply::refused(MAY_NOT_REMOVE));
+    };
+    let Some(found) = held(store, share, photo)? else {
+        return Ok(Reply::refused(GONE));
+    };
+    store.remove_photo_from_album(album, found.id)?;
+    Ok(Reply::ok(
+        json!({ "photo": photo }),
+        format!("took {} out", &photo[..12.min(photo.len())]),
+    ))
 }
 
 pub(crate) fn contribute<S: ShareLibrary>(
@@ -681,6 +725,9 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         Some(a) => Some(a),
         None => scope.albums().next(),
     };
+    if grant.role == Role::Curate {
+        return Err(invalid("only a space's members may take photos out"));
+    }
     if grant.role.may_contribute() && landing.is_none() {
         return Err(invalid(
             "a share that takes contributions needs an album for them to land in",
@@ -704,7 +751,84 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         content: grant.content,
         memory: grant.memory,
         agents: grant.agents,
+        space: None,
     })
+}
+
+/// Make one of the owner's albums into a space (spec §9.4). Members are
+/// added one by one with [`add_member`].
+pub fn open_space<S: ShareLibrary>(
+    store: &S,
+    album: AlbumId,
+    content: ContentLevel,
+    memory: MemoryLevel,
+    agents: bool,
+) -> CoreResult<SpaceId> {
+    let Some(found) = store.get_album(album)? else {
+        return Err(tessera_core::Error::not_found("album", album.0));
+    };
+    if found.kind != AlbumKind::Manual {
+        return Err(tessera_core::Error::InvalidData(
+            "a space is an album photos are put in by hand".into(),
+        ));
+    }
+    store.create_space(album, content, memory, agents)
+}
+
+/// Add a peer to a space, with a role: `View` for a share, `Contribute`
+/// or `Curate` for a collaboration. Their share is named for the album and
+/// carries the space's dials.
+pub fn add_member<S: ShareLibrary>(
+    store: &S,
+    space: SpaceId,
+    peer: tessera_core::PeerId,
+    role: Role,
+) -> CoreResult<ShareId> {
+    let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
+    let Some(space) = store.get_space(space)?.filter(|s| s.closed_at.is_none()) else {
+        return Err(tessera_core::Error::not_found("space", space.0));
+    };
+    if role == Role::Admin {
+        return Err(invalid("a member may view, add, or add and take out"));
+    }
+    if store
+        .shares_for_peer(peer)?
+        .iter()
+        .any(|s| s.space == Some(space.id))
+    {
+        return Err(invalid("they are already in this space"));
+    }
+    let name = store
+        .get_album(space.album)?
+        .map_or_else(|| "A space".into(), |a| a.name);
+    store.create_share(&NewShare {
+        name,
+        scope: Scope::album(space.album),
+        landing: Some(space.album),
+        peer,
+        role,
+        content: space.content,
+        memory: space.memory,
+        agents: space.agents,
+        space: Some(space.id),
+    })
+}
+
+/// Change what a member of a space may do.
+pub fn set_member_role<S: ShareLibrary>(store: &S, share: ShareId, role: Role) -> CoreResult<()> {
+    let Some(found) = store
+        .get_share(share)?
+        .filter(|s| s.revoked_at.is_none() && s.space.is_some())
+    else {
+        return Err(tessera_core::Error::not_found("member", share.0));
+    };
+    if role == Role::Admin {
+        return Err(tessera_core::Error::InvalidData(
+            "a member may view, add, or add and take out".into(),
+        ));
+    }
+    store.set_share_role(found.id, role)?;
+    Ok(())
 }
 
 /// A name for a share made from what it takes in: album names, places,

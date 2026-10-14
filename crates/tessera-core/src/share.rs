@@ -29,6 +29,10 @@ pub struct PeerId(pub i64);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ShareId(pub i64);
 
+/// Row identity of a space.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct SpaceId(pub i64);
+
 /// A hub this one has paired with.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Peer {
@@ -51,6 +55,9 @@ pub struct Peer {
 }
 
 /// What a peer may do in a shared collection (spec §9.2).
+///
+/// In a space the owner's words for these are a *share* (`View`) and a
+/// *collaboration* (`Contribute`, `Curate`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -58,8 +65,12 @@ pub enum Role {
     View,
     /// Look, and add photos of their own.
     Contribute,
+    /// Look, add photos, and take any photo out of a space — out of the
+    /// space only: nothing a peer does deletes a photo from the owner's
+    /// library. Only a space's members are given it.
+    Curate,
     /// Everything a contributor can, and manage the collection. Reserved:
-    /// nothing a peer can do yet needs more than `Contribute`.
+    /// nothing a peer can do yet needs more than `Curate`.
     Admin,
 }
 
@@ -103,14 +114,19 @@ macro_rules! stored_enum {
     };
 }
 
-stored_enum!(Role { View => "view", Contribute => "contribute", Admin => "admin" });
+stored_enum!(Role { View => "view", Contribute => "contribute", Curate => "curate", Admin => "admin" });
 stored_enum!(ContentLevel { None => "none", Thumbnails => "thumbnails", Full => "full" });
 stored_enum!(MemoryLevel { None => "none", Facts => "facts", Rich => "rich" });
 
 impl Role {
     /// Whether this role may add photos to the collection.
     pub fn may_contribute(self) -> bool {
-        matches!(self, Role::Contribute | Role::Admin)
+        matches!(self, Role::Contribute | Role::Curate | Role::Admin)
+    }
+
+    /// Whether this role may take photos out of a space.
+    pub fn may_remove(self) -> bool {
+        matches!(self, Role::Curate | Role::Admin)
     }
 }
 
@@ -320,6 +336,9 @@ pub struct Share {
     /// Off unless the owner turns it on: "family can view my photos, but
     /// their agents can't scrape them".
     pub agents: bool,
+    /// The space it makes its peer a member of, when it does.
+    #[serde(default)]
+    pub space: Option<SpaceId>,
     /// When it was granted.
     pub created_at: Timestamp,
     /// When it was taken back, if it was.
@@ -346,6 +365,34 @@ pub struct NewShare {
     pub memory: MemoryLevel,
     /// See [`Share::agents`].
     pub agents: bool,
+    /// See [`Share::space`].
+    pub space: Option<SpaceId>,
+}
+
+/// A joint gallery several peers look at and add to (spec §9.4): one of
+/// the owner's albums, and a share of it to each member.
+///
+/// The photos live here, in the owner's library — what a member adds is
+/// imported into the album, like any contribution — so every member sees
+/// what every other added, by the owner's rules, and the space is gone for
+/// everyone the moment the owner closes it. The dials are the space's, the
+/// same for every member; what differs from member to member is the role.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Space {
+    /// Row identity.
+    pub id: SpaceId,
+    /// The album that holds it. Its name is the space's name.
+    pub album: AlbumId,
+    /// How much of the pixels members get.
+    pub content: ContentLevel,
+    /// How much of the library's knowledge members get.
+    pub memory: MemoryLevel,
+    /// Whether members' agents may search it.
+    pub agents: bool,
+    /// When it was made.
+    pub created_at: Timestamp,
+    /// When the owner closed it, if they did.
+    pub closed_at: Option<Timestamp>,
 }
 
 /// One request a peer made, and what became of it.
@@ -420,6 +467,34 @@ pub trait ShareStore {
     /// there is no such live share. Unlike the scope this can change in
     /// place: it decides who on their side may ask, not what is shared.
     fn set_share_agents(&self, id: ShareId, allowed: bool) -> Result<bool>;
+
+    /// Change what a live share's peer may do. `false` if there is no such
+    /// live share. Whether the new role suits the share is the policy's to
+    /// check.
+    fn set_share_role(&self, id: ShareId, role: Role) -> Result<bool>;
+
+    /// Make one of the owner's albums into a space. One space per album.
+    fn create_space(
+        &self,
+        album: AlbumId,
+        content: ContentLevel,
+        memory: MemoryLevel,
+        agents: bool,
+    ) -> Result<SpaceId>;
+
+    /// A space by id, closed or not.
+    fn get_space(&self, id: SpaceId) -> Result<Option<Space>>;
+
+    /// The spaces still open, newest first.
+    fn list_spaces(&self) -> Result<Vec<Space>>;
+
+    /// Close a space: every member's share is revoked with it. The album
+    /// and its photos stay in the library. `false` if it was not open.
+    fn close_space(&self, id: SpaceId) -> Result<bool>;
+
+    /// Let a space's members' agents search it, or stop them — the space
+    /// and every live member's share together. `false` if it is not open.
+    fn set_space_agents(&self, id: SpaceId, allowed: bool) -> Result<bool>;
 
     /// Record that a photo arrived from a peer through a share.
     fn record_contribution(&self, photo: PhotoId, peer: PeerId, share: ShareId) -> Result<()>;

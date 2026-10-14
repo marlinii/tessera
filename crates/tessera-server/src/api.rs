@@ -62,6 +62,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/albums", get(list_albums).post(create_album))
         .route("/api/albums/:id", get(get_album))
         .route("/api/albums/:id/photos", post(add_to_album))
+        .route("/api/albums/:id/photos/:photo", delete(remove_from_album))
         .route("/api/scan", post(scan))
         .route("/api/enrichment", get(enrichment_status))
         .route("/api/unreadable", get(unreadable_files))
@@ -1523,6 +1524,20 @@ async fn add_to_album(
     let store = st.store.clone();
     blocking(move || store.add_photo_to_album(AlbumId(id), PhotoId(req.photo_id), None)).await?;
     Ok(Json(json!({ "status": "ok" })))
+}
+
+/// Take a photo out of an album — or out of the space the album is. The
+/// photo stays in the library.
+async fn remove_from_album(
+    State(st): State<AppState>,
+    Path((id, photo)): Path<(i64, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    if !blocking(move || store.remove_photo_from_album(AlbumId(id), PhotoId(photo))).await? {
+        return Err(ApiError::NotFound(format!("photo {photo} in album {id}")));
+    }
+    st.relay.nudge();
+    Ok(Json(json!({ "status": "removed" })))
 }
 
 /// The folders the library watches (spec §5.1).
