@@ -261,10 +261,12 @@ import.
 - **Audit is per request.** Opening a shared album logs its list and every
   preview separately — honest, and noisy. Grouping a burst of fetches into
   one line is for the screen, not the log.
-- **Live contributions still import before they answer.** A contribution
-  made while the owner is *online* waits on its import, as before; one made
-  while it is offline is queued. Queueing every batch through the inbox
-  would make the live path non-blocking too.
+- **A live contribution answers once it is imported** — on purpose. That
+  is what lets the sender be told it landed. Measured between two release
+  daemons on loopback with 2.5 MB field photos: 0.38–0.44 s each, sending,
+  import and preview together. Answering first would save a fraction of
+  that and leave the sender guessing. One made while the owner is offline
+  is queued in its inbox instead.
 - **Previews only, originals on demand.** A peer collects previews in the
   background; an original comes from the relay when it is opened. An
   "available offline" switch per share would collect originals ahead.
