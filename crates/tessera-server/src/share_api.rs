@@ -48,6 +48,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/shares", post(create_share))
         .route("/api/share/preview", post(preview))
         .route("/api/share/shares/:id", delete(revoke))
+        .route("/api/share/shares/:id/agents", put(set_agents))
         .route("/api/share/peers/:id/remote", get(remote_shares))
         .route("/api/share/peers/:id/remote/:share", get(remote_list))
         .route(
@@ -280,6 +281,9 @@ struct NewShare {
     role: Role,
     content: ContentLevel,
     memory: MemoryLevel,
+    /// Whether their agents may search it; no, unless said.
+    #[serde(default)]
+    agents: bool,
 }
 
 fn scope_of(scope: Option<Scope>, album: Option<i64>) -> ApiResult<Scope> {
@@ -310,6 +314,7 @@ async fn create_share(
                 role: req.role,
                 content: req.content,
                 memory: req.memory,
+                agents: req.agents,
             },
         )
     })
@@ -353,6 +358,27 @@ async fn revoke(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Js
     // asks for now.
     st.relay.nudge();
     Ok(Json(json!({ "status": "revoked" })))
+}
+
+#[derive(Deserialize)]
+struct AgentsRequest {
+    allowed: bool,
+}
+
+/// Let a share's peer's agents search it, or stop them — in place, since it
+/// changes who on their side may ask, not what is shared. Takes effect with
+/// the next question: nothing about it is on the relay, which agents are
+/// never answered from.
+async fn set_agents(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<AgentsRequest>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.set_share_agents(ShareId(id), req.allowed)).await? {
+        return Err(ShareApiError::NotFound(format!("live share {id}")));
+    }
+    Ok(Json(json!({ "agents": req.allowed })))
 }
 
 /// Whether to answer from the mirror: only when the other hub could not be

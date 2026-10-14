@@ -1127,3 +1127,113 @@ fn a_vault_grant_belongs_to_one_agent() {
     let (err, _) = call_tool(&server, "get_photo_details", json!({ "id": hidden.0 }));
     assert!(err);
 }
+
+/// Another hub, as far as the peer tools can tell: it remembers what it
+/// was asked and answers with what it was given.
+#[derive(Default)]
+struct FakeHub {
+    asked: std::sync::Mutex<Vec<(i64, i64, Value)>>,
+}
+
+impl tessera_mcp::Federation for FakeHub {
+    fn shares(&self) -> Result<Value, String> {
+        Ok(json!({ "shares": [{ "peer": 1, "share": 7, "name": "Job 42" }] }))
+    }
+
+    fn search(&self, peer: i64, share: i64, question: &Value) -> Result<Value, String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((peer, share, question.clone()));
+        if share != 7 {
+            return Err("no such share".into());
+        }
+        Ok(json!({ "total": 0, "photos": [] }))
+    }
+}
+
+fn peer_call(
+    store: &SqliteStore,
+    hub: Option<&FakeHub>,
+    name: &str,
+    args: Value,
+) -> (bool, String) {
+    let conn = tessera_mcp::Connection::new(store, "claude");
+    let conn = match hub {
+        Some(h) => conn.with_peers(h),
+        None => conn,
+    };
+    let message = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": args },
+    });
+    let resp = tessera_mcp::dispatch(&conn, &message).expect("a request gets a response");
+    let result = &resp["result"];
+    (
+        result["isError"].as_bool().unwrap_or(false),
+        result["content"][0]["text"].as_str().unwrap().to_string(),
+    )
+}
+
+#[test]
+fn peer_tools_are_off_until_granted_and_pass_the_question_on_as_asked() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let hub = FakeHub::default();
+
+    // Off: these send an agent's words to someone else's hub.
+    let (failed, text) = peer_call(&store, Some(&hub), "list_peer_shares", json!({}));
+    assert!(failed, "{text}");
+    assert_eq!(tessera_mcp::category("search_peer_share"), "peers");
+
+    store.set_grant("claude", "list_peer_shares", true).unwrap();
+    store
+        .set_grant("claude", "search_peer_share", true)
+        .unwrap();
+    let (failed, text) = peer_call(&store, Some(&hub), "list_peer_shares", json!({}));
+    assert!(!failed, "{text}");
+    assert!(text.contains("Job 42"));
+
+    // Days become the half-open span the other hub reads; the last day is
+    // in it.
+    let (failed, text) = peer_call(
+        &store,
+        Some(&hub),
+        "search_peer_share",
+        json!({ "peer": 1, "share": 7, "text": "red truck",
+                "date_from": "2024-05-01", "date_to": "2024-05-01", "limit": 5 }),
+    );
+    assert!(!failed, "{text}");
+    let asked = hub.asked.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        asked,
+        (
+            1,
+            7,
+            json!({ "text": "red truck", "place": null, "from": 1_714_521_600_000_i64,
+                    "to": 1_714_521_600_000_i64 + 86_400_000, "limit": 5 })
+        )
+    );
+
+    // The other hub's refusal reaches the agent in its words; a bad date
+    // never leaves.
+    let (failed, text) = peer_call(
+        &store,
+        Some(&hub),
+        "search_peer_share",
+        json!({ "peer": 1, "share": 8 }),
+    );
+    assert!(failed && text.contains("no such share"), "{text}");
+    let before = hub.asked.lock().unwrap().len();
+    let (failed, text) = peer_call(
+        &store,
+        Some(&hub),
+        "search_peer_share",
+        json!({ "peer": 1, "share": 7, "date_from": "last May" }),
+    );
+    assert!(failed && text.contains("YYYY-MM-DD"), "{text}");
+    assert_eq!(hub.asked.lock().unwrap().len(), before);
+
+    // Without a hub — the stdio binary — they say so.
+    let (failed, text) = peer_call(&store, None, "list_peer_shares", json!({}));
+    assert!(failed && text.contains("no hub"), "{text}");
+}

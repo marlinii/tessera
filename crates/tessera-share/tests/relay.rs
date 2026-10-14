@@ -158,6 +158,7 @@ async fn peers_look_through_contribute_to_and_lose_a_share_while_the_owner_is_of
             role: Role::Contribute,
             content: ContentLevel::Full,
             memory: MemoryLevel::Facts,
+            agents: false,
         },
     )
     .unwrap();
@@ -171,6 +172,7 @@ async fn peers_look_through_contribute_to_and_lose_a_share_while_the_owner_is_of
             role: Role::View,
             content: ContentLevel::Thumbnails,
             memory: MemoryLevel::None,
+            agents: false,
         },
     )
     .unwrap();

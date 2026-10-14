@@ -157,6 +157,7 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
             role: Role::Contribute,
             content: ContentLevel::Full,
             memory: MemoryLevel::Facts,
+            agents: false,
         },
     )
     .unwrap();
@@ -315,6 +316,7 @@ async fn the_dials_hold_a_view_share_to_what_it_says() {
             role: Role::View,
             content: ContentLevel::Thumbnails,
             memory: MemoryLevel::None,
+            agents: false,
         },
     )
     .unwrap();

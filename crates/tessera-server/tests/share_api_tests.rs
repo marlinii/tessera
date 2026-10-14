@@ -430,3 +430,169 @@ async fn an_offline_owner_is_read_from_its_relay_through_the_api() {
     assert!(!mirrored.exists());
     relay.shutdown().await;
 }
+
+/// One MCP tool call, as an HTTP harness makes it: initialize, then call.
+async fn agent_call(d: &Daemon, agent: &str, tool: &str, args: Value) -> (bool, Value) {
+    let send = |message: Value, session: Option<String>| {
+        let mut req = Request::post("/mcp")
+            .header("content-type", "application/json")
+            .header("x-tessera-agent", agent);
+        if let Some(s) = session {
+            req = req.header("mcp-session-id", s);
+        }
+        d.router
+            .clone()
+            .oneshot(req.body(Body::from(message.to_string())).unwrap())
+    };
+    let hello = send(
+        json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {} }),
+        None,
+    )
+    .await
+    .unwrap();
+    let session = hello.headers()["mcp-session-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let resp = send(
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": tool, "arguments": args } }),
+        Some(session),
+    )
+    .await
+    .unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let result = &body["result"];
+    let text = result["content"][0]["text"].as_str().unwrap();
+    (
+        result["isError"].as_bool().unwrap_or(false),
+        serde_json::from_str(text).unwrap_or(Value::String(text.into())),
+    )
+}
+
+#[tokio::test]
+async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allows() {
+    let owner = daemon("Office").await;
+    let crew = daemon("Truck 7").await;
+    let pole = photo(&owner, 10, "pole.png");
+    let album = owner
+        .state
+        .store
+        .create_album(&NewAlbum::manual("Job 42"))
+        .unwrap();
+    owner
+        .state
+        .store
+        .add_photo_to_album(album, pole, None)
+        .unwrap();
+    let (_, invite) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    call(
+        &crew,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": invite["invite"] })),
+    )
+    .await;
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let truck = overview["peers"][0]["id"].as_i64().unwrap();
+    let (_, created) = call(
+        &owner,
+        "POST",
+        "/api/share/shares",
+        Some(json!({
+            "album": album.0, "peer": truck,
+            "role": "view", "content": "thumbnails", "memory": "facts",
+        })),
+    )
+    .await;
+    let share = created["share"].as_i64().unwrap();
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["shares"][0]["agents"], false, "closed unless said");
+
+    // The crew's owner lets their own agent use the peer tools.
+    let (failed, _) = agent_call(&crew, "claude", "list_peer_shares", json!({})).await;
+    assert!(failed, "off on this side too, until granted");
+    for tool in ["list_peer_shares", "search_peer_share"] {
+        let (status, _) = call(
+            &crew,
+            "POST",
+            "/api/mcp/grants",
+            Some(json!({ "agent": "claude", "tool": tool, "allowed": true })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    // Shared with the crew's people, not their agents.
+    let (failed, listed) = agent_call(&crew, "claude", "list_peer_shares", json!({})).await;
+    assert!(!failed, "{listed}");
+    assert_eq!(listed["shares"], json!([]));
+    assert_eq!(listed["closed_to_agents"][0]["peer_name"], "Office");
+    let office = listed["closed_to_agents"][0]["peer"].as_i64().unwrap();
+    let (failed, said) = agent_call(
+        &crew,
+        "claude",
+        "search_peer_share",
+        json!({ "peer": office, "share": share }),
+    )
+    .await;
+    assert!(failed);
+    assert_eq!(
+        said,
+        "Office said: the owner has not let agents search this share"
+    );
+
+    // The owner opens it.
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        &format!("/api/share/shares/{share}/agents"),
+        Some(json!({ "allowed": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, listed) = agent_call(&crew, "claude", "list_peer_shares", json!({})).await;
+    assert_eq!(listed["shares"][0]["name"], "Job 42");
+    assert_eq!(listed["shares"][0]["photos"], 1);
+    let (failed, found) = agent_call(
+        &crew,
+        "claude",
+        "search_peer_share",
+        json!({ "peer": office, "share": share, "limit": 5 }),
+    )
+    .await;
+    assert!(!failed, "{found}");
+    assert_eq!(found["total"], 1);
+    assert_eq!(found["peer_name"], "Office");
+
+    // And the owner reads it in the crew's audit trail.
+    let (_, audit) = call(
+        &owner,
+        "GET",
+        &format!("/api/share/peers/{truck}/audit"),
+        None,
+    )
+    .await;
+    let asks: Vec<&Value> = audit["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["request"] == "ask")
+        .collect();
+    assert_eq!(asks.len(), 2, "{audit}");
+    assert!(asks
+        .iter()
+        .any(|e| e["detail"] == "anything: 1 of 1 photos"));
+
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        "/api/share/shares/999/agents",
+        Some(json!({ "allowed": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

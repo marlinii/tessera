@@ -32,7 +32,8 @@ pub(crate) type ToolResult = Result<Value, ToolError>;
 /// Whether a tool is granted when the owner has set no explicit rule.
 /// Reads are granted by default (spec §8.1) — except the face tools, which
 /// are **off unless faces are enabled and the owner grants them** (§8.1,
-/// Design Law 7). Write and presentation tools will also default off.
+/// Design Law 7). Write tools default off, and so do the peer tools, whose
+/// words leave this machine.
 pub fn default_granted(tool: &str) -> bool {
     matches!(
         tool,
@@ -60,6 +61,9 @@ pub fn category(tool: &str) -> &'static str {
         // that is off by default entirely (Design Law 7).
         "get_person_clusters" | "get_person" | "label_cluster" => "faces",
         "preview_edit" | "commit_edit" | "discard_edit" => "edit",
+        // Their own category: they are the only tools whose words leave
+        // this machine, to be read by someone else.
+        t if crate::peers::is_peer_tool(t) => "peers",
         "record_correction" | "create_album" | "set_sensitivity" | "vault_photo" | "tag_photos" => {
             "write"
         }
@@ -97,6 +101,7 @@ pub fn definitions() -> Value {
     if let Some(list) = all.as_array_mut() {
         list.extend(crate::present::definitions());
         list.extend(crate::edit::definitions());
+        list.extend(crate::peers::definitions());
     }
     all
 }
@@ -303,6 +308,9 @@ pub fn call<S: crate::Library>(
         return result;
     }
     if let Some(result) = crate::edit::call(conn, name, args) {
+        return result;
+    }
+    if let Some(result) = crate::peers::call(conn, name, args) {
         return result;
     }
     let (store, agent) = (conn.store(), conn.agent());

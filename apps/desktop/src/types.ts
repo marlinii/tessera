@@ -302,7 +302,7 @@ export interface GraphEdge {
 export interface ToolInfo {
   name: string;
   description: string;
-  category: 'read' | 'presentation' | 'edit' | 'write' | 'faces';
+  category: 'read' | 'presentation' | 'edit' | 'write' | 'peers' | 'faces';
   default_granted: boolean;
 }
 
@@ -482,6 +482,8 @@ export interface OutgoingShare {
   role: ShareRole;
   content: ContentLevel;
   memory: MemoryLevel;
+  /** Whether their agents may search it through this hub (spec §8.7). */
+  agents: boolean;
   created_at: number;
   revoked_at: number | null;
 }
@@ -543,6 +545,8 @@ export interface RemoteShare {
   content: ContentLevel;
   memory: MemoryLevel;
   photos: number;
+  /** Whether this library's agents may search it; absent from older hubs. */
+  agents?: boolean;
 }
 
 /** A photo in a remote share: only as much as the share carries. */

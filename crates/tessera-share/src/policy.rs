@@ -28,6 +28,9 @@
 //!    level (Design Law 7): nothing here reads the face layer at all.
 //! 5. **What they may add.** Only a contributing role may send a photo in,
 //!    and it lands in the share's landing album, marked with who sent it.
+//! 6. **Whether their agents may ask.** A peer's agent searches a share
+//!    only when the owner turned that on for the share (spec §8.7), and
+//!    only by what the memory dial already lets the peer read.
 
 use std::path::{Path, PathBuf};
 
@@ -41,7 +44,7 @@ use tessera_core::{
 use tessera_index::thumbnail::ThumbnailCache;
 
 use crate::invite::{secret_hash, unhex};
-use crate::wire::{Request, Size};
+use crate::wire::{Question, Request, Size};
 
 /// Everything the owner's hub needs to answer a peer.
 pub trait ShareLibrary:
@@ -180,6 +183,12 @@ pub fn answer<S: ShareLibrary>(
             };
             contribute(store, places, peer, &share, filename, body)
         }
+        Request::Ask { share, question } => {
+            let Some(share) = usable(store, peer, *share)? else {
+                return Ok(Reply::refused(NO_SUCH_SHARE));
+            };
+            ask(store, &share, question)
+        }
     }
 }
 
@@ -317,6 +326,7 @@ pub(crate) fn describe(share: &Share) -> Value {
         "role": share.role,
         "content": share.content,
         "memory": share.memory,
+        "agents": share.agents,
     })
 }
 
@@ -384,6 +394,75 @@ fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
     Ok(Reply::ok(
         json!({ "share": describe(share), "photos": photos }),
         format!("{n} photos"),
+    ))
+}
+
+/// The refusal for an agent's question to a share the owner has not let
+/// agents into.
+pub const AGENTS_NOT_ALLOWED: &str = "the owner has not let agents search this share";
+
+/// How many photos one answer to an agent carries when it does not say,
+/// and at most.
+const ANSWER_DEFAULT: usize = 20;
+const ANSWER_MAX: usize = 100;
+
+/// Answer a peer's agent: which of the share's photos fit the question.
+///
+/// It searches only what [`entries`] would hand the peer anyway — a place
+/// only when the share carries facts, a description only when it carries
+/// rich memory — so an agent learns nothing its person could not read by
+/// looking. A question that needs more than the share carries is refused
+/// rather than answered with nothing, which would read as "none of these".
+fn ask<S: ShareLibrary>(store: &S, share: &Share, question: &Question) -> CoreResult<Reply> {
+    if !share.agents {
+        return Ok(Reply::refused(AGENTS_NOT_ALLOWED));
+    }
+    let wanted = |s: &Option<String>| {
+        s.as_deref()
+            .map(|t| t.trim().to_lowercase())
+            .filter(|t| !t.is_empty())
+    };
+    let (text, place) = (wanted(&question.text), wanted(&question.place));
+    if (text.is_some() || place.is_some()) && share.memory < MemoryLevel::Facts {
+        return Ok(Reply::refused(
+            "this share carries no places or descriptions to search",
+        ));
+    }
+    let words: Vec<&str> = text
+        .as_deref()
+        .map_or(Vec::new(), |t| t.split_whitespace().collect());
+    let field = |e: &Value, k: &str| e[k].as_str().unwrap_or_default().to_lowercase();
+    let fits = |e: &Value| {
+        let taken = e["taken_at"].as_i64();
+        if question.from.is_some_and(|f| taken.is_none_or(|t| t < f))
+            || question.to.is_some_and(|b| taken.is_none_or(|t| t >= b))
+        {
+            return false;
+        }
+        let (town, area) = (field(e, "place"), field(e, "area"));
+        if let Some(p) = &place {
+            if town != *p && area != *p && !area.ends_with(&format!(", {p}")) {
+                return false;
+            }
+        }
+        let said = format!("{town} {area} {}", field(e, "caption"));
+        words.iter().all(|w| said.contains(w))
+    };
+    let matched: Vec<Value> = entries(store, share, Reach::Live)?
+        .into_iter()
+        .map(|(_, e)| e)
+        .filter(fits)
+        .collect();
+    let total = matched.len();
+    let limit = question
+        .limit
+        .unwrap_or(ANSWER_DEFAULT)
+        .clamp(1, ANSWER_MAX);
+    let photos: Vec<Value> = matched.into_iter().take(limit).collect();
+    let n = photos.len();
+    Ok(Reply::ok(
+        json!({ "share": describe(share), "total": total, "photos": photos }),
+        format!("{}: {n} of {total} photos", question.describe()),
     ))
 }
 
@@ -540,6 +619,8 @@ pub struct Grant {
     pub content: ContentLevel,
     /// See [`Share::memory`].
     pub memory: MemoryLevel,
+    /// See [`Share::agents`].
+    pub agents: bool,
 }
 
 /// Check a grant and store it. Every share is made through here.
@@ -603,6 +684,7 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         role: grant.role,
         content: grant.content,
         memory: grant.memory,
+        agents: grant.agents,
     })
 }
 
@@ -611,16 +693,7 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
 /// out, and never a whole path — this is what the peer reads.
 pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<String> {
     let month = |ms: i64| {
-        let days = ms.div_euclid(86_400_000);
-        // Civil date from days since the epoch (Howard Hinnant's algorithm).
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
-        let y = yoe + era * 400 + i64::from(m <= 2);
+        let (y, m, _) = civil_date(ms);
         const NAMES: [&str; 12] = [
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
         ];
@@ -672,4 +745,20 @@ pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Str
     } else {
         parts.join(" + ")
     })
+}
+
+/// The UTC year, month and day of a Unix-ms time — Howard Hinnant's
+/// civil-from-days, so naming a month needs no date library.
+pub(crate) fn civil_date(ms: i64) -> (i64, i64, i64) {
+    let days = ms.div_euclid(86_400_000);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    (y, m, d)
 }
