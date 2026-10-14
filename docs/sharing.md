@@ -158,6 +158,50 @@ running modified software could feed what its person can list to an agent
 anyway. What it does guarantee is that an honest hub never does, and that
 every question this hub answers is one its owner allowed and can read back.
 
+## Spaces
+
+A space (spec §9.4) is one gallery several peers share: one of the owner's
+albums — new, or one they already have — and a share of it to each member.
+The owner made it and owns it; nobody else can add members, change roles or
+close it. Each member has one of three roles, set per member and changed in
+place:
+
+| Role | The owner calls it | May |
+|---|---|---|
+| `view` | a **share** | look |
+| `contribute` | a **collaboration** | look, add photos |
+| `curate` | a **collaboration** | look, add photos, take any photo out |
+
+- **One gallery.** The photos live in the owner's library. What a member
+  adds is imported into the album like any contribution, so every member
+  sees what every other added, by the owner's rules — vaults, sensitivity
+  and the dials apply as they do to every share.
+- **The dials are the space's.** Pictures, memory and the agents switch are
+  set once for the space and are the same for every member; turning agents
+  on or off for the space does it for all of them. What differs is the role.
+- **Taking out is out of the space.** A `curate` member removes a photo from
+  the album — the owner's own photos too — and never from the owner's
+  library. A photo they could not see is not one they can remove: the same
+  *no such photo* as a fetch. Removing is live only (`Remove` on the wire),
+  and recorded under the member: `took f1c03512c6f7 out`. `curate` is a
+  space's alone; a plain share cannot grant it.
+- **Members do not see each other.** A member is told which photos *they*
+  added (`mine`), never who added the rest: the members are the owner's
+  peers, not necessarily each other's.
+- **Closing ends it for everyone.** Every member's share is revoked in one
+  transaction; the album and everything added to it stay in the owner's
+  library, and can be made a space again. Removing one member is revoking
+  their share.
+- **One open space per album**, and only an album photos are put in by
+  hand — a smart album's members are decided by its rule, not by anyone
+  adding to it.
+
+On the Sharing screen spaces have their own card: make one, add a paired
+peer with a role, change a role, look through the photos and take one out,
+close it. A member's peer card says which spaces they are in; on the
+member's side a space is marked as one, with their role in the owner's
+words, and a `curate` member gets **Remove** under each photo.
+
 ## The wire
 
 ALPN `tessera/share/1`. One request per bidirectional stream: a JSON header
@@ -290,7 +334,14 @@ import.
 - **Agents search; they do not see.** A peer's agent gets hashes and facts,
   not pictures — an `analyze` over a peer's photo would need the content
   dial and the agents switch to agree, and the owner to say so.
-- **Spaces, artifacts.** §9.4, §10.5.
+- **Spaces are one owner's.** A space lives on the hub that made it; when
+  that hub is offline its members read it from the relay like any share and
+  their additions wait in its inbox, but nobody can take a photo out. A
+  photo a member added and another took out stays in the owner's library
+  under `received/`, for the owner to keep or delete. A space's dials are
+  fixed when it is made, like a share's scope.
+- **Artifacts.** §10.5 — year-in-review books, merged event timelines — are
+  built on spaces and not yet built.
 - **On loopback, a restarted hub is found by a new invite.** On the
   internet a hub is dialled by its key and discovery finds where it is
   now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub

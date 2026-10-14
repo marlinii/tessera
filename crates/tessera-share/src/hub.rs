@@ -82,6 +82,9 @@ pub struct RemoteShare {
     /// older hub says, and then it is no.
     #[serde(default)]
     pub agents: bool,
+    /// Whether it is a space — a gallery other members see and add to too.
+    #[serde(default)]
+    pub space: bool,
 }
 
 /// What a peer's hub answered one of our agents.
@@ -116,6 +119,9 @@ pub struct RemotePhoto {
     /// A description, when the share carries rich memory.
     #[serde(default)]
     pub caption: Option<String>,
+    /// In a space, whether we added it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mine: bool,
 }
 
 /// The answering side.
@@ -422,6 +428,16 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         };
         let (header, _) = self.ask(dial(peer)?, &request, bytes).await?;
         Ok(header["photo"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// Take a photo out of a space of `peer`'s that we may take photos out
+    /// of. It leaves the space; `peer` keeps it.
+    pub async fn remove(&self, peer: &Peer, share: i64, photo: &str) -> Result<(), ShareError> {
+        let request = Request::Remove {
+            share,
+            photo: photo.to_string(),
+        };
+        self.ask(dial(peer)?, &request, &[]).await.map(|_| ())
     }
 
     /// One request, one reply. A refusal comes back as [`ShareError::Refused`]

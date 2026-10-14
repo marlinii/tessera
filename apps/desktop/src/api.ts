@@ -295,6 +295,28 @@ export const api = {
     photo: number,
   ): Promise<{ photo: string; queued: boolean }> =>
     sendJson('POST', `/api/share/peers/${peer}/remote/${share}/contribute`, { photo }),
+  /** Take a photo out of a peer's space; theirs to allow, live. */
+  removeFromRemote: (peer: number, share: number, photo: string): Promise<unknown> =>
+    sendJson('POST', `/api/share/peers/${peer}/remote/${share}/remove`, { photo }),
+  /** A space of an existing album, or of a new one named `name`. */
+  createSpace: (space: {
+    album?: number;
+    name?: string;
+    content: ContentLevel;
+    memory: MemoryLevel;
+    agents: boolean;
+  }): Promise<{ space: number; album: number }> => sendJson('POST', '/api/share/spaces', space),
+  closeSpace: (space: number): Promise<unknown> =>
+    sendJson('DELETE', `/api/share/spaces/${space}`),
+  setSpaceAgents: (space: number, allowed: boolean): Promise<unknown> =>
+    sendJson('PUT', `/api/share/spaces/${space}/agents`, { allowed }),
+  addSpaceMember: (space: number, peer: number, role: ShareRole): Promise<{ share: number }> =>
+    sendJson('POST', `/api/share/spaces/${space}/members`, { peer, role }),
+  setMemberRole: (share: number, role: ShareRole): Promise<unknown> =>
+    sendJson('PUT', `/api/share/shares/${share}/role`, { role }),
+  /** Take a photo out of an album — or out of the space it is. */
+  removeFromAlbum: (album: number, photo: number): Promise<unknown> =>
+    sendJson('DELETE', `/api/albums/${album}/photos/${photo}`),
 
   /** Subscribe to the live event stream; returns the `EventSource` to close. */
   subscribe: (onEvent: (e: ServerEvent) => void): EventSource => {

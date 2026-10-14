@@ -327,6 +327,7 @@ fn a_share_keeps_its_name_scope_and_landing() {
             content: ContentLevel::Thumbnails,
             memory: MemoryLevel::Facts,
             agents: false,
+            space: None,
         })
         .unwrap();
     let got = l.store.get_share(id).unwrap().unwrap();
@@ -343,6 +344,7 @@ fn a_share_keeps_its_name_scope_and_landing() {
         content: ContentLevel::None,
         memory: MemoryLevel::None,
         agents: false,
+        space: None,
     };
     assert!(l.store.create_share(&nobody).is_err());
 }

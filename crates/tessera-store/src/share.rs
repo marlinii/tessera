@@ -6,14 +6,16 @@ use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
     AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, Photo,
     PhotoId, RelayBlob, RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore,
-    Result, Role, Scope, Selection, Share, ShareId, ShareStore, Timestamp,
+    Result, Role, Scope, Selection, Share, ShareId, ShareStore, Space, SpaceId, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
 
 const PEER_COLUMNS: &str = "id, endpoint, name, addr_hint, paired_at, relay_hint";
 const SHARE_COLUMNS: &str =
-    "id, name, scope, landing_album, peer_id, role, content, memory, created_at, revoked_at, agents";
+    "id, name, scope, landing_album, peer_id, role, content, memory, created_at, revoked_at, agents, \
+     space_id";
+const SPACE_COLUMNS: &str = "id, album_id, content, memory, agents, created_at, closed_at";
 const AUDIT_COLUMNS: &str = "id, peer_id, endpoint, request, share_id, allowed, detail, created_at";
 
 fn map_peer(r: &Row<'_>) -> rusqlite::Result<Peer> {
@@ -56,6 +58,21 @@ fn map_share(r: &Row<'_>) -> rusqlite::Result<Share> {
         created_at: Timestamp(r.get(8)?),
         revoked_at: r.get::<_, Option<i64>>(9)?.map(Timestamp),
         agents: r.get(10)?,
+        space: r.get::<_, Option<i64>>(11)?.map(SpaceId),
+    })
+}
+
+fn map_space(r: &Row<'_>) -> rusqlite::Result<Space> {
+    let content: String = r.get(2)?;
+    let memory: String = r.get(3)?;
+    Ok(Space {
+        id: SpaceId(r.get(0)?),
+        album: AlbumId(r.get(1)?),
+        content: ContentLevel::parse(&content).ok_or_else(|| corrupt("content level", &content))?,
+        memory: MemoryLevel::parse(&memory).ok_or_else(|| corrupt("memory level", &memory))?,
+        agents: r.get(4)?,
+        created_at: Timestamp(r.get(5)?),
+        closed_at: r.get::<_, Option<i64>>(6)?.map(Timestamp),
     })
 }
 
@@ -312,8 +329,9 @@ impl ShareStore for SqliteStore {
         let conn = self.lock();
         conn.execute(
             "INSERT INTO share
-               (name, scope, landing_album, peer_id, role, content, memory, created_at, agents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+               (name, scope, landing_album, peer_id, role, content, memory, created_at, agents,
+                space_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 share.name,
                 scope,
@@ -323,7 +341,8 @@ impl ShareStore for SqliteStore {
                 share.content.as_str(),
                 share.memory.as_str(),
                 Timestamp::now().0,
-                share.agents
+                share.agents,
+                share.space.map(|s| s.0)
             ],
         )
         .map_err(|e| match e {
@@ -410,6 +429,110 @@ impl ShareStore for SqliteStore {
                 params![id.0, allowed],
             )
             .map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
+    fn set_share_role(&self, id: ShareId, role: Role) -> Result<bool> {
+        let conn = self.lock();
+        let n = conn
+            .execute(
+                "UPDATE share SET role = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id.0, role.as_str()],
+            )
+            .map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
+    fn create_space(
+        &self,
+        album: AlbumId,
+        content: ContentLevel,
+        memory: MemoryLevel,
+        agents: bool,
+    ) -> Result<SpaceId> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO space (album_id, content, memory, agents, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                album.0,
+                content.as_str(),
+                memory.as_str(),
+                agents,
+                Timestamp::now().0
+            ],
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::SqliteFailure(f, _)
+                if f.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            {
+                Error::InvalidData("that album is already a space".into())
+            }
+            rusqlite::Error::SqliteFailure(f, _)
+                if f.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                Error::not_found("album", album.0)
+            }
+            other => Error::storage(other),
+        })?;
+        Ok(SpaceId(conn.last_insert_rowid()))
+    }
+
+    fn get_space(&self, id: SpaceId) -> Result<Option<Space>> {
+        let conn = self.lock();
+        conn.query_row(
+            &format!("SELECT {SPACE_COLUMNS} FROM space WHERE id = ?1"),
+            [id.0],
+            map_space,
+        )
+        .optional()
+        .map_err(Error::storage)
+    }
+
+    fn list_spaces(&self) -> Result<Vec<Space>> {
+        self.query_all(
+            &format!("SELECT {SPACE_COLUMNS} FROM space WHERE closed_at IS NULL ORDER BY id DESC"),
+            [],
+            map_space,
+        )
+    }
+
+    fn close_space(&self, id: SpaceId) -> Result<bool> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let now = Timestamp::now().0;
+        let n = tx
+            .execute(
+                "UPDATE space SET closed_at = ?2 WHERE id = ?1 AND closed_at IS NULL",
+                params![id.0, now],
+            )
+            .map_err(Error::storage)?;
+        tx.execute(
+            "UPDATE share SET revoked_at = ?2 WHERE space_id = ?1 AND revoked_at IS NULL",
+            params![id.0, now],
+        )
+        .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
+    fn set_space_agents(&self, id: SpaceId, allowed: bool) -> Result<bool> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let n = tx
+            .execute(
+                "UPDATE space SET agents = ?2 WHERE id = ?1 AND closed_at IS NULL",
+                params![id.0, allowed],
+            )
+            .map_err(Error::storage)?;
+        if n > 0 {
+            tx.execute(
+                "UPDATE share SET agents = ?2 WHERE space_id = ?1 AND revoked_at IS NULL",
+                params![id.0, allowed],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
         Ok(n > 0)
     }
 

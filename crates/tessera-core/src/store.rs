@@ -138,4 +138,8 @@ pub trait AlbumStore {
 
     /// List a album's photo ids in insertion order.
     fn album_photos(&self, album: AlbumId) -> Result<Vec<PhotoId>>;
+
+    /// Take a photo out of an album. The photo stays in the library.
+    /// `false` if it was not in the album.
+    fn remove_photo_from_album(&self, album: AlbumId, photo: PhotoId) -> Result<bool>;
 }
