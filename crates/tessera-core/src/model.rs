@@ -23,6 +23,55 @@ impl Timestamp {
     pub fn as_millis(self) -> i64 {
         self.0
     }
+
+    /// The calendar date in UTC: year, month (1–12), day (1–31). Capture
+    /// times are the camera's wall clock stored as if UTC, so for a photo
+    /// this is the date where it was taken.
+    pub fn civil(self) -> (i64, u32, u32) {
+        // Civil from days (Howard Hinnant) — no date library needed.
+        let z = self.0.div_euclid(86_400_000) + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z - era * 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+        (yoe + era * 400 + i64::from(m <= 2), m, d)
+    }
+
+    /// Midnight UTC at the start of a calendar date; `None` for a month or
+    /// day out of range (a day past the month's end rolls over).
+    pub fn from_civil(year: i64, month: u32, day: u32) -> Option<Self> {
+        if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+            return None;
+        }
+        let (m, d) = (i64::from(month), i64::from(day));
+        let y = if m <= 2 { year - 1 } else { year };
+        let era = y.div_euclid(400);
+        let yoe = y - era * 400;
+        let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        Some(Timestamp((era * 146_097 + doe - 719_468) * 86_400_000))
+    }
+}
+
+#[cfg(test)]
+mod civil_tests {
+    use super::Timestamp;
+
+    #[test]
+    fn dates_round_trip() {
+        assert_eq!(Timestamp(0).civil(), (1970, 1, 1));
+        assert_eq!(Timestamp(1_714_521_600_000).civil(), (2024, 5, 1));
+        assert_eq!(Timestamp(-1).civil(), (1969, 12, 31));
+        for (y, m, d) in [(2024, 2, 29), (2000, 3, 1), (1999, 12, 31), (2026, 10, 14)] {
+            let t = Timestamp::from_civil(y, m, d).unwrap();
+            assert_eq!(t.civil(), (y, m, d));
+            assert_eq!(Timestamp(t.0 + 86_399_999).civil(), (y, m, d));
+        }
+        assert_eq!(Timestamp::from_civil(2024, 13, 1), None);
+    }
 }
 
 macro_rules! int_id {

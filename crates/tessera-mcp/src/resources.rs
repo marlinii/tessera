@@ -171,20 +171,9 @@ fn timeline<S: PhotoStore + BrainStore>(store: &S, year: &str) -> Result<Value, 
     Ok(json!({ "summary": rollup.summary_text, "photos": photos }))
 }
 
-/// Year of an epoch-ms timestamp (UTC), without a date dependency.
+/// Year of an epoch-ms timestamp (UTC).
 fn ms_year(ms: i64) -> i64 {
-    // Days since epoch → civil year (Howard Hinnant's algorithm, u32 domain).
-    let days = ms.div_euclid(86_400_000) + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    if doy >= 306 {
-        y + 1
-    } else {
-        y
-    }
+    tessera_core::Timestamp(ms).civil().0
 }
 
 #[cfg(test)]

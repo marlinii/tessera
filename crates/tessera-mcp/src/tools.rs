@@ -44,6 +44,7 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_events"
             | "get_timeline"
             | "get_highlights"
+            | "get_on_this_day"
             | "find_entity"
             | "get_entity"
             | "find_similar"
@@ -198,6 +199,17 @@ fn data_and_write_definitions() -> Value {
             },
         },
         {
+            "name": "get_on_this_day",
+            "description": "Photographs taken on this calendar day in earlier years, newest year first and the best-looking first within each — for \"what was I doing a year ago today\" and for surfacing a memory unasked. Screenshots, documents and anything sensitive are left out; a burst counts once.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "date": { "type": "string", "description": "MM-DD or YYYY-MM-DD; today if absent. With a year, only years before it." },
+                    "per_year": { "type": "integer", "description": "Max photos per year (default 6)." },
+                },
+            },
+        },
+        {
             "name": "get_person_clusters",
             "description": "Anonymous (or owner-labeled) person clusters from the opt-in face pass. Off unless the owner enabled faces and granted this tool.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -323,6 +335,7 @@ pub fn call<S: crate::Library>(
         "get_events" => get_events(store, args),
         "get_timeline" => get_timeline(store, &sight()?, args),
         "get_highlights" => get_highlights(store, &sight()?, args),
+        "get_on_this_day" => get_on_this_day(store, &sight()?, args),
         "find_entity" => find_entity(store, &sight()?, args),
         "get_entity" => get_entity(store, &sight()?, args),
         "find_similar" => find_similar(store, &sight()?, args),
@@ -514,6 +527,59 @@ fn get_highlights<S: PhotoStore + AppearanceStore>(
         }
     }
     Ok(json!({ "photos": out }))
+}
+
+/// Which day "on this day" means: `MM-DD` or `YYYY-MM-DD`, or today. The
+/// year bounds the years searched; it defaults to this one.
+pub(crate) fn which_day(date: Option<&str>) -> Result<(i32, u32, u32), ToolError> {
+    let (this_year, m, d) = tessera_core::Timestamp::now().civil();
+    let Some(date) = date.map(str::trim).filter(|d| !d.is_empty()) else {
+        return Ok((this_year as i32, m, d));
+    };
+    let bad = || ToolError::Failed(format!("date should be MM-DD or YYYY-MM-DD, not {date:?}"));
+    let parts: Vec<&str> = date.split('-').collect();
+    let (y, m, d) = match parts.as_slice() {
+        [m, d] => (
+            this_year,
+            m.parse().map_err(|_| bad())?,
+            d.parse().map_err(|_| bad())?,
+        ),
+        [y, m, d] => (
+            y.parse().map_err(|_| bad())?,
+            m.parse().map_err(|_| bad())?,
+            d.parse().map_err(|_| bad())?,
+        ),
+        _ => return Err(bad()),
+    };
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return Err(bad());
+    }
+    Ok((y as i32, m, d))
+}
+
+fn get_on_this_day<S: PhotoStore + AppearanceStore>(
+    store: &S,
+    sight: &Sight,
+    args: &Value,
+) -> ToolResult {
+    let (year, month, day) = which_day(args.get("date").and_then(Value::as_str))?;
+    let per_year = usize_arg(args, "per_year", 6);
+    let mut years: Vec<Value> = Vec::new();
+    for (y, id) in store.on_this_day(month, day, year, per_year)? {
+        let Some(photo) = sight.photo(store, id)? else {
+            continue;
+        };
+        let summary = photo_summary(store, photo)?;
+        match years.last_mut() {
+            Some(last) if last["year"] == y => {
+                if let Some(list) = last["photos"].as_array_mut() {
+                    list.push(summary);
+                }
+            }
+            _ => years.push(json!({ "year": y, "years_ago": year - y, "photos": [summary] })),
+        }
+    }
+    Ok(json!({ "date": format!("{month:02}-{day:02}"), "years": years }))
 }
 
 fn get_events<S: BrainStore>(store: &S, args: &Value) -> ToolResult {

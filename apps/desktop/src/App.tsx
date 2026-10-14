@@ -20,6 +20,7 @@ import type {
   Vault,
 } from './types';
 import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
+import { OnThisDay } from './components/OnThisDay';
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
 import { Corrections } from './components/Corrections';
@@ -889,11 +890,19 @@ export default function App() {
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (
-            <PhotoGrid
-              photos={photos}
-              onSelect={select}
-              onReachEnd={view.kind === 'timeline' && more ? loadMore : undefined}
-            />
+            <>
+              {view.kind === 'highlights' ? <OnThisDay onSelect={select} /> : null}
+              <PhotoGrid
+                photos={photos}
+                onSelect={select}
+                onReachEnd={view.kind === 'timeline' && more ? loadMore : undefined}
+                empty={
+                  view.kind === 'highlights' && overview.photos > 0
+                    ? 'The best photographs show here once the library has looked at each one.'
+                    : undefined
+                }
+              />
+            </>
           )}
         </main>
       </div>

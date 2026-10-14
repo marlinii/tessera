@@ -94,14 +94,20 @@ impl SqliteStore {
     /// The ids are integers this process owns, so the list is built by
     /// formatting rather than binding; there is nothing here a caller can
     /// reach.
+    ///
+    /// The unary `+` keeps SQLite from answering it with `idx_photo_vault`.
+    /// Nearly every photo is in no vault, so that index narrows nothing —
+    /// but the planner took it anyway, and then sorted the whole library to
+    /// page the timeline instead of walking `idx_photo_timeline`: page 51
+    /// took longer than reading all 50,000 photos.
     pub(crate) fn visible(&self, alias: &str) -> String {
         let open = self.open_vaults();
         if open.is_empty() {
-            return format!("{alias}.vault_id IS NULL");
+            return format!("+{alias}.vault_id IS NULL");
         }
         let ids: Vec<String> = open.iter().map(|v| v.to_string()).collect();
         format!(
-            "({alias}.vault_id IS NULL OR {alias}.vault_id IN ({}))",
+            "(+{alias}.vault_id IS NULL OR +{alias}.vault_id IN ({}))",
             ids.join(",")
         )
     }

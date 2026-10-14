@@ -249,3 +249,77 @@ fn derivation_records_where_a_made_image_came_from() {
         .record_derivation(edited, edited, "[]", "owner")
         .is_err());
 }
+
+/// A photo taken at `y-m-d 12:00` by the camera's clock.
+fn taken(store: &SqliteStore, seed: u8, y: i64, m: i64, d: i64) -> tessera_core::PhotoId {
+    let noon = tessera_core::Timestamp::from_civil(y, m as u32, d as u32)
+        .unwrap()
+        .0
+        + 12 * 3_600_000;
+    let mut p = photo(seed, &format!("/lib/{seed}.jpg"));
+    p.taken_at = Some(tessera_core::Timestamp(noon));
+    store.insert_photo(&p).unwrap()
+}
+
+#[test]
+fn on_this_day_is_earlier_years_best_first_with_one_frame_a_burst() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let dull = taken(&store, 1, 2023, 10, 14);
+    let fine = taken(&store, 2, 2023, 10, 14);
+    let older = taken(&store, 3, 2019, 10, 14);
+    let unscored = taken(&store, 4, 2021, 10, 14);
+    let _other_day = taken(&store, 5, 2023, 10, 15);
+    let _this_year = taken(&store, 6, 2026, 10, 14);
+    let receipt = taken(&store, 7, 2022, 10, 14);
+    let passport = taken(&store, 8, 2022, 10, 14);
+    let hidden = taken(&store, 9, 2022, 10, 14);
+    let burst: Vec<_> = (10..14).map(|s| taken(&store, s, 2020, 10, 14)).collect();
+
+    store
+        .put_appearance(dull, 1, &appearance(MediaKind::Photo, 0.2, vec![]))
+        .unwrap();
+    store
+        .put_appearance(fine, 1, &appearance(MediaKind::Photo, 0.9, vec![]))
+        .unwrap();
+    store
+        .put_appearance(receipt, 1, &appearance(MediaKind::Document, 0.9, vec![]))
+        .unwrap();
+    store
+        .set_sensitivity(passport, tessera_core::SensitivityTier::Sensitive)
+        .unwrap();
+    let v = store.create_vault("Private").unwrap();
+    store.put_in_vault(hidden, Some(v)).unwrap();
+    for (i, id) in burst.iter().enumerate() {
+        store.set_live_photo_pair(*id, "burst-1").unwrap();
+        store
+            .put_appearance(
+                *id,
+                1,
+                &appearance(MediaKind::Photo, 0.1 * i as f32, vec![]),
+            )
+            .unwrap();
+    }
+    // No quality measured, so no keeper: the best-looking frame stands in.
+    assert_eq!(store.best_in_group("burst-1").unwrap(), None);
+    let keeper = burst[3];
+
+    let got = store.on_this_day(10, 14, 2026, 10).unwrap();
+    assert_eq!(
+        got,
+        vec![
+            (2023, fine),
+            (2023, dull),
+            (2021, unscored),
+            (2020, keeper),
+            (2019, older),
+        ],
+        "not this year, not another day; no documents, sensitive or vaulted; \
+         a burst is its keeper"
+    );
+    assert_eq!(
+        store.on_this_day(10, 14, 2026, 1).unwrap()[0],
+        (2023, fine),
+        "a cap per year keeps the best"
+    );
+    assert!(store.on_this_day(2, 30, 2026, 10).unwrap().is_empty());
+}

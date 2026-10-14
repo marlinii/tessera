@@ -155,6 +155,7 @@ fn handshake_and_tool_listing() {
             "find_entity",
             "get_entity",
             "get_highlights",
+            "get_on_this_day",
             "find_similar",
             // Presentation tools (spec §8.3) ship granted: they show the
             // owner their own library, on the owner's own screen.
@@ -1236,4 +1237,54 @@ fn peer_tools_are_off_until_granted_and_pass_the_question_on_as_asked() {
     // Without a hub — the stdio binary — they say so.
     let (failed, text) = peer_call(&store, None, "list_peer_shares", json!({}));
     assert!(failed && text.contains("no hub"), "{text}");
+}
+
+#[test]
+fn on_this_day_reaches_back_by_year_and_keeps_the_vault_shut() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    // 1 March 2025: two photos, one vaulted; and one from the next day.
+    let a = add_photo(
+        &store,
+        1,
+        MARCH + 3_600_000,
+        "Fenton",
+        "a dog in the yard",
+        false,
+    );
+    add_photo(
+        &store,
+        2,
+        MARCH + 7_200_000,
+        "Fenton",
+        "a dog by a truck",
+        true,
+    );
+    add_photo(
+        &store,
+        3,
+        MARCH + 86_400_000,
+        "Fenton",
+        "the next day",
+        false,
+    );
+    let server = McpServer::new(store);
+
+    let (failed, got) = call_tool(&server, "get_on_this_day", json!({ "date": "2026-03-01" }));
+    assert!(!failed, "{got}");
+    assert_eq!(got["date"], "03-01");
+    assert_eq!(got["years"][0]["year"], 2025);
+    assert_eq!(got["years"][0]["years_ago"], 1);
+    let ids: Vec<i64> = got["years"][0]["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, vec![a.0], "the vaulted one is not there");
+
+    // Only years before the one given.
+    let (_, got) = call_tool(&server, "get_on_this_day", json!({ "date": "2025-03-01" }));
+    assert_eq!(got["years"], json!([]));
+    let (failed, said) = call_tool(&server, "get_on_this_day", json!({ "date": "March 1" }));
+    assert!(failed && said.as_str().unwrap().contains("MM-DD"), "{said}");
 }

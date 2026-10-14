@@ -114,6 +114,8 @@ export const api = {
   group: (group: string): Promise<{ photos: PhotoSummary[] }> =>
     getJson(`/api/groups/${encodeURIComponent(group)}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
+  onThisDay: (date: string): Promise<{ years: { year: number; photos: PhotoSummary[] }[] }> =>
+    getJson(`/api/on-this-day?date=${date}`),
   thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,
   albums: (): Promise<Album[]> => getJson('/api/albums'),
   album: (id: number): Promise<{ album: Album; photo_ids: number[] }> =>

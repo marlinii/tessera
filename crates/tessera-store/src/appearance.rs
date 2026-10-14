@@ -5,7 +5,7 @@
 use rusqlite::{params, OptionalExtension};
 use tessera_core::{
     Appearance, AppearanceStore, ColorCount, Error, KindCount, MediaKind, NewAppearance, PhotoId,
-    Result, Swatch, Timestamp,
+    PhotoStore, Result, Swatch, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -175,6 +175,65 @@ impl AppearanceStore for SqliteStore {
         let mut out = Vec::new();
         for r in rows {
             out.push(PhotoId(r.map_err(Error::storage)?));
+        }
+        Ok(out)
+    }
+
+    fn on_this_day(
+        &self,
+        month: u32,
+        day: u32,
+        before_year: i32,
+        per_year: usize,
+    ) -> Result<Vec<(i32, PhotoId)>> {
+        let visible = self.visible("p");
+        let rows: Vec<(i32, i64, Option<String>)> = {
+            let conn = self.lock();
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT CAST(strftime('%Y', p.taken_at / 1000, 'unixepoch') AS INTEGER) AS y,
+                            p.id, p.live_photo_pair_id
+                     FROM photo p LEFT JOIN appearance a ON a.photo_id = p.id
+                     WHERE p.taken_at IS NOT NULL
+                       AND strftime('%m-%d', p.taken_at / 1000, 'unixepoch') = ?1
+                       AND p.status = 'active' AND {visible}
+                       AND p.sensitivity_tier NOT IN ('sensitive', 'vaulted')
+                       AND (a.kind IS NULL OR a.kind = 'photo')
+                       AND y < ?2
+                     ORDER BY y DESC, COALESCE(a.aesthetic, 0) DESC, p.taken_at, p.id"
+                ))
+                .map_err(Error::storage)?;
+            let mapped = stmt
+                .query_map(
+                    rusqlite::params![format!("{month:02}-{day:02}"), before_year],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .map_err(Error::storage)?;
+            mapped
+                .collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+        // One frame per burst, and the one the timeline shows for it — so
+        // the same moment does not fill a year, and looks the same here as
+        // everywhere else.
+        let mut seen = std::collections::HashSet::new();
+        let mut counts = std::collections::HashMap::<i32, usize>::new();
+        let mut out = Vec::new();
+        for (year, id, group) in rows {
+            let id = match group {
+                Some(g) => {
+                    if !seen.insert(g.clone()) {
+                        continue;
+                    }
+                    self.best_in_group(&g)?.unwrap_or(PhotoId(id))
+                }
+                None => PhotoId(id),
+            };
+            let n = counts.entry(year).or_default();
+            if *n < per_year {
+                *n += 1;
+                out.push((year, id));
+            }
         }
         Ok(out)
     }

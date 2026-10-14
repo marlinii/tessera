@@ -53,6 +53,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/search", get(search))
         .route("/api/timeline", get(timeline))
         .route("/api/highlights", get(highlights))
+        .route("/api/on-this-day", get(on_this_day))
         .route("/api/colors", get(colors))
         .route("/api/groups/:group", get(group_photos))
         .route("/api/photos/:id", get(photo_details))
@@ -126,6 +127,7 @@ pub fn app(state: AppState) -> Router {
 /// A handler error mapped to an HTTP status + JSON body.
 enum ApiError {
     NotFound(String),
+    BadRequest(String),
     Internal(String),
 }
 
@@ -133,6 +135,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
             ApiError::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
         };
         (status, Json(json!({ "error": message }))).into_response()
@@ -308,6 +311,54 @@ async fn highlights(
     })
     .await?;
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+struct DayQuery {
+    /// `YYYY-MM-DD`: the viewer's today. Years before it are searched.
+    date: String,
+    #[serde(default)]
+    per_year: Option<usize>,
+}
+
+/// Photographs taken on this calendar day in earlier years (spec §10.4),
+/// grouped by year, newest first. The date comes from the screen, because
+/// "today" is the viewer's today, not the daemon's UTC one.
+async fn on_this_day(
+    State(st): State<AppState>,
+    Query(query): Query<DayQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let mut parts = query.date.splitn(3, '-').map(str::parse::<i64>);
+    let (Some(Ok(year)), Some(Ok(month)), Some(Ok(day))) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return Err(ApiError::BadRequest("date should be YYYY-MM-DD".into()));
+    };
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return Err(ApiError::BadRequest("date should be YYYY-MM-DD".into()));
+    }
+    let per_year = query.per_year.unwrap_or(12).clamp(1, 60);
+    let store = st.store.clone();
+    let years = blocking(move || {
+        let mut years: Vec<(i32, Vec<PhotoSummary>)> = Vec::new();
+        for (y, id) in store.on_this_day(month as u32, day as u32, year as i32, per_year)? {
+            let Some(p) = store.get_photo(id)? else {
+                continue;
+            };
+            match years.last_mut() {
+                Some((last, list)) if *last == y => list.push(PhotoSummary::from(p)),
+                _ => years.push((y, vec![PhotoSummary::from(p)])),
+            }
+        }
+        let mut out = Vec::new();
+        for (y, mut photos) in years {
+            resolve_groups(&*store, &mut photos)?;
+            out.push(json!({ "year": y, "photos": photos }));
+        }
+        Ok(out)
+    })
+    .await?;
+    Ok(Json(json!({ "years": years })))
 }
 
 /// Every frame of one burst, in capture order, with the keeper marked.

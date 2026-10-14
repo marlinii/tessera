@@ -1756,3 +1756,72 @@ button.danger {
   border-radius: 8px;
   color: var(--text);
 }
+
+/* On this day (Highlights) */
+.onthisday {
+  margin: 0 0 18px;
+}
+
+.onthisday h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.otd-year {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.otd-when {
+  flex: 0 0 92px;
+  font-size: 13px;
+  padding-top: 4px;
+}
+
+.otd-when span {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.otd-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.otd-tile {
+  all: unset;
+  position: relative;
+  flex: 0 0 auto;
+  cursor: pointer;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.otd-tile img {
+  display: block;
+  height: 120px;
+  width: auto;
+}
+
+.otd-tile:focus-visible {
+  outline: 2px solid var(--accent, #6aa9ff);
+}
+
+.otd-burst {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 11px;
+}
