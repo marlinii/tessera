@@ -17,6 +17,7 @@ import type {
   ShareRole,
   SharingOverview,
   SourceFolder,
+  Vault,
 } from '../types';
 
 const ROLE: Record<ShareRole, string> = {
@@ -288,10 +289,13 @@ function monthName(ms: number): string {
 }
 
 /** One selection in words, for the owner — who may see what it leaves out. */
-function describeSelection(sel: Selection, albums: Album[]): string {
+function describeSelection(sel: Selection, albums: Album[], vaults: Vault[]): string {
   const words: string[] = [];
   if (sel.album !== undefined) {
     words.push(albums.find((a) => a.id === sel.album)?.name ?? 'a deleted album');
+  }
+  if (sel.vault !== undefined) {
+    words.push(`🔒 ${vaults.find((v) => v.id === sel.vault)?.name ?? 'a vault'}`);
   }
   if (sel.place) words.push(sel.place);
   if (sel.tag) words.push(`#${sel.tag}`);
@@ -306,15 +310,16 @@ function describeSelection(sel: Selection, albums: Album[]): string {
   return words.join(' · ');
 }
 
-function describeScope(scope: Scope, albums: Album[]): string {
-  const taken = scope.include.map((s) => describeSelection(s, albums)).join(' + ');
+function describeScope(scope: Scope, albums: Album[], vaults: Vault[]): string {
+  const taken = scope.include.map((s) => describeSelection(s, albums, vaults)).join(' + ');
   if (scope.exclude.length === 0) return taken;
-  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums)).join(', ')}`;
+  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums, vaults)).join(', ')}`;
 }
 
 /** A selection as it is being written: every condition optional. */
 interface Draft {
   album: number | '';
+  vault: number | '';
   place: string | null;
   from: string | null;
   to: string | null;
@@ -322,7 +327,7 @@ interface Draft {
   folder: string | null;
 }
 
-const EMPTY: Draft = { album: '', place: null, from: null, to: null, tag: null, folder: null };
+const EMPTY: Draft = { album: '', vault: '', place: null, from: null, to: null, tag: null, folder: null };
 
 type Condition = 'place' | 'dates' | 'tag' | 'folder';
 
@@ -336,6 +341,7 @@ const CONDITION: Record<Condition, string> = {
 function selectionOf(d: Draft): Selection | null {
   const sel: Selection = {};
   if (d.album !== '') sel.album = d.album;
+  if (d.vault !== '') sel.vault = d.vault;
   if (d.place?.trim()) sel.place = d.place.trim();
   if (d.tag?.trim()) sel.tag = d.tag.trim();
   if (d.folder?.trim()) sel.folder = d.folder.trim();
@@ -350,12 +356,14 @@ function selectionOf(d: Draft): Selection | null {
 function SelectionRow({
   draft,
   albums,
+  vaults,
   leavingOut,
   onChange,
   onRemove,
 }: {
   draft: Draft;
   albums: Album[];
+  vaults: Vault[];
   leavingOut: boolean;
   onChange: (d: Draft) => void;
   onRemove: (() => void) | null;
@@ -381,13 +389,35 @@ function SelectionRow({
   );
   return (
     <div className="scope-row">
-      <select value={draft.album} onChange={(e) => set({ album: e.target.value ? Number(e.target.value) : '' })}>
+      <select
+        value={draft.vault !== '' ? `v${draft.vault}` : draft.album !== '' ? `a${draft.album}` : ''}
+        onChange={(e) => {
+          const v = e.target.value;
+          set({
+            album: v.startsWith('a') ? Number(v.slice(1)) : '',
+            vault: v.startsWith('v') ? Number(v.slice(1)) : '',
+          });
+        }}
+      >
         <option value="">{leavingOut ? 'In any album' : 'From the whole library'}</option>
-        {albums.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
-          </option>
-        ))}
+        {albums.length > 0 ? (
+          <optgroup label="Albums">
+            {albums.map((a) => (
+              <option key={a.id} value={`a${a.id}`}>
+                {a.name}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
+        {vaults.length > 0 ? (
+          <optgroup label="Vaults — while unlocked">
+            {vaults.map((v) => (
+              <option key={v.id} value={`v${v.id}`}>
+                🔒 {v.name}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
       </select>
       {shown.place ? (
         <span className="scope-cond">
@@ -491,10 +521,12 @@ function useScopeSuggestions(): { places: string[]; tags: string[]; folders: str
 function NewShare({
   peer,
   albums,
+  vaults,
   onShared,
 }: {
   peer: Peer;
   albums: Album[];
+  vaults: Vault[];
   onShared: () => void;
 }) {
   const [include, setInclude] = useState<Draft[]>([EMPTY]);
@@ -504,7 +536,7 @@ function NewShare({
   const [content, setContent] = useState<ContentLevel>('thumbnails');
   const [memory, setMemory] = useState<MemoryLevel>('none');
   const [failed, setFailed] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ photos: number; name: string } | null>(null);
+  const [preview, setPreview] = useState<{ photos: number; sealed: number; name: string } | null>(null);
   const [previewFailed, setPreviewFailed] = useState<string | null>(null);
   const suggestions = useScopeSuggestions();
 
@@ -579,6 +611,7 @@ function NewShare({
           key={`in-${i}`}
           draft={d}
           albums={albums}
+          vaults={vaults}
           leavingOut={false}
           onChange={edit(include, setInclude, i)}
           onRemove={include.length > 1 ? () => setInclude(include.filter((_, j) => j !== i)) : null}
@@ -598,6 +631,7 @@ function NewShare({
           key={`out-${i}`}
           draft={d}
           albums={albums}
+          vaults={vaults}
           leavingOut
           onChange={edit(exclude, setExclude, i)}
           onRemove={() => setExclude(exclude.filter((_, j) => j !== i))}
@@ -610,9 +644,19 @@ function NewShare({
           : previewFailed
             ? previewFailed
             : preview
-              ? `${plural(preview.photos, 'photo')} now, and whatever else comes to match. Vaulted and sensitive photos are never included.`
+              ? `${plural(preview.photos, 'photo')} now${
+                  preview.sealed ? ` (${preview.sealed} more while the vault is unlocked)` : ''
+                }, and whatever else comes to match. Sensitive photos are never included${
+                  scope.include.some((s) => s.vault !== undefined) ? '' : ', nor anything in a vault'
+                }.`
               : 'Counting…'}
       </p>
+      {scope.include.some((s) => s.vault !== undefined) ? (
+        <p className="share-note">
+          🔒 {peer.name} sees into a vault only while you have it unlocked, and only while Tessera is
+          running — never from the relay. Nothing else you share reaches into a vault.
+        </p>
+      ) : null}
 
       <div className="share-dials-row">
         <input
@@ -786,11 +830,13 @@ function PeerCard({
   peer,
   shares,
   albums,
+  vaults,
   onChanged,
 }: {
   peer: Peer;
   shares: OutgoingShare[];
   albums: Album[];
+  vaults: Vault[];
   onChanged: () => void;
 }) {
   const [incoming, setIncoming] = useState<RemoteShare[] | null>(null);
@@ -831,12 +877,13 @@ function PeerCard({
         <div className="share-row" key={s.id}>
           <span className="share-album">
             {s.name}
-            {describeScope(s.scope, albums) !== s.name ? (
-              <span className="share-scope">{describeScope(s.scope, albums)}</span>
+            {describeScope(s.scope, albums, vaults) !== s.name ? (
+              <span className="share-scope">{describeScope(s.scope, albums, vaults)}</span>
             ) : null}
           </span>
           <span className="share-dials">
             {s.photos !== null ? `${plural(s.photos, 'photo')} · ` : ''}
+            {s.sealed ? `🔒 ${s.sealed} more while unlocked · ` : ''}
             {dials(s)}
           </span>
           <button
@@ -854,7 +901,7 @@ function PeerCard({
           already received stays with them.
         </p>
       ) : null}
-      <NewShare peer={peer} albums={albums} onShared={onChanged} />
+      <NewShare peer={peer} albums={albums} vaults={vaults} onShared={onChanged} />
 
       <div className="side-h">{peer.name} shares with you</div>
       {incoming === null ? (
@@ -942,6 +989,7 @@ function PeerCard({
 export function Sharing() {
   const [overview, setOverview] = useState<SharingOverview | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
+  const [vaults, setVaults] = useState<Vault[]>([]);
   const [failed, setFailed] = useState<string | null>(null);
 
   const load = useCallback((): void => {
@@ -955,6 +1003,10 @@ export function Sharing() {
     api
       .albums()
       .then(setAlbums)
+      .catch(() => undefined);
+    api
+      .vaults()
+      .then((r) => setVaults(r.vaults))
       .catch(() => undefined);
   }, []);
 
@@ -981,8 +1033,9 @@ export function Sharing() {
           </code>
         </div>
         <p className="share-note">
-          Peers know this hub by its key, not its name. Vaulted and sensitive photos never leave it,
-          whatever you share; faces never travel.
+          Peers know this hub by its key, not its name. Sensitive photos never leave it, whatever
+          you share; a vault's photos leave only through a share that names the vault, while it is
+          unlocked; faces never travel.
         </p>
         <Invite peersBefore={overview.peers.length} onPaired={load} />
         <Join onPaired={load} />
@@ -997,6 +1050,7 @@ export function Sharing() {
             key={p.id}
             peer={p}
             albums={albums}
+            vaults={vaults}
             shares={overview.shares.filter((s) => s.peer === p.id)}
             onChanged={load}
           />

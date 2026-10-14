@@ -72,6 +72,40 @@ hides a photo; it does not make the library stop understanding it.
   begin with. Deleting a vault deletes every grant into it, so a later vault
   given the same id inherits nothing.
 
+## Sharing a vault
+
+A vault is shared the way anything else is: a share, to one peer, whose
+scope names it (`Selection::vault`; the first menu of a row on the Sharing
+screen lists vaults under albums). Three rules on top of the ordinary ones
+(`docs/sharing.md`):
+
+- **Only a share that names the vault reaches into it.** A share of a place,
+  an album, a folder never takes in a photo that is in a vault — open or
+  not — even when the photo is filed under that place or sits in that album.
+- **Only while it is unlocked.** The lock decides for peers exactly as it
+  does for the owner's own screen and for agents: the share says *who* may
+  look, the lock says *whether anyone can*. Sealed, the share holds nothing,
+  and a peer who knows a photo's hash is told there is no such photo.
+- **Only live, never from a relay.** What waits on a relay is read while the
+  owner is away — when a vault is sealed again (on restart, by default). So
+  nothing in a vault is ever left there, sealed or not, and a peer looking
+  through a share offline sees none of it.
+
+Sensitive photos stay out even inside a shared vault. A peer the vault is
+not shared with is told nothing: not its name, not that a share of theirs
+skips something. The owner's own count says how many go out while it is
+unlocked, so a share of a sealed vault reads as sealed, not empty.
+
+**Deleting a vault ends every share into it** (revoked, so the audit still
+says what was given). The photos may have gone back into the library or into
+another vault, and the owner shared a vault, not wherever its photos went
+next — and SQLite gives a deleted vault's id to the next one made, which
+must not inherit a share the owner never made for it.
+
+The free-text "shared with" record from before there were peers to name is
+gone (migration 0024). It was never carried anywhere, and its names were not
+turned into shares: a name typed in a box is not a grant.
+
 ## Two choices the library refuses to make for you
 
 - **Deleting a vault** asks what becomes of its photos: back into the library,
@@ -86,6 +120,7 @@ hides a photo; it does not make the library stop understanding it.
 
 ## What is not built
 
-- **The transport.** Sharing records who a vault is shared with and nothing
-  more; `tessera-share` (spec §16, Phase 4) is what will carry it. Nothing
-  leaves this machine today.
+- **A vault for a peer while the owner is away.** Shared vaults are live
+  only, by design (above). Carrying one through a relay would need the lock
+  to mean something there — keys the owner hands out on unlock and rotates
+  on lock — and that is a slice of its own, if it is ever wanted.

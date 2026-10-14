@@ -68,19 +68,8 @@ pub enum VaultContents {
     Forget,
 }
 
-/// A peer a vault has been shared with.
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct VaultShare {
-    /// The vault.
-    pub vault: VaultId,
-    /// Who it is shared with. A peer identity; `tessera-share` (Phase 4)
-    /// gives these meaning on the wire.
-    pub peer: String,
-    /// When the owner shared it.
-    pub shared_at: Timestamp,
-}
-
-/// Making, opening, filling and sharing vaults.
+/// Making, opening and filling vaults. Sharing one is a share whose scope
+/// names it (`Selection::vault`); see `tessera-share`.
 pub trait VaultStore: crate::store::PhotoStore {
     /// Make a vault. Names are unique; the same name twice is an error.
     fn create_vault(&self, name: &str) -> Result<VaultId>;
@@ -124,16 +113,6 @@ pub trait VaultStore: crate::store::PhotoStore {
 
     /// The vaults that are open right now.
     fn unlocked_vaults(&self) -> Result<Vec<VaultId>>;
-
-    /// Share a vault with a peer. Recording the owner's intent; the transport
-    /// is Phase 4 (`tessera-share`).
-    fn share_vault(&self, id: VaultId, peer: &str) -> Result<()>;
-
-    /// Stop sharing a vault with a peer. `false` if it was not shared.
-    fn unshare_vault(&self, id: VaultId, peer: &str) -> Result<bool>;
-
-    /// Who a vault is shared with.
-    fn vault_shares(&self, id: VaultId) -> Result<Vec<VaultShare>>;
 
     /// Whether the owner can see this photo right now.
     ///

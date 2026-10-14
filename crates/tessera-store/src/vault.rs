@@ -9,8 +9,7 @@ use std::collections::HashSet;
 
 use rusqlite::{params, OptionalExtension};
 use tessera_core::{
-    Error, Photo, PhotoId, PhotoStore, Result, Timestamp, Vault, VaultContents, VaultId,
-    VaultShare, VaultStore,
+    Error, Photo, PhotoId, PhotoStore, Result, Timestamp, Vault, VaultContents, VaultId, VaultStore,
 };
 
 use crate::sqlite::SqliteStore;
@@ -183,6 +182,19 @@ impl VaultStore for SqliteStore {
             [tessera_core::vault_grant(id)],
         )
         .map_err(Error::storage)?;
+        // So does every share that reaches into it, for the same reason and
+        // one more: the photos may have moved to another vault, or back into
+        // the library, and the owner shared a vault — not wherever its
+        // photos went next. Revoked, not deleted, so the audit still says
+        // what was once given.
+        tx.execute(
+            "UPDATE share SET revoked_at = ?2
+              WHERE revoked_at IS NULL
+                AND EXISTS (SELECT 1 FROM json_each(share.scope, '$.include') sel
+                             WHERE json_extract(sel.value, '$.vault') = ?1)",
+            params![id.0, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
         tx.commit().map_err(Error::storage)?;
         drop(conn);
         self.set_open_vaults(|open| {
@@ -275,60 +287,6 @@ impl VaultStore for SqliteStore {
     fn unlocked_vaults(&self) -> Result<Vec<VaultId>> {
         let mut out: Vec<VaultId> = self.open_vaults().into_iter().map(VaultId).collect();
         out.sort_by_key(|v| v.0);
-        Ok(out)
-    }
-
-    fn share_vault(&self, id: VaultId, peer: &str) -> Result<()> {
-        let peer = peer.trim();
-        if peer.is_empty() {
-            return Err(Error::InvalidData(
-                "a share needs someone to share with".into(),
-            ));
-        }
-        if self.get_vault(id)?.is_none() {
-            return Err(Error::not_found("vault", id));
-        }
-        let conn = self.lock();
-        conn.execute(
-            "INSERT OR REPLACE INTO vault_share (vault_id, peer, shared_at) VALUES (?1, ?2, ?3)",
-            params![id.0, peer, Timestamp::now().0],
-        )
-        .map_err(Error::storage)?;
-        Ok(())
-    }
-
-    fn unshare_vault(&self, id: VaultId, peer: &str) -> Result<bool> {
-        let conn = self.lock();
-        let n = conn
-            .execute(
-                "DELETE FROM vault_share WHERE vault_id = ?1 AND peer = ?2",
-                params![id.0, peer],
-            )
-            .map_err(Error::storage)?;
-        Ok(n > 0)
-    }
-
-    fn vault_shares(&self, id: VaultId) -> Result<Vec<VaultShare>> {
-        let conn = self.lock();
-        let mut stmt = conn
-            .prepare(
-                "SELECT vault_id, peer, shared_at FROM vault_share
-                 WHERE vault_id = ?1 ORDER BY shared_at, peer",
-            )
-            .map_err(Error::storage)?;
-        let rows = stmt
-            .query_map([id.0], |r| {
-                Ok(VaultShare {
-                    vault: VaultId(r.get(0)?),
-                    peer: r.get(1)?,
-                    shared_at: Timestamp(r.get(2)?),
-                })
-            })
-            .map_err(Error::storage)?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(r.map_err(Error::storage)?);
-        }
         Ok(out)
     }
 

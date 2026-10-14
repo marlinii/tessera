@@ -19,7 +19,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::model::{AlbumId, PhotoId, Timestamp};
+use crate::model::{AlbumId, PhotoId, Timestamp, VaultId};
 
 /// Row identity of a paired peer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -126,6 +126,11 @@ pub struct Selection {
     /// In this album.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album: Option<AlbumId>,
+    /// In this vault. The only way into one: a photo in a vault is never
+    /// taken in by a selection that does not name its vault, and even then
+    /// only while the vault is unlocked (see `tessera-share`'s policy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<VaultId>,
     /// Filed under this town, or this area (`Illinois` takes in
     /// `St. Clair County, Illinois`). Case does not matter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -176,6 +181,7 @@ impl Selection {
         });
         let out = Selection {
             album: self.album,
+            vault: self.vault,
             place: text(&self.place),
             taken_from: self.taken_from,
             taken_to: self.taken_to,
@@ -204,6 +210,9 @@ impl Selection {
         let mut parts = Vec::new();
         if let Some(a) = self.album {
             parts.push(format!("album={}", a.0));
+        }
+        if let Some(v) = self.vault {
+            parts.push(format!("vault={}", v.0));
         }
         if let Some(p) = &self.place {
             parts.push(format!("place={}", esc(&p.to_lowercase())));

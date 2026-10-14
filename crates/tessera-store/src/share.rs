@@ -85,6 +85,10 @@ fn selection_sql(
                 .to_string(),
         );
     }
+    if let Some(vault) = sel.vault {
+        args.push(Value::Integer(vault.0));
+        conds.push("p.vault_id = ?".to_string());
+    }
     if let Some(place) = &sel.place {
         // A town by its name, an area by its name or as the end of a longer
         // one: `Illinois` takes in `St. Clair County, Illinois`.

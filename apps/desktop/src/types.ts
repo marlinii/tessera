@@ -107,9 +107,13 @@ export interface ColorCount {
   photos: number;
 }
 
-/** Someone a vault has been shared with (transport is Phase 4). */
+/** A live share whose scope reaches into a vault. */
 export interface VaultShare {
-  peer: string;
+  share: number;
+  /** The share's name, as its peer sees it. */
+  name: string;
+  /** The peer's name. */
+  peer: string | null;
   shared_at: number;
 }
 
@@ -443,6 +447,8 @@ export interface Peer {
  */
 export interface Selection {
   album?: number;
+  /** Only while it is unlocked, only live — never onto a relay. */
+  vault?: number;
   /** A town, or an area: `Illinois` takes in `St. Clair County, Illinois`. */
   place?: string;
   /** Taken at or after, ms. */
@@ -470,6 +476,8 @@ export interface OutgoingShare {
   landing: number | null;
   /** How many photos it holds now; null once revoked. */
   photos: number | null;
+  /** How many more while the vaults it names are unlocked; null once revoked. */
+  sealed: number | null;
   peer: number;
   role: ShareRole;
   content: ContentLevel;
