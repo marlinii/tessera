@@ -61,6 +61,124 @@ function ago(ms: number): string {
   return new Date(ms).toLocaleString();
 }
 
+/**
+ * A peer's audit as the owner reads it: a run of the same request is one
+ * line — opening an album fetches every preview, and a hub retrying asks
+ * the same thing over and over. Fetches through one share run together
+ * whichever photo they were for, and say what was sent; anything else runs
+ * together only when the answer was the same too. The log keeps every
+ * request; this only decides what a row is.
+ */
+type AuditRow = { first: PeerAuditEntry; entries: PeerAuditEntry[] };
+
+/** Fetches further apart than this are separate visits. */
+const VISIT_GAP_MS = 2 * 60_000;
+
+function auditRows(entries: PeerAuditEntry[]): AuditRow[] {
+  const rows: AuditRow[] = [];
+  for (const e of entries) {
+    const last = rows[rows.length - 1];
+    const prev = last?.entries[last.entries.length - 1];
+    if (
+      last &&
+      prev &&
+      e.request === prev.request &&
+      (e.request === 'fetch' || e.detail === prev.detail) &&
+      e.share === prev.share &&
+      e.allowed === prev.allowed &&
+      Math.abs(prev.created_at - e.created_at) <= VISIT_GAP_MS
+    ) {
+      last.entries.push(e);
+    } else {
+      rows.push({ first: e, entries: [e] });
+    }
+  }
+  return rows;
+}
+
+function bytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** What a run of fetches sent: "24 previews, 1 original · 3.1 MB". */
+function fetchSummary(entries: PeerAuditEntry[]): string {
+  if (!entries[0].allowed) return `${entries.length} refused — ${entries[0].detail}`;
+  let previews = 0;
+  let originals = 0;
+  let total = 0;
+  for (const e of entries) {
+    const m = /(Thumb|Full) \((\d+) bytes\)/.exec(e.detail);
+    if (!m) continue;
+    if (m[1] === 'Thumb') previews += 1;
+    else originals += 1;
+    total += Number(m[2]);
+  }
+  const parts = [
+    previews ? plural(previews, 'preview') : '',
+    originals ? plural(originals, 'original') : '',
+  ].filter(Boolean);
+  return `${parts.join(', ')} · ${bytes(total)}`;
+}
+
+function AuditTable({ entries }: { entries: PeerAuditEntry[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <table className="audit">
+      <tbody>
+        {auditRows(entries).flatMap(({ first, entries: run }) => {
+          const many = run.length > 1;
+          const last = run[run.length - 1];
+          const row = (
+            <tr key={first.id} className={first.allowed ? '' : 'denied'}>
+              <td>
+                {new Date(last.created_at).toLocaleString()}
+                {many &&
+                new Date(first.created_at).toLocaleTimeString() !==
+                  new Date(last.created_at).toLocaleTimeString()
+                  ? ` – ${new Date(first.created_at).toLocaleTimeString()}`
+                  : ''}
+              </td>
+              <td>
+                <code>{first.request}</code>
+                {many ? ` ×${run.length}` : ''}
+              </td>
+              <td className="args">
+                {many && first.request !== 'fetch' ? (
+                  first.detail
+                ) : many ? (
+                  <button
+                    className="audit-more"
+                    onClick={() => setOpen(open === first.id ? null : first.id)}
+                  >
+                    {fetchSummary(run)} {open === first.id ? '▾' : '▸'}
+                  </button>
+                ) : (
+                  first.detail
+                )}
+              </td>
+              <td>{first.allowed ? 'answered' : 'refused'}</td>
+            </tr>
+          );
+          if (!many || open !== first.id) return [row];
+          return [
+            row,
+            ...run.map((e) => (
+              <tr key={`${first.id}-${e.id}`} className="audit-sub">
+                <td>{new Date(e.created_at).toLocaleTimeString()}</td>
+                <td />
+                <td className="args">{e.detail}</td>
+                <td />
+              </tr>
+            )),
+          ];
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
@@ -980,20 +1098,7 @@ function PeerCard({
       ) : audit.length === 0 ? (
         <p className="share-note">Nothing yet.</p>
       ) : (
-        <table className="audit">
-          <tbody>
-            {audit.map((e) => (
-              <tr key={e.id} className={e.allowed ? '' : 'denied'}>
-                <td>{new Date(e.created_at).toLocaleString()}</td>
-                <td>
-                  <code>{e.request}</code>
-                </td>
-                <td className="args">{e.detail}</td>
-                <td>{e.allowed ? 'answered' : 'refused'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <AuditTable entries={audit} />
       )}
     </div>
   );

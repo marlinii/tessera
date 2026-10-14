@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use tessera_core::{ContentLevel, MemoryLevel, Peer, Role, Timestamp};
 
 use crate::invite::{hex, secret_hash, Invite};
-use crate::policy::{self, Places, ShareLibrary, NOT_PAIRED};
+use crate::policy::{self, Places, ShareLibrary, ALREADY_PAIRED, NOT_PAIRED};
 use crate::relay::{self, Mirror, PublishReport, SyncReport};
 use crate::wire::{read_frame, write_frame, Question, Request, Size, ALPN, MAX_BODY};
 use crate::ShareError;
@@ -302,7 +302,10 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             return Err(ShareError::Invalid("that invite is this hub's own".into()));
         }
         let my_addr = serde_json::to_string(&self.addr()).ok();
-        let (header, _) = self
+        // A fresh invite is fresh news of where that hub is: dial it even if
+        // its old address just failed.
+        self.lock_unreachable().remove(&invite.addr.id);
+        let asked = self
             .ask(
                 invite.addr.clone(),
                 &Request::Pair {
@@ -312,12 +315,32 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
                 },
                 &[],
             )
-            .await?;
+            .await;
+        let hint = serde_json::to_string(&invite.addr).ok();
+        let endpoint = invite.addr.id.to_string();
+        let header = match asked {
+            Ok((header, _)) => header,
+            // Already paired with us: the invite still says where it is
+            // now — the one thing a restarted hub on a network with no
+            // address lookup cannot otherwise tell its peers.
+            Err(ShareError::Refused(m)) if m == ALREADY_PAIRED => {
+                let store = self.service.store.clone();
+                return blocking(move || {
+                    let known = store
+                        .peer_by_endpoint(&endpoint)?
+                        .ok_or_else(|| ShareError::Refused(ALREADY_PAIRED.into()))?;
+                    store.pin_peer(&endpoint, &known.name, hint.as_deref())?;
+                    store
+                        .get_peer(known.id)?
+                        .ok_or_else(|| ShareError::Invalid("the peer vanished".into()))
+                })
+                .await;
+            }
+            Err(e) => return Err(e),
+        };
         let name = header["name"].as_str().unwrap_or(&invite.name).to_string();
         let relay = header["relay"].as_str().map(str::to_string);
-        let hint = serde_json::to_string(&invite.addr).ok();
         let store = self.service.store.clone();
-        let endpoint = invite.addr.id.to_string();
         blocking(move || {
             let id = store.pin_peer(&endpoint, &name, hint.as_deref())?;
             store.set_peer_relay(id, relay.as_deref())?;

@@ -258,9 +258,10 @@ import.
 
 ## What is not built yet
 
-- **Audit is per request.** Opening a shared album logs its list and every
-  preview separately — honest, and noisy. Grouping a burst of fetches into
-  one line is for the screen, not the log.
+- **The audit keeps every request; the screen groups them.** A run of
+  fetches through one share is one line saying what went (`fetch ×7 · 6
+  previews, 1 original · 2.2 MB`), and opens to the requests themselves;
+  any other request repeated with the same answer is one line with a count.
 - **A live contribution answers once it is imported** — on purpose. That
   is what lets the sender be told it landed. Measured between two release
   daemons on loopback with 2.5 MB field photos: 0.38–0.44 s each, sending,
@@ -290,11 +291,13 @@ import.
   not pictures — an `analyze` over a peer's photo would need the content
   dial and the agents switch to agree, and the owner to say so.
 - **Spaces, artifacts.** §9.4, §10.5.
-- **A peer's address is learned only at pairing.** On the internet that is
-  fine — a hub is dialled by its key and discovery finds where it is now. On
-  `TESSERA_NETWORK=loopback`, which has no discovery, a hub that restarts
-  binds a new port and its peers cannot reach it until they pair again.
-  Tests only, but easy to mistake for something worse.
+- **On loopback, a restarted hub is found by a new invite.** On the
+  internet a hub is dialled by its key and discovery finds where it is
+  now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub
+  binds a new port: its peers cannot reach it until it sends a fresh
+  invite. Redeeming that from a hub already paired is not refused — it
+  refreshes the address on both sides, at once, without waiting out the
+  memory of the failed dial.
 - **A duplicate contribution tells the sender something.** If a peer uploads
   bytes the owner holds but has not shared, the photo does not appear in the
   album, which says the owner has it. The sender already had the bytes; this

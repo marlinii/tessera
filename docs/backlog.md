@@ -478,6 +478,22 @@ imported, 0.38–0.44 s for a 2.5 MB field photo between two release daemons,
 sending included. Answering before the import would save a fraction of that
 and leave the sender not knowing whether it landed.
 
+### 30. The peer audit was a wall of lines — done
+Opening a shared album fetches every preview, and each is its own entry, as
+it should be in the log. On the screen, a run of fetches through one share
+is now one line saying what went — checked against two real daemons:
+`fetch ×7 · 6 previews, 1 original · 2.2 MB` — and opens to the requests
+themselves. Any other request repeated with the same answer is one line with
+a count. On the e2e library that took the owner's view from 44 lines to 26.
+
+**Found on the way:** most of what was left was twenty "pair — already
+paired" lines, each a failed attempt to reach a hub restarted on loopback.
+A fresh invite from a hub already paired was refused before its address was
+learned, so it could not repair anything, and the dial was not even tried
+for thirty seconds after a failure. Now redeeming it refreshes the address
+on both sides — the transport has just proved where that key is — and skips
+the memory of the failed dial: 502 to answered in 0.04 s.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
