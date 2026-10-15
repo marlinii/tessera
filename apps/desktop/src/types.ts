@@ -605,6 +605,33 @@ export interface RemotePhoto {
   leaving?: boolean;
 }
 
+/** How a space's story is told (see `tessera-ai/src/story.rs`). */
+export type StoryKind = 'event' | 'progress' | 'year';
+
+export interface StoryPhoto {
+  /** Content hash. */
+  photo: string;
+  /** Its id in this library, when it is in this library. */
+  id?: number;
+  taken_at: number | null;
+  place?: string;
+  caption?: string;
+  by: string;
+}
+
+export interface Story {
+  kind: StoryKind;
+  title: string;
+  when: string | null;
+  summary: string;
+  people: { name: string; photos: number }[];
+  chapters: {
+    heading: string;
+    text: string;
+    moments: { photos: StoryPhoto[]; angles: number }[];
+  }[];
+}
+
 /** A removal asked while the owner was away, which the owner refused. */
 export interface RefusedRemoval {
   share: number;

@@ -745,7 +745,7 @@ fn scope_digest(
 }
 
 /// Meaningful lowercase words from a caption.
-fn caption_words(text: &str) -> Vec<String> {
+pub(crate) fn caption_words(text: &str) -> Vec<String> {
     text.to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.len() >= 3 && !STOPWORDS.contains(w))
@@ -754,7 +754,7 @@ fn caption_words(text: &str) -> Vec<String> {
 }
 
 /// The `n` most frequent words appearing at least twice, ties alphabetical.
-fn top_terms<'a>(words: impl Iterator<Item = &'a str>, n: usize) -> Vec<String> {
+pub(crate) fn top_terms<'a>(words: impl Iterator<Item = &'a str>, n: usize) -> Vec<String> {
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for w in words {
         *counts.entry(w).or_default() += 1;
@@ -772,12 +772,12 @@ fn top_terms<'a>(words: impl Iterator<Item = &'a str>, n: usize) -> Vec<String> 
 // Date helpers (ms epoch → calendar)
 // ---------------------------------------------------------------------------
 
-fn datetime(ms: i64) -> OffsetDateTime {
+pub(crate) fn datetime(ms: i64) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)).unwrap_or(OffsetDateTime::UNIX_EPOCH)
 }
 
 /// `(year, ordinal-day)` — a calendar-day identity.
-fn day_key(ms: i64) -> (i32, u16) {
+pub(crate) fn day_key(ms: i64) -> (i32, u16) {
     let dt = datetime(ms);
     (dt.year(), dt.ordinal())
 }
@@ -804,13 +804,13 @@ fn month_label(key: &str) -> String {
 }
 
 /// `"Mar 14, 2025"`.
-fn fmt_date(ms: i64) -> String {
+pub(crate) fn fmt_date(ms: i64) -> String {
     let dt = datetime(ms);
     format!("{} {}, {}", month_name(ms), dt.day(), dt.year())
 }
 
 /// `"Mar 14–16, 2025"` / `"Mar 30 – Apr 2, 2025"` / `"Dec 30, 2024 – Jan 2, 2025"`.
-fn fmt_range(start: i64, end: i64) -> String {
+pub(crate) fn fmt_range(start: i64, end: i64) -> String {
     let (a, b) = (datetime(start), datetime(end));
     if (a.year(), a.month(), a.day()) == (b.year(), b.month(), b.day()) {
         fmt_date(start)

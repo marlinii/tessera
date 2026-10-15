@@ -7,6 +7,8 @@ import type {
   PeerAuditEntry,
   RefusedRemoval,
   RemotePhoto,
+  Story,
+  StoryKind,
   Reached,
   RelayStatus,
   RemoteShare,
@@ -288,6 +290,16 @@ export const api = {
     share: number,
   ): Promise<{ photos: RemotePhoto[]; not_removed?: RefusedRemoval[] } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote/${share}`),
+  /** The story of a space this library owns. */
+  spaceStory: (space: number, kind: StoryKind): Promise<{ story: Story }> =>
+    sendJson('GET', `/api/share/spaces/${space}/story?kind=${kind}`),
+  spaceStoryPage: (space: number, kind: StoryKind): string =>
+    `${BASE}/api/share/spaces/${space}/story.html?kind=${kind}`,
+  /** The story of a peer's space this library is in, as its share shows it. */
+  memberStory: (peer: number, share: number, kind: StoryKind): Promise<{ story: Story }> =>
+    sendJson('GET', `/api/share/peers/${peer}/remote/${share}/story?kind=${kind}`),
+  memberStoryPage: (peer: number, share: number, kind: StoryKind): string =>
+    `${BASE}/api/share/peers/${peer}/remote/${share}/story.html?kind=${kind}`,
   /** Put away a refusal of a removal asked while the owner was away. */
   forgetRemoval: (peer: number, share: number, photo: string): Promise<unknown> =>
     sendJson('DELETE', `/api/share/peers/${peer}/remote/${share}/pending/${photo}`),
