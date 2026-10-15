@@ -296,7 +296,7 @@ export const api = {
   ): Promise<{ photo: string; queued: boolean }> =>
     sendJson('POST', `/api/share/peers/${peer}/remote/${share}/contribute`, { photo }),
   /** Take a photo out of a peer's space; theirs to allow, live. */
-  removeFromRemote: (peer: number, share: number, photo: string): Promise<unknown> =>
+  removeFromRemote: (peer: number, share: number, photo: string): Promise<{ queued: boolean }> =>
     sendJson('POST', `/api/share/peers/${peer}/remote/${share}/remove`, { photo }),
   /** A space of an existing album, or of a new one named `name`. */
   createSpace: (space: {

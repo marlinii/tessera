@@ -36,7 +36,7 @@ function memberRole(role: ShareRole): string {
 }
 
 const SPACE_HINT =
-  'A space is one of your albums that several peers see. Everyone in it sees every photo in it — yours, and whatever members add — at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos, or add and remove them). Removing takes a photo out of the space, never out of your library.';
+  'A space is one of your albums that several peers see. Everyone in it sees every photo in it — yours, and whatever members add — at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos and take out their own, or add and remove any). Members see each other by the names their hubs paired under, and who added each photo. Removing takes a photo out of the space, never out of your library; a removal asked for while you are offline happens when you are next online.';
 
 const CONTENT: Record<ContentLevel, string> = {
   none: 'no pictures',
@@ -866,17 +866,28 @@ function RemoteAlbum({
   const [failed, setFailed] = useState<string | null>(null);
   const [from, setFrom] = useState<number | ''>('');
   const [sending, setSending] = useState<string | null>(null);
-  const mayRemove = share.space === true && (share.role === 'curate' || share.role === 'admin');
+  // Photos asked to come out while the owner was away: still in what was
+  // collected from their relay until their hub has decided.
+  const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  const mayRemove = (p: RemotePhoto): boolean =>
+    share.space === true &&
+    (share.role === 'curate' || share.role === 'admin' || (share.role === 'contribute' && p.mine === true));
 
   const takeOut = (photo: string): void => {
     const name = share.name ?? 'the space';
-    if (!window.confirm(`Take this photo out of ${name}? It leaves the space for everyone in it. ${peer.name} keeps it.`)) {
+    const away = reached.offline
+      ? ` ${peer.name} is offline, so it comes out when they are next online.`
+      : '';
+    if (!window.confirm(`Take this photo out of ${name}? It leaves the space for everyone in it. ${peer.name} keeps it.${away}`)) {
       return;
     }
     setFailed(null);
     api
       .removeFromRemote(peer.id, share.id, photo)
-      .then(load)
+      .then((r) => {
+        if (r.queued) setLeaving((s) => new Set(s).add(photo));
+        else load();
+      })
       .catch((e) => setFailed(message(e)));
   };
 
@@ -929,12 +940,18 @@ function RemoteAlbum({
     <div className="remote-album">
       {saidOffline ? null : <OfflineNote peer={peer} reached={reached} />}
       {failed ? <p className="share-failed">{failed}</p> : null}
+      {share.space ? (
+        <p className="share-note">
+          In this space: {peer.name} (owner), you ({ROLE[share.role]})
+          {(share.members ?? []).map((m) => `, ${m.name} (${ROLE[m.role]})`).join('')}.
+        </p>
+      ) : null}
       {photos === null && !failed ? <p className="share-note">Asking {peer.name}…</p> : null}
       {photos && photos.length === 0 ? <p className="share-note">Nothing in it yet.</p> : null}
       {photos && photos.length > 0 ? (
         <div className="remote-grid">
           {photos.map((p) => (
-            <figure key={p.photo} className="remote-photo">
+            <figure key={p.photo} className={leaving.has(p.photo) ? 'remote-photo remote-leaving' : 'remote-photo'}>
               {share.content === 'none' ? (
                 <div className="remote-blank">no pictures</div>
               ) : (
@@ -959,8 +976,14 @@ function RemoteAlbum({
                 {p.taken_at ? new Date(p.taken_at).toLocaleDateString() : 'undated'}
                 {p.place ? ` · ${p.place}` : ''}
                 {p.caption ? <span className="remote-caption">{p.caption}</span> : null}
-                {p.mine ? <span className="remote-mine">added by you</span> : null}
-                {mayRemove && !reached.offline ? (
+                {share.space ? (
+                  <span className={p.mine ? 'remote-mine' : 'remote-by'}>
+                    {p.mine ? 'added by you' : `added by ${p.by ?? peer.name}`}
+                  </span>
+                ) : null}
+                {leaving.has(p.photo) ? (
+                  <span className="remote-by">comes out when {peer.name} is back</span>
+                ) : mayRemove(p) ? (
                   <button className="remote-out" onClick={() => takeOut(p.photo)}>
                     Remove
                   </button>
@@ -1064,6 +1087,9 @@ function SpaceCard({
               <figure key={id} className="remote-photo">
                 <img loading="lazy" src={api.thumbUrl(id)} alt="" />
                 <figcaption>
+                  <span className="remote-by">
+                    {space.added_by[id] !== undefined ? `added by ${peerName(space.added_by[id])}` : 'yours'}
+                  </span>
                   <button
                     className="remote-out"
                     onClick={() => {

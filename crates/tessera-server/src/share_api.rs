@@ -176,7 +176,15 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                 store.as_ref(),
                 &Scope::album(space.album),
             )?;
-            spaces.push((space, album.map(|a| a.name), now.len()));
+            // Which of its photos members added, and who: the rest are
+            // the owner's.
+            let mut added_by = serde_json::Map::new();
+            for photo in store.album_photos(space.album)? {
+                if let Some(peer) = store.contributed_by(photo)? {
+                    added_by.insert(photo.0.to_string(), json!(peer.0));
+                }
+            }
+            spaces.push((space, album.map(|a| a.name), now.len(), added_by));
         }
         Ok((store.list_peers()?, shares, spaces, store.relay_addr()?))
     })
@@ -184,7 +192,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     // A space's members are its live shares; each is also in `shares`.
     let spaces: Vec<Value> = spaces
         .into_iter()
-        .map(|(space, name, photos)| {
+        .map(|(space, name, photos, added_by)| {
             let members: Vec<Value> = shares
                 .iter()
                 .filter(|(s, _)| s.space == Some(space.id) && s.revoked_at.is_none())
@@ -194,6 +202,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             v["name"] = json!(name);
             v["photos"] = json!(photos);
             v["members"] = json!(members);
+            v["added_by"] = Value::Object(added_by);
             v
         })
         .collect();
@@ -626,16 +635,24 @@ struct Removal {
     photo: String,
 }
 
-/// Take a photo out of a peer's space. Live only: it changes what every
-/// other member sees, so it is the owner's hub that has to say yes, now.
+/// Take a photo out of a peer's space. When the owner is away the request
+/// waits in their inbox, and their hub decides it — by its rules then —
+/// when it is next online.
 async fn remote_remove(
     State(st): State<AppState>,
     Path((id, share)): Path<(i64, i64)>,
     Json(req): Json<Removal>,
 ) -> ApiResult<Json<Value>> {
     let peer = peer(&st, id).await?;
-    hub(&st)?.remove(&peer, share, &req.photo).await?;
-    Ok(Json(json!({ "status": "removed" })))
+    let hub = hub(&st)?;
+    match hub.remove(&peer, share, &req.photo).await {
+        Ok(()) => Ok(Json(json!({ "status": "removed", "queued": false }))),
+        Err(e) if offline(&e) && peer.relay_hint.is_some() => {
+            hub.queue_removal(&peer, share, &req.photo).await?;
+            Ok(Json(json!({ "status": "queued", "queued": true })))
+        }
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// Send one of this library's photos into a peer's share.

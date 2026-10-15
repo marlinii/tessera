@@ -31,9 +31,11 @@
 //! 6. **Whether their agents may ask.** A peer's agent searches a share
 //!    only when the owner turned that on for the share (spec §8.7), and
 //!    only by what the memory dial already lets the peer read.
-//! 7. **What they may take out.** Only a space's member whose role lets
-//!    them, and only out of the space: the photo stays in the owner's
-//!    library. A photo they could not see is not one they can remove.
+//! 7. **What they may take out.** Only a space's members who may add, and
+//!    only out of the space: the photo stays in the owner's library. One
+//!    who may add takes out only what they added; one who may also remove
+//!    takes out anything. A photo they could not see is not one they can
+//!    remove.
 
 use std::path::{Path, PathBuf};
 
@@ -345,10 +347,11 @@ fn holds_with<S: ShareLibrary>(
     Ok(out)
 }
 
-/// A share as its peer sees it: the owner's name for it and the dials.
-/// Not the scope — its exclusions would say what is being kept back.
-pub(crate) fn describe(share: &Share) -> Value {
-    json!({
+/// A share as its peer sees it: the owner's name for it and the dials,
+/// and in a space who else is in it. Not the scope — its exclusions would
+/// say what is being kept back.
+pub(crate) fn describe<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Value> {
+    let mut described = json!({
         "id": share.id.0,
         "name": share.name,
         "role": share.role,
@@ -356,13 +359,33 @@ pub(crate) fn describe(share: &Share) -> Value {
         "memory": share.memory,
         "agents": share.agents,
         "space": share.space.is_some(),
-    })
+    });
+    if share.space.is_some() {
+        described["members"] = json!(members(store, share)?);
+    }
+    Ok(described)
+}
+
+/// The space's other members, by the names their hubs paired under, and
+/// what each may do. Not the asker; not the owner, whom they know already.
+fn members<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Vec<Value>> {
+    let mut out = Vec::new();
+    for other in store.list_shares()? {
+        if other.space != share.space || other.revoked_at.is_some() || other.peer == share.peer {
+            continue;
+        }
+        if let Some(peer) = store.get_peer(other.peer)? {
+            out.push(json!({ "name": peer.name, "role": other.role }));
+        }
+    }
+    out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(out)
 }
 
 fn shares<S: ShareLibrary>(store: &S, peer: &Peer) -> CoreResult<Reply> {
     let mut out = Vec::new();
     for share in store.shares_for_peer(peer.id)? {
-        let mut described = describe(&share);
+        let mut described = describe(store, &share)?;
         described["photos"] = json!(contents(store, &share, Reach::Live)?.len());
         out.push(described);
     }
@@ -393,11 +416,18 @@ pub(crate) fn entries<S: ShareLibrary>(
             "width": photo.width,
             "height": photo.height,
         });
-        // In a space, which photos the member added themselves — theirs to
-        // recognise. Never who added the rest: members are the owner's
-        // peers, not necessarily each other's.
-        if share.space.is_some() && store.contributed_by(photo.id)? == Some(share.peer) {
-            entry["mine"] = json!(true);
+        // In a space, whose each photo is: the member's own, another
+        // member's by the name their hub paired under, or — said by
+        // saying nothing — the owner's.
+        if share.space.is_some() {
+            match store.contributed_by(photo.id)? {
+                Some(by) if by == share.peer => entry["mine"] = json!(true),
+                Some(by) => {
+                    let name = store.get_peer(by)?.map(|p| p.name);
+                    entry["by"] = json!(name.unwrap_or_else(|| FORMER.to_string()));
+                }
+                None => {}
+            }
         }
         if share.memory >= MemoryLevel::Facts {
             if let Some(location) = store.get_location(photo.id)? {
@@ -427,7 +457,7 @@ fn list<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
         .collect();
     let n = photos.len();
     Ok(Reply::ok(
-        json!({ "share": describe(share), "photos": photos }),
+        json!({ "share": describe(store, share)?, "photos": photos }),
         format!("{n} photos"),
     ))
 }
@@ -496,7 +526,7 @@ fn ask<S: ShareLibrary>(store: &S, share: &Share, question: &Question) -> CoreRe
     let photos: Vec<Value> = matched.into_iter().take(limit).collect();
     let n = photos.len();
     Ok(Reply::ok(
-        json!({ "share": describe(share), "total": total, "photos": photos }),
+        json!({ "share": describe(store, share)?, "total": total, "photos": photos }),
         format!("{}: {n} of {total} photos", question.describe()),
     ))
 }
@@ -569,20 +599,30 @@ fn fetch<S: ShareLibrary>(
     Ok(reply)
 }
 
+/// Who added a photo to a space, when the hub that did is no longer
+/// paired.
+const FORMER: &str = "someone no longer paired";
+
 /// The refusal for a member who may not take photos out.
 pub const MAY_NOT_REMOVE: &str = "this share does not let you take photos out";
 
+/// The refusal for a member who may take out only what they added.
+pub const ONLY_YOUR_OWN: &str = "you can only take out photos you added";
+
 /// Take a photo out of a space, for a member allowed to.
-fn remove<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> CoreResult<Reply> {
+pub(crate) fn remove<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> CoreResult<Reply> {
     let Some(album) = share
         .landing
-        .filter(|_| share.space.is_some() && share.role.may_remove())
+        .filter(|_| share.space.is_some() && share.role.may_contribute())
     else {
         return Ok(Reply::refused(MAY_NOT_REMOVE));
     };
     let Some(found) = held(store, share, photo)? else {
         return Ok(Reply::refused(GONE));
     };
+    if !share.role.may_remove() && store.contributed_by(found.id)? != Some(share.peer) {
+        return Ok(Reply::refused(ONLY_YOUR_OWN));
+    }
     store.remove_photo_from_album(album, found.id)?;
     Ok(Reply::ok(
         json!({ "photo": photo }),

@@ -538,6 +538,18 @@ one of the owner's photos out (`took f1c03512c6f7 out` in the owner's
 audit, 6 → 5 for everyone); closing it left the crew with nothing and the
 owner's album with all five.
 
+### 33. Spaces: your own photos, each other's names, removal while away — done
+The owner's calls after #32: an add-only collaborator may take out what they
+added (`you can only take out photos you added` for anything else); members
+see each other by their hubs' names and roles, and who added each photo;
+and a removal asked for while the owner is offline is left in the owner's
+relay inbox and decided — by the rules then — when the owner is back.
+Checked with two daemons and a loopback relay: the crew saw "added by
+Office" under the owner's photos and Remove only under its own two; took
+one out live; with the owner stopped, took the other out from the relay
+copy ("comes out when Office is back"); the owner, restarted, audited
+`via the relay: took c0168170643e out` and the space went 4 → 3.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

@@ -1839,10 +1839,17 @@ button.danger {
   font-size: 11px;
   color: var(--muted);
 }
-.remote-mine {
+.remote-mine,
+.remote-by {
   display: block;
   font-size: 11px;
   color: var(--muted);
+}
+.remote-mine {
+  font-weight: 600;
+}
+.remote-leaving img {
+  opacity: 0.35;
 }
 .remote-out {
   display: block;

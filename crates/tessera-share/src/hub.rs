@@ -85,6 +85,18 @@ pub struct RemoteShare {
     /// Whether it is a space — a gallery other members see and add to too.
     #[serde(default)]
     pub space: bool,
+    /// In a space, who else is in it besides us and the owner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<Member>,
+}
+
+/// Someone else in a space, as its owner tells us.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Member {
+    /// The name their hub paired under.
+    pub name: String,
+    /// What they may do there.
+    pub role: Role,
 }
 
 /// What a peer's hub answered one of our agents.
@@ -122,6 +134,10 @@ pub struct RemotePhoto {
     /// In a space, whether we added it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mine: bool,
+    /// In a space, which other member added it; neither this nor `mine`
+    /// means it is the owner's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 /// The answering side.
@@ -589,6 +605,22 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         })?;
         let mailbox = self.mailbox(addr)?;
         relay::queue_contribution(&self.service.key, &mailbox, peer, share, filename, bytes).await
+    }
+
+    /// Ask `peer` — offline — to take a photo out of a space when it is
+    /// next online, by leaving the request in its inbox. Whether it may is
+    /// decided then, by the rules as they are then.
+    pub async fn queue_removal(
+        &self,
+        peer: &Peer,
+        share: i64,
+        photo: &str,
+    ) -> Result<(), ShareError> {
+        let addr = peer.relay_hint.as_deref().ok_or_else(|| {
+            ShareError::Transport(format!("{} is offline and has no relay", peer.name))
+        })?;
+        let mailbox = self.mailbox(addr)?;
+        relay::queue_removal(&self.service.key, &mailbox, peer, share, photo).await
     }
 
     /// Leave the network, letting open connections close cleanly. Peers

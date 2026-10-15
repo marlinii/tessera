@@ -25,7 +25,9 @@ pub mod relay;
 pub mod seal;
 pub mod wire;
 
-pub use hub::{load_or_create_key, Answer, Hub, HubConfig, Network, RemotePhoto, RemoteShare};
+pub use hub::{
+    load_or_create_key, Answer, Hub, HubConfig, Member, Network, RemotePhoto, RemoteShare,
+};
 pub use policy::{grant, Grant, Places, ShareLibrary};
 pub use relay::{Manifest, Mirror, PublishReport, SyncReport};
 pub use tessera_relay::{Relay, RelayConfig};
