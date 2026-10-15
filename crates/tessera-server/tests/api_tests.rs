@@ -2464,3 +2464,84 @@ async fn on_this_day_groups_earlier_years_for_the_viewers_today() {
     let resp = get("/api/on-this-day?date=October").await.unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn a_forgotten_gem_is_no_longer_one_once_it_is_opened() {
+    use tessera_core::{AppearanceStore, MediaKind, NewAppearance};
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let mut ids = Vec::new();
+    for (seed, year) in [(1u8, 2019), (2, 2020), (3, 2026)] {
+        let mut p = photo(seed, &format!("/x/{seed}.jpg"));
+        p.taken_at = Some(tessera_core::Timestamp::from_civil(year, 6, 1).unwrap());
+        let id = store.insert_photo(&p).unwrap();
+        store
+            .put_appearance(
+                id,
+                1,
+                &NewAppearance {
+                    kind: MediaKind::Photo,
+                    sharpness: 0.5,
+                    exposure: 0.5,
+                    colorfulness: 0.5,
+                    aesthetic: 0.9,
+                    colors: vec![],
+                },
+            )
+            .unwrap();
+        ids.push(id.0);
+    }
+    let router = app(AppState::new(
+        store,
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    let gems = || async {
+        let j = body_json(
+            router
+                .clone()
+                .oneshot(
+                    Request::get("/api/forgotten-gems?date=2026-10-15")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap(),
+        )
+        .await;
+        j["gems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["photo"]["id"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let mut first = gems().await;
+    first.sort();
+    assert_eq!(first, vec![ids[0], ids[1]], "not this year's");
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post(format!("/api/photos/{}/viewed", ids[0]))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(gems().await, vec![ids[1]]);
+
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::post("/api/photos/999/viewed")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}

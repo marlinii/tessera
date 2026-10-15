@@ -45,6 +45,7 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_timeline"
             | "get_highlights"
             | "get_on_this_day"
+            | "get_forgotten_gems"
             | "find_entity"
             | "get_entity"
             | "find_similar"
@@ -210,6 +211,17 @@ fn data_and_write_definitions() -> Value {
             },
         },
         {
+            "name": "get_forgotten_gems",
+            "description": "Forgotten gems: good photographs — among the library's best quarter — taken over a year ago that the owner has never opened in Tessera, the ones at a trip or gathering or with people in them first. For surfacing a memory unasked. Never work, never anything sensitive; a burst counts once and no day gives more than two. Each says the occasion it was taken at, if any, and whether a caption says people are in it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "date": { "type": "string", "description": "YYYY-MM-DD, the day to count back from; today if absent." },
+                    "limit": { "type": "integer", "description": "Max photos (default 12)." },
+                },
+            },
+        },
+        {
             "name": "get_person_clusters",
             "description": "Anonymous (or owner-labeled) person clusters from the opt-in face pass. Off unless the owner enabled faces and granted this tool.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -336,6 +348,7 @@ pub fn call<S: crate::Library>(
         "get_timeline" => get_timeline(store, &sight()?, args),
         "get_highlights" => get_highlights(store, &sight()?, args),
         "get_on_this_day" => get_on_this_day(store, &sight()?, args),
+        "get_forgotten_gems" => get_forgotten_gems(store, &sight()?, args),
         "find_entity" => find_entity(store, &sight()?, args),
         "get_entity" => get_entity(store, &sight()?, args),
         "find_similar" => find_similar(store, &sight()?, args),
@@ -531,7 +544,7 @@ fn get_highlights<S: PhotoStore + AppearanceStore>(
 
 /// Which day "on this day" means: `MM-DD` or `YYYY-MM-DD`, or today. The
 /// year bounds the years searched; it defaults to this one.
-pub(crate) fn which_day(date: Option<&str>) -> Result<(i32, u32, u32), ToolError> {
+pub fn which_day(date: Option<&str>) -> Result<(i32, u32, u32), ToolError> {
     let (this_year, m, d) = tessera_core::Timestamp::now().civil();
     let Some(date) = date.map(str::trim).filter(|d| !d.is_empty()) else {
         return Ok((this_year as i32, m, d));
@@ -580,6 +593,34 @@ fn get_on_this_day<S: PhotoStore + AppearanceStore>(
         }
     }
     Ok(json!({ "date": format!("{month:02}-{day:02}"), "years": years }))
+}
+
+fn get_forgotten_gems<S: PhotoStore + AppearanceStore>(
+    store: &S,
+    sight: &Sight,
+    args: &Value,
+) -> ToolResult {
+    let (year, month, day) = which_day(args.get("date").and_then(Value::as_str))?;
+    let limit = usize_arg(args, "limit", 12);
+    let mut photos = Vec::new();
+    for gem in store.forgotten_gems(a_year_before(year, month, day), limit)? {
+        let Some(photo) = sight.photo(store, gem.photo)? else {
+            continue;
+        };
+        let mut summary = photo_summary(store, photo)?;
+        summary["occasion"] = json!(gem.occasion);
+        summary["people"] = json!(gem.people);
+        photos.push(summary);
+    }
+    Ok(json!({ "photos": photos }))
+}
+
+/// The start of the same day a year earlier — 28 February for a 29th.
+pub fn a_year_before(year: i32, month: u32, day: u32) -> tessera_core::Timestamp {
+    let y = i64::from(year) - 1;
+    tessera_core::Timestamp::from_civil(y, month, day)
+        .or_else(|| tessera_core::Timestamp::from_civil(y, month, 28))
+        .unwrap_or(tessera_core::Timestamp(0))
 }
 
 fn get_events<S: BrainStore>(store: &S, args: &Value) -> ToolResult {

@@ -5,6 +5,7 @@ import type {
   MemoryLevel,
   Peer,
   PeerAuditEntry,
+  Gem,
   RefusedRemoval,
   RemotePhoto,
   Story,
@@ -117,6 +118,10 @@ export const api = {
   group: (group: string): Promise<{ photos: PhotoSummary[] }> =>
     getJson(`/api/groups/${encodeURIComponent(group)}`),
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
+  forgottenGems: (date: string): Promise<{ gems: Gem[] }> =>
+    getJson(`/api/forgotten-gems?date=${date}`),
+  /** The owner opened a photo; it is no longer forgotten. */
+  markViewed: (id: number): Promise<unknown> => sendJson('POST', `/api/photos/${id}/viewed`, {}),
   onThisDay: (date: string): Promise<{ years: { year: number; photos: PhotoSummary[] }[] }> =>
     getJson(`/api/on-this-day?date=${date}`),
   thumbUrl: (id: number): string => `${BASE}/api/photos/${id}/thumb`,

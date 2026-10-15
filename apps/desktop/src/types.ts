@@ -605,6 +605,15 @@ export interface RemotePhoto {
   leaving?: boolean;
 }
 
+/** A forgotten gem and what makes it one. */
+export interface Gem {
+  photo: PhotoSummary;
+  /** The trip or gathering it was taken at. */
+  occasion: string | null;
+  /** Whether a caption says people are in it. */
+  people: boolean;
+}
+
 /** How a space's story is told (see `tessera-ai/src/story.rs`). */
 export type StoryKind = 'event' | 'progress' | 'year';
 

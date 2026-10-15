@@ -4,8 +4,8 @@
 
 use rusqlite::{params, OptionalExtension};
 use tessera_core::{
-    Appearance, AppearanceStore, ColorCount, Error, KindCount, MediaKind, NewAppearance, PhotoId,
-    PhotoStore, Result, Swatch, Timestamp,
+    Appearance, AppearanceStore, ColorCount, Error, Gem, KindCount, MediaKind, NewAppearance,
+    PhotoId, PhotoStore, Result, Swatch, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -179,6 +179,141 @@ impl AppearanceStore for SqliteStore {
         Ok(out)
     }
 
+    fn record_view(&self, photo: PhotoId, at: Timestamp) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT INTO photo_view (photo_id, first_viewed_at, last_viewed_at, views)
+             VALUES (?1, ?2, ?2, 1)
+             ON CONFLICT (photo_id) DO UPDATE
+             SET last_viewed_at = excluded.last_viewed_at, views = views + 1",
+            params![photo.0, at.0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn forgotten_gems(&self, taken_before: Timestamp, limit: usize) -> Result<Vec<Gem>> {
+        let visible = self.visible("p");
+        type Row = (
+            i64,
+            i64,
+            Option<String>,
+            f64,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        );
+        let rows: Vec<Row> = {
+            let conn = self.lock();
+            // The bar: the library's best quarter of photographs, by its own
+            // measure — so "good" means good for this library.
+            let bar: Option<f64> = conn
+                .query_row(
+                    "SELECT aesthetic FROM appearance WHERE kind = 'photo'
+                     ORDER BY aesthetic DESC LIMIT 1
+                     OFFSET (SELECT COUNT(*) / 4 FROM appearance WHERE kind = 'photo')",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(Error::storage)?;
+            let Some(bar) = bar else {
+                return Ok(Vec::new());
+            };
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT p.id, p.taken_at, p.live_photo_pair_id, a.aesthetic,
+                            (SELECT e.kind FROM event e
+                             WHERE p.taken_at BETWEEN e.time_start AND e.time_end
+                             ORDER BY e.time_start LIMIT 1),
+                            (SELECT e.title FROM event e
+                             WHERE p.taken_at BETWEEN e.time_start AND e.time_end
+                             ORDER BY e.time_start LIMIT 1),
+                            (SELECT group_concat(c.text, ' ') FROM caption c
+                             WHERE c.photo_id = p.id AND c.model NOT LIKE 'mock%')
+                     FROM photo p
+                     JOIN appearance a ON a.photo_id = p.id
+                     LEFT JOIN photo_view v ON v.photo_id = p.id
+                     WHERE a.kind = 'photo' AND a.aesthetic >= ?1
+                       AND p.status = 'active' AND {visible}
+                       AND p.sensitivity_tier NOT IN ('sensitive', 'vaulted')
+                       AND p.taken_at IS NOT NULL AND p.taken_at < ?2
+                       AND v.photo_id IS NULL"
+                ))
+                .map_err(Error::storage)?;
+            let mapped = stmt
+                .query_map(params![bar, taken_before.0], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                })
+                .map_err(Error::storage)?;
+            mapped
+                .collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+
+        let mut scored: Vec<(f64, Gem, Option<String>)> = Vec::new();
+        for (id, taken, group, aesthetic, kind, title, captions) in rows {
+            // Work is not a memory to resurface, however well it is lit.
+            if kind.as_deref() == Some("job") {
+                continue;
+            }
+            let occasion = title.filter(|_| kind.is_some());
+            let people = captions.as_deref().is_some_and(mentions_people);
+            let score = aesthetic
+                + if occasion.is_some() {
+                    OCCASION_LIFT
+                } else {
+                    0.0
+                }
+                + if people { PEOPLE_LIFT } else { 0.0 };
+            scored.push((
+                score,
+                Gem {
+                    photo: PhotoId(id),
+                    taken_at: Timestamp(taken),
+                    occasion,
+                    people,
+                },
+                group,
+            ));
+        }
+        scored.sort_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then_with(|| a.1.photo.0.cmp(&b.1.photo.0))
+        });
+
+        let mut bursts = std::collections::HashSet::new();
+        let mut per_day = std::collections::HashMap::<i64, usize>::new();
+        let mut out = Vec::new();
+        for (_, gem, group) in scored {
+            if out.len() >= limit {
+                break;
+            }
+            if let Some(g) = group {
+                if !bursts.insert(g) {
+                    continue;
+                }
+            }
+            let day = per_day
+                .entry(gem.taken_at.0.div_euclid(86_400_000))
+                .or_default();
+            if *day >= GEMS_PER_DAY {
+                continue;
+            }
+            *day += 1;
+            out.push(gem);
+        }
+        Ok(out)
+    }
+
     fn on_this_day(
         &self,
         month: u32,
@@ -293,4 +428,55 @@ impl AppearanceStore for SqliteStore {
         }
         Ok(out)
     }
+}
+
+/// How far being at a trip or gathering lifts a gem, on the 0–1 aesthetic
+/// scale: enough to put a good party photo ahead of a slightly better
+/// empty landscape, not enough to lift a poor one over the bar.
+const OCCASION_LIFT: f64 = 0.15;
+/// How far people in it lift a gem.
+const PEOPLE_LIFT: f64 = 0.10;
+/// At most this many gems from any one day.
+const GEMS_PER_DAY: usize = 2;
+
+/// Whether a caption says there are people in the picture. Words, not
+/// faces: the face layer is not read for this, and its detector is still a
+/// stand-in.
+fn mentions_people(caption: &str) -> bool {
+    const PEOPLE: &[&str] = &[
+        "person",
+        "people",
+        "man",
+        "men",
+        "woman",
+        "women",
+        "child",
+        "children",
+        "kid",
+        "kids",
+        "boy",
+        "boys",
+        "girl",
+        "girls",
+        "baby",
+        "family",
+        "friends",
+        "couple",
+        "bride",
+        "groom",
+        "group",
+        "crowd",
+        "smiling",
+        "grandmother",
+        "grandfather",
+        "mother",
+        "father",
+        "son",
+        "daughter",
+        "toddler",
+    ];
+    caption
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| PEOPLE.contains(&w))
 }

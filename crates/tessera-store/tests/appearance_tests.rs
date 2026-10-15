@@ -323,3 +323,110 @@ fn on_this_day_is_earlier_years_best_first_with_one_frame_a_burst() {
     );
     assert!(store.on_this_day(2, 30, 2026, 10).unwrap().is_empty());
 }
+
+#[test]
+fn forgotten_gems_are_good_old_unopened_and_memories_first() {
+    use tessera_core::{BrainStore, CaptionStore, EventKind, Timestamp};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let good = |id, score| {
+        store
+            .put_appearance(id, 1, &appearance(MediaKind::Photo, score, vec![]))
+            .unwrap();
+    };
+    // Twenty photographs, so the best quarter is the top five scores and
+    // the bar sits at the sixth best, 0.71.
+    let landscape = taken(&store, 1, 2019, 5, 1);
+    good(landscape, 0.80);
+    let party = taken(&store, 2, 2019, 6, 1);
+    good(party, 0.72);
+    let people = taken(&store, 3, 2019, 7, 1);
+    good(people, 0.71);
+    let pole = taken(&store, 4, 2019, 8, 1);
+    good(pole, 0.95);
+    let opened = taken(&store, 5, 2019, 9, 1);
+    good(opened, 0.90);
+    let recent = taken(&store, 6, 2026, 9, 1);
+    good(recent, 0.99);
+    let dull = taken(&store, 7, 2019, 10, 1);
+    good(dull, 0.20);
+    let receipt = taken(&store, 8, 2019, 11, 1);
+    store
+        .put_appearance(receipt, 1, &appearance(MediaKind::Document, 0.99, vec![]))
+        .unwrap();
+    for seed in 9..=21u8 {
+        let filler = taken(&store, seed, 2018, 1, seed as i64);
+        good(filler, 0.1);
+    }
+
+    let day = |y, m, d| Timestamp::from_civil(y, m, d).unwrap();
+    store
+        .put_event(
+            EventKind::Gathering,
+            "Party in Belleville",
+            day(2019, 6, 1),
+            day(2019, 6, 2),
+            Some("Belleville"),
+            &[],
+        )
+        .unwrap();
+    store
+        .put_event(
+            EventKind::Job,
+            "Job in Sauget",
+            day(2019, 8, 1),
+            day(2019, 8, 2),
+            None,
+            &[],
+        )
+        .unwrap();
+    store
+        .put_caption(people, "moondream", 1, "Two children smiling on a porch")
+        .unwrap();
+    // A stand-in's caption says nothing about anyone.
+    store
+        .put_caption(landscape, "mock-captioner", 1, "a man and a woman")
+        .unwrap();
+    store.record_view(opened, Timestamp(1)).unwrap();
+    store.record_view(opened, Timestamp(2)).unwrap();
+
+    let before = day(2025, 10, 15);
+    let gems = store.forgotten_gems(before, 10).unwrap();
+    let ids: Vec<_> = gems.iter().map(|g| g.photo).collect();
+    // The party and the children, lifted over a better landscape; no work,
+    // nothing opened, nothing recent, nothing below the bar, no documents.
+    assert_eq!(ids, vec![party, people, landscape]);
+    assert_eq!(gems[0].occasion.as_deref(), Some("Party in Belleville"));
+    assert!(!gems[0].people);
+    assert!(gems[1].people);
+    assert!(!gems[2].people, "a stand-in's words are not evidence");
+
+    // Opening one makes it not forgotten.
+    store.record_view(party, Timestamp(3)).unwrap();
+    assert_eq!(store.forgotten_gems(before, 10).unwrap()[0].photo, people);
+}
+
+#[test]
+fn forgotten_gems_take_one_frame_a_burst_and_two_a_day() {
+    use tessera_core::Timestamp;
+    let store = SqliteStore::open_in_memory().unwrap();
+    let mut same_day = Vec::new();
+    for seed in 1..=4u8 {
+        let id = taken(&store, seed, 2019, 6, 1);
+        store
+            .put_appearance(id, 1, &appearance(MediaKind::Photo, 0.9, vec![]))
+            .unwrap();
+        same_day.push(id);
+    }
+    let a = taken(&store, 5, 2019, 7, 1);
+    let b = taken(&store, 6, 2019, 7, 2);
+    for id in [a, b] {
+        store
+            .put_appearance(id, 1, &appearance(MediaKind::Photo, 0.9, vec![]))
+            .unwrap();
+        store.set_live_photo_pair(id, "burst-1").unwrap();
+    }
+    let before = Timestamp::from_civil(2025, 1, 1).unwrap();
+    let gems = store.forgotten_gems(before, 10).unwrap();
+    let ids: Vec<_> = gems.iter().map(|g| g.photo).collect();
+    assert_eq!(ids, vec![same_day[0], same_day[1], a]);
+}
