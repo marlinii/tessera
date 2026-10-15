@@ -20,6 +20,7 @@ import type {
   Vault,
 } from './types';
 import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
+import { ForgottenGems } from './components/ForgottenGems';
 import { OnThisDay } from './components/OnThisDay';
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
@@ -892,6 +893,7 @@ export default function App() {
           ) : (
             <>
               {view.kind === 'highlights' ? <OnThisDay onSelect={select} /> : null}
+              {view.kind === 'highlights' ? <ForgottenGems onSelect={select} /> : null}
               <PhotoGrid
                 photos={photos}
                 onSelect={select}

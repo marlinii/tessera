@@ -569,6 +569,24 @@ the owner's "Picnic" told as an event ("4 photos from 2 people, 9:19 – 10:13
 AM"), the crew's as progress, the crew's page saved (184 KB, four pictures
 inside, opens from disk).
 
+### 35. Nothing knew which photos had been forgotten — done
+§10.4's second rediscovery piece. **Forgotten gems** are good photographs —
+the library's own best quarter by the appearance score — taken more than a
+year before the viewer's today, and never opened in Tessera; those taken at
+a trip or gathering (+0.15) or whose real caption mentions people (+0.10)
+come first. Never work (a photo inside a job event), never sensitive, one
+frame a burst, at most two a day. "Opened" is new: migration 0028 keeps a
+row per photo the owner opened (`POST /api/photos/:id/viewed`, sent by the
+photo viewer); an agent reading a photo does not count. `GET
+/api/forgotten-gems?date=` for the Highlights screen, under On this day;
+`get_forgotten_gems` for agents, granted by default like the other reads.
+Library history begins when tracking does, so at first every old photo is
+unopened — the bar and the per-day cap keep that from flooding the row.
+Checked in the browser against a backdated copy of a real 14-photo
+library: one gem (2024), opened, gone on reload. "Emotionally rich" is read
+from occasions and caption words, not faces: the face detector is a
+stand-in.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

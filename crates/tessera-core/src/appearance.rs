@@ -11,7 +11,7 @@
 use serde::Serialize;
 
 use crate::error::{Error, Result};
-use crate::model::PhotoId;
+use crate::model::{PhotoId, Timestamp};
 
 /// What kind of image this is. Photographs are the default; the other two
 /// are synthetic images that happen to live in a photo library.
@@ -121,6 +121,21 @@ pub struct KindCount {
 /// analyzed photo gets exactly one row, so the row *is* the completion
 /// marker: a newer `pass_version` marks it stale and the pass re-runs with
 /// no re-ingest.
+/// A forgotten gem (spec §10.4): a good photograph, old enough to have
+/// been forgotten, never opened here — and what makes it more than a good
+/// photograph, when anything does.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Gem {
+    /// The photo.
+    pub photo: PhotoId,
+    /// When it was taken.
+    pub taken_at: Timestamp,
+    /// The trip or gathering it was taken at, when it was one.
+    pub occasion: Option<String>,
+    /// Whether a real caption says people are in it.
+    pub people: bool,
+}
+
 pub trait AppearanceStore {
     /// Record appearance facts for `photo` at `pass_version`, replacing any
     /// previous analysis.
@@ -145,6 +160,17 @@ pub trait AppearanceStore {
     /// Screenshots, documents, and vaulted photos never appear here — a
     /// highlight reel is photographs the owner would actually show.
     fn best_photos(&self, limit: usize) -> Result<Vec<PhotoId>>;
+
+    /// Note that the owner opened `photo` at `at`.
+    fn record_view(&self, photo: PhotoId, at: Timestamp) -> Result<()>;
+
+    /// Forgotten gems (spec §10.4), best first: photographs among the
+    /// library's best quarter, taken before `taken_before`, never opened
+    /// here — those at a trip or gathering, or with people in them, ahead
+    /// of the rest. Never work (a job's photos are not memories to
+    /// resurface), never sensitive, one frame per burst, and at most two
+    /// from any one day, so one good afternoon does not fill the list.
+    fn forgotten_gems(&self, taken_before: Timestamp, limit: usize) -> Result<Vec<Gem>>;
 
     /// Photographs taken on this calendar day in earlier years — "On this
     /// day" (spec §10.4) — newest year first, the best-looking first within

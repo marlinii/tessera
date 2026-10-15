@@ -31,7 +31,7 @@ pub mod vault;
 pub mod vector;
 
 pub use appearance::{
-    Appearance, AppearanceStore, ColorCount, KindCount, MediaKind, NewAppearance, Swatch,
+    Appearance, AppearanceStore, ColorCount, Gem, KindCount, MediaKind, NewAppearance, Swatch,
 };
 pub use brain::{
     BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally, Event, EventId, EventKind,

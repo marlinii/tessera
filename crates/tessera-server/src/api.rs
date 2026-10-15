@@ -54,6 +54,8 @@ pub fn app(state: AppState) -> Router {
         .route("/api/timeline", get(timeline))
         .route("/api/highlights", get(highlights))
         .route("/api/on-this-day", get(on_this_day))
+        .route("/api/forgotten-gems", get(forgotten_gems))
+        .route("/api/photos/:id/viewed", post(photo_viewed))
         .route("/api/colors", get(colors))
         .route("/api/groups/:group", get(group_photos))
         .route("/api/photos/:id", get(photo_details))
@@ -361,6 +363,65 @@ async fn on_this_day(
     })
     .await?;
     Ok(Json(json!({ "years": years })))
+}
+
+#[derive(Deserialize)]
+struct GemQuery {
+    /// `YYYY-MM-DD`: the viewer's today. Gems were taken a year before it.
+    date: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// Forgotten gems (spec §10.4): good photographs from more than a year ago
+/// the owner has never opened here, memories first — each with what makes
+/// it one.
+async fn forgotten_gems(
+    State(st): State<AppState>,
+    Query(query): Query<GemQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let (year, month, day) = tessera_mcp::tools::which_day(Some(&query.date))
+        .map_err(|_| ApiError::BadRequest("date should be YYYY-MM-DD".into()))?;
+    let limit = query.limit.unwrap_or(12).clamp(1, 60);
+    let store = st.store.clone();
+    let gems = blocking(move || {
+        let mut out = Vec::new();
+        for gem in
+            store.forgotten_gems(tessera_mcp::tools::a_year_before(year, month, day), limit)?
+        {
+            let Some(p) = store.get_visible_photo(gem.photo)? else {
+                continue;
+            };
+            out.push(json!({
+                "photo": PhotoSummary::from(p),
+                "occasion": gem.occasion,
+                "people": gem.people,
+            }));
+        }
+        Ok(out)
+    })
+    .await?;
+    Ok(Json(json!({ "gems": gems })))
+}
+
+/// The owner opened a photo: it is no longer forgotten.
+async fn photo_viewed(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let seen = blocking(move || {
+        if store.get_visible_photo(PhotoId(id))?.is_none() {
+            return Ok(false);
+        }
+        store.record_view(PhotoId(id), tessera_core::Timestamp::now())?;
+        Ok(true)
+    })
+    .await?;
+    if !seen {
+        return Err(ApiError::NotFound(format!("photo {id}")));
+    }
+    Ok(Json(json!({ "viewed": id })))
 }
 
 /// Every frame of one burst, in capture order, with the keeper marked.

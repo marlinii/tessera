@@ -156,6 +156,7 @@ fn handshake_and_tool_listing() {
             "get_entity",
             "get_highlights",
             "get_on_this_day",
+            "get_forgotten_gems",
             "find_similar",
             // Presentation tools (spec §8.3) ship granted: they show the
             // owner their own library, on the owner's own screen.

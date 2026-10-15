@@ -76,6 +76,11 @@ export function PhotoDetail({
     [details],
   );
 
+  // Opening a photo is looking at it: it is no longer a forgotten gem.
+  useEffect(() => {
+    api.markViewed(id).catch(() => undefined);
+  }, [id]);
+
   useEffect(() => {
     let live = true;
     api
