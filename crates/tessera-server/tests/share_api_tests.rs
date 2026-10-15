@@ -750,3 +750,160 @@ async fn a_space_is_made_joined_added_to_and_taken_from_through_the_api() {
     let (status, _) = call(&owner, "GET", &format!("/api/albums/{album}"), None).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// A raw answer: status, content type, disposition, body.
+async fn fetch_raw(d: &Daemon, uri: &str) -> (StatusCode, String, String, String) {
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let resp = d.router.clone().oneshot(request).await.unwrap();
+    let status = resp.status();
+    let head = |k: &str| {
+        resp.headers()
+            .get(k)
+            .map(|v| v.to_str().unwrap().to_string())
+            .unwrap_or_default()
+    };
+    let (kind, disposition) = (head("content-type"), head("content-disposition"));
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    (
+        status,
+        kind,
+        disposition,
+        String::from_utf8_lossy(&bytes).into_owned(),
+    )
+}
+
+#[tokio::test]
+async fn a_space_is_told_as_one_story_by_its_owner_and_by_its_members() {
+    use tessera_core::{PhotoStore, Timestamp};
+    const PARTY: i64 = 1_783_173_600_000; // Sat, Jul 4 2026, 2:00 PM
+
+    let owner = daemon("Mom").await;
+    let sister = daemon("Sister").await;
+    let (_, invite) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    call(
+        &sister,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": invite["invite"] })),
+    )
+    .await;
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let peer = overview["peers"][0]["id"].as_i64().unwrap();
+    let (_, made) = call(
+        &owner,
+        "POST",
+        "/api/share/spaces",
+        Some(json!({ "name": "Fourth", "content": "thumbnails", "memory": "facts" })),
+    )
+    .await;
+    let (space, album) = (
+        made["space"].as_i64().unwrap(),
+        made["album"].as_i64().unwrap(),
+    );
+    let cake = photo(&owner, 10, "cake.png");
+    owner
+        .state
+        .store
+        .set_taken_at(cake, Some(Timestamp(PARTY)))
+        .unwrap();
+    call(
+        &owner,
+        "POST",
+        &format!("/api/albums/{album}/photos"),
+        Some(json!({ "photo_id": cake.0 })),
+    )
+    .await;
+    let (_, joined) = call(
+        &owner,
+        "POST",
+        &format!("/api/share/spaces/{space}/members"),
+        Some(json!({ "peer": peer, "role": "contribute" })),
+    )
+    .await;
+    let member = joined["share"].as_i64().unwrap();
+
+    // The sister adds one of hers; it has no time, so it is told last.
+    let (_, theirs) = call(&sister, "GET", "/api/share", None).await;
+    let mom = theirs["peers"][0]["id"].as_i64().unwrap();
+    let swing = photo(&sister, 20, "swing.png");
+    let (status, sent) = call(
+        &sister,
+        "POST",
+        &format!("/api/share/peers/{mom}/remote/{member}/contribute"),
+        Some(json!({ "photo": swing.0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+
+    // The owner's story: both photos, both people, by their names.
+    let (status, told) = call(
+        &owner,
+        "GET",
+        &format!("/api/share/spaces/{space}/story?kind=event"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    let story = &told["story"];
+    assert_eq!(story["title"], "Fourth");
+    assert_eq!(story["summary"], "2 photos from 2 people, 2:00 PM.");
+    let headings: Vec<&str> = story["chapters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["heading"].as_str().unwrap())
+        .collect();
+    assert_eq!(headings, ["2:00 PM", "Undated"]);
+    assert_eq!(story["chapters"][0]["moments"][0]["photos"][0]["by"], "Mom");
+    assert_eq!(
+        story["chapters"][0]["moments"][0]["photos"][0]["id"],
+        cake.0
+    );
+    assert_eq!(
+        story["chapters"][1]["moments"][0]["photos"][0]["by"],
+        "Sister"
+    );
+
+    // The sister's: the same story, told from what her share shows her —
+    // her own photos under her own name, the owner's under the owner's.
+    let (status, told) = call(
+        &sister,
+        "GET",
+        &format!("/api/share/peers/{mom}/remote/{member}/story?kind=progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{told}");
+    assert_eq!(
+        told["story"]["chapters"][0]["heading"],
+        "Day 1 · Sat, Jul 4, 2026"
+    );
+    let people: Vec<&str> = told["story"]["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(people, ["Mom", "Sister"]);
+
+    // Either can take it away as one page, pictures inside.
+    for (side, uri) in [
+        (&owner, format!("/api/share/spaces/{space}/story.html")),
+        (
+            &sister,
+            format!("/api/share/peers/{mom}/remote/{member}/story.html?kind=year"),
+        ),
+    ] {
+        let (status, kind, disposition, html) = fetch_raw(side, &uri).await;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(kind.starts_with("text/html"));
+        assert_eq!(disposition, "attachment; filename=\"Fourth story.html\"");
+        assert_eq!(html.matches("data:image/jpeg;base64,").count(), 2);
+    }
+
+    // A plain share is not a space, and has no story.
+    let (status, _) = call(&owner, "GET", "/api/share/spaces/999/story", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

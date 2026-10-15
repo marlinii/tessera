@@ -221,6 +221,33 @@ member's side a space is marked as one, with their role in the owner's
 words and who else is in it, each photo says who added it, and **Remove**
 shows under each photo the member may take out — offline too.
 
+## Stories
+
+A space can be told as one story (spec §10.5) — by its owner, from the
+library, and by any member, from what their share shows them; the same
+generator (`tessera-ai/src/story.rs`) either way, so a member's story says
+no more than their own gallery does. Three ways of telling:
+
+| Kind | Chapters | Says of each |
+|---|---|---|
+| `event` | by its pauses (45 min) | when, how many, whose, where, what was seen most |
+| `progress` | one per day, counted from the first ("Day 8") | the same, and where was new that day |
+| `year` | one per month, 12 photos spread over it | the same, of all the month's photos |
+
+Inside a chapter, photos within three minutes are one *moment*; a moment
+two or more people caught is marked with how many angles — what a merged
+album has that nobody's own does. Every word comes from times, places,
+captions a real model wrote and who added each photo; a stand-in's caption
+is never quoted. Undated photos close the story.
+
+`GET /api/share/spaces/:id/story?kind=` (owner) and
+`GET /api/share/peers/:id/remote/:share/story?kind=` (member) answer the
+story as JSON; the same paths ending `story.html` answer it as one web page
+to save — pictures inside it as data, styles inside it, light or dark, no
+request to anywhere — named `<space> story.html`. The owner's tells only
+what members see (nothing vaulted or sensitive). On the Sharing screen it is
+**Story** on a space's card and **Tell its story** under a space one is in.
+
 ## The wire
 
 ALPN `tessera/share/1`. One request per bidirectional stream: a JSON header
@@ -355,12 +382,15 @@ import.
   dial and the agents switch to agree, and the owner to say so.
 - **Spaces are one owner's.** A space lives on the hub that made it; when
   that hub is offline its members read it from the relay like any share and
-  their additions wait in its inbox, but nobody can take a photo out. A
+  their additions and removals wait in its inbox. A
   photo a member added and another took out stays in the owner's library
   under `received/`, for the owner to keep or delete. A space's dials are
   fixed when it is made, like a share's scope.
-- **Artifacts.** §10.5 — year-in-review books, merged event timelines — are
-  built on spaces and not yet built.
+- **Stories are told from facts, not looked at.** Which photos a year
+  shows are spread over each month, not chosen as the best: a member's hub
+  has no quality scores for the owner's photos. Childhood reels and
+  anniversary retrospectives (§10.5) need people, which spaces do not carry
+  (see *People in a scope*).
 - **On loopback, a restarted hub is found by a new invite.** On the
   internet a hub is dialled by its key and discovery finds where it is
   now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub

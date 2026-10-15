@@ -14,6 +14,8 @@ import type {
   RefusedRemoval,
   RemotePhoto,
   RemoteShare,
+  Story,
+  StoryKind,
   Scope,
   Selection,
   ShareRole,
@@ -870,6 +872,7 @@ function RemoteAlbum({
   // Removals asked while the owner was away that the owner then refused:
   // kept by this hub, and said until they are read.
   const [notRemoved, setNotRemoved] = useState<RefusedRemoval[]>([]);
+  const [telling, setTelling] = useState(false);
   const mayRemove = (p: RemotePhoto): boolean =>
     share.space === true &&
     (share.role === 'curate' || share.role === 'admin' || (share.role === 'contribute' && p.mine === true));
@@ -1008,6 +1011,21 @@ function RemoteAlbum({
           ))}
         </div>
       ) : null}
+      {share.space ? (
+        telling ? (
+          <SpaceStory
+            tell={(k) => api.memberStory(peer.id, share.id, k)}
+            page={(k) => api.memberStoryPage(peer.id, share.id, k)}
+            picture={(p) =>
+              share.content === 'none' ? null : api.remotePhotoUrl(peer.id, share.id, p.photo, 'thumb')
+            }
+          />
+        ) : (
+          <div className="share-actions">
+            <button onClick={() => setTelling(true)}>Tell its story</button>
+          </div>
+        )
+      ) : null}
       {share.role !== 'view' ? (
         <div className="share-actions">
           <select value={from} onChange={(e) => setFrom(e.target.value ? Number(e.target.value) : '')}>
@@ -1028,6 +1046,101 @@ function RemoteAlbum({
   );
 }
 
+const STORY_KINDS: [StoryKind, string][] = [
+  ['event', 'An event — everyone’s photos as one timeline'],
+  ['progress', 'Progress — day by day'],
+  ['year', 'A year — month by month'],
+];
+
+/**
+ * A space told as one story: its photos from everyone in it, in chapters,
+ * with who took what. `picture` says where a photo's preview comes from,
+ * or `null` when there is none to show.
+ */
+function SpaceStory({
+  tell,
+  page,
+  picture,
+}: {
+  tell: (kind: StoryKind) => Promise<{ story: Story }>;
+  page: (kind: StoryKind) => string;
+  picture: (p: Story['chapters'][number]['moments'][number]['photos'][number]) => string | null;
+}) {
+  const [kind, setKind] = useState<StoryKind>('event');
+  const [story, setStory] = useState<Story | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = (k: StoryKind): void => {
+    setBusy(true);
+    setFailed(null);
+    tell(k)
+      .then((r) => setStory(r.story))
+      .catch((e) => setFailed(message(e)))
+      .finally(() => setBusy(false));
+  };
+  useEffect(() => load(kind), [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div className="story">
+      <div className="share-actions">
+        <select value={kind} onChange={(e) => setKind(e.target.value as StoryKind)}>
+          {STORY_KINDS.map(([k, label]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <a className="story-save" href={page(kind)} download>
+          Save as a web page
+        </a>
+        {busy ? <span className="share-note">Telling…</span> : null}
+      </div>
+      {failed ? <p className="share-failed">{failed}</p> : null}
+      {story ? (
+        <>
+          <h3 className="story-title">{story.title}</h3>
+          <p className="story-summary">
+            {story.when ? `${story.when} · ` : ''}
+            {story.summary}
+          </p>
+          <p className="share-note">
+            Photos by {story.people.map((c) => `${c.name} (${c.photos})`).join(' · ')}
+          </p>
+          {story.chapters.map((c, i) => (
+            <section key={i} className="story-chapter">
+              <h4>{c.heading}</h4>
+              <p className="share-note">{c.text}</p>
+              <div className="story-moments">
+              {c.moments.map((m, j) => (
+                <div key={j} className={m.angles > 1 ? 'story-moment story-angles' : 'story-moment'}>
+                  {m.angles > 1 ? <span className="story-angle-note">{m.angles} angles</span> : null}
+                  <div className="story-grid">
+                    {m.photos.map((p) => {
+                      const src = picture(p);
+                      return (
+                        <figure key={p.photo} className="remote-photo">
+                          {src ? <img loading="lazy" src={src} alt={p.caption ?? ''} /> : <div className="remote-blank">no picture</div>}
+                          <figcaption>
+                            {p.by}
+                            {p.taken_at ? ` · ${new Date(p.taken_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })}` : ''}
+                            {p.caption ? <span className="remote-caption">{p.caption}</span> : null}
+                          </figcaption>
+                        </figure>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              </div>
+            </section>
+          ))}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 /** One space this library owns: its photos, its members, their roles. */
 function SpaceCard({
   space,
@@ -1038,6 +1151,7 @@ function SpaceCard({
   peers: Peer[];
   onChanged: () => void;
 }) {
+  const [telling, setTelling] = useState(false);
   const [photos, setPhotos] = useState<number[] | null>(null);
   const [peer, setPeer] = useState<number | ''>('');
   const [role, setRole] = useState<ShareRole>('view');
@@ -1075,6 +1189,7 @@ function SpaceCard({
         <button onClick={() => (photos === null ? loadPhotos() : setPhotos(null))}>
           {photos === null ? 'Photos' : 'Hide photos'}
         </button>
+        <button onClick={() => setTelling((t) => !t)}>{telling ? 'Hide story' : 'Story'}</button>
         <button
           className="peer-unpair"
           onClick={() => {
@@ -1091,6 +1206,13 @@ function SpaceCard({
         </button>
       </div>
 
+      {telling ? (
+        <SpaceStory
+          tell={(k) => api.spaceStory(space.id, k)}
+          page={(k) => api.spaceStoryPage(space.id, k)}
+          picture={(p) => (p.id !== undefined ? api.thumbUrl(p.id) : null)}
+        />
+      ) : null}
       {photos !== null ? (
         photos.length === 0 ? (
           <p className="share-note">

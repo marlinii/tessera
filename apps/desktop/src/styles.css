@@ -1857,3 +1857,54 @@ button.danger {
   font-size: 11px;
   padding: 1px 6px;
 }
+
+/* A space told as one story. */
+.story {
+  margin: 12px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.story-title {
+  margin: 12px 0 2px;
+  font-size: 20px;
+}
+.story-summary {
+  margin: 0;
+}
+.story-chapter h4 {
+  margin: 18px 0 2px;
+  font-size: 14px;
+}
+.story-moments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+}
+.story-moment {
+  display: flex;
+  flex-direction: column;
+}
+.story-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.story-grid .remote-photo {
+  width: 132px;
+}
+.story-angles {
+  border-left: 3px solid var(--accent);
+  padding-left: 8px;
+}
+.story-angle-note {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.story-save {
+  font-size: 13px;
+}

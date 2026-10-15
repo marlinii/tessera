@@ -21,6 +21,7 @@ pub mod objects;
 pub mod ocr;
 pub mod rollup;
 pub mod semantic;
+pub mod story;
 pub mod tagger;
 
 #[cfg(feature = "clip")]

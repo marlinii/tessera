@@ -558,11 +558,22 @@ refusal is said until read. Checked in the browser: removal with the owner
 stopped, page reloaded, label still there; owner restarted, label and photo
 gone.
 
+### 34. A space could not be told as a story — done
+Spec §10.5's artifacts, the part that needs nothing new from the library:
+a space's photos from everyone in it, told as an event (chapters by its
+pauses, moments several people caught marked as angles), as progress (Day
+1, Day 8…, with where was new), or as a year (a dozen a month). One
+generator for owner and member, so a member's story holds only what their
+share shows; saved as one self-contained web page. Checked in the browser:
+the owner's "Picnic" told as an event ("4 photos from 2 people, 9:19 – 10:13
+AM"), the crew's as progress, the crew's page saved (184 KB, four pictures
+inside, opens from disk).
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet — people in a scope, artifacts built on spaces, an
-  agent looking at a peer's pictures.
+  lists what does not yet — people in a scope, an agent looking at a peer's
+  pictures, stories that choose the best photos rather than spread them.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

@@ -4530,6 +4530,7 @@ dependencies = [
  "image",
  "ocrs",
  "rten",
+ "serde",
  "serde_json",
  "tempfile",
  "tessera-core",

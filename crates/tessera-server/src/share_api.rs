@@ -75,7 +75,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 /// Why a sharing request failed, as a status the interface can act on.
-enum ShareApiError {
+pub(crate) enum ShareApiError {
     /// Sharing is not running in this daemon.
     Offline,
     /// No such peer, share or photo here.
@@ -129,13 +129,13 @@ impl From<ShareError> for ShareApiError {
     }
 }
 
-type ApiResult<T> = Result<T, ShareApiError>;
+pub(crate) type ApiResult<T> = Result<T, ShareApiError>;
 
-fn hub(st: &AppState) -> ApiResult<Arc<Hub<SqliteStore>>> {
+pub(crate) fn hub(st: &AppState) -> ApiResult<Arc<Hub<SqliteStore>>> {
     st.hub.get().cloned().ok_or(ShareApiError::Offline)
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> tessera_core::Result<T> + Send + 'static,
 ) -> ApiResult<T> {
     tokio::task::spawn_blocking(f)
@@ -145,7 +145,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// A paired peer, or 404. An unpaired one no longer counts.
-async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
+pub(crate) async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
     let store = st.store.clone();
     blocking(move || store.get_peer(PeerId(id)))
         .await?
@@ -538,7 +538,7 @@ async fn add_member(
 
 /// Whether to answer from the mirror: only when the other hub could not be
 /// reached. A refusal is its owner's answer and stands.
-fn offline(e: &ShareError) -> bool {
+pub(crate) fn offline(e: &ShareError) -> bool {
     matches!(e, ShareError::Transport(_))
 }
 
