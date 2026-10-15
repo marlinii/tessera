@@ -14,8 +14,9 @@
 //!   many shares hold it — in the collection's queue, sealed under its key
 //!   for that rendition and named by a keyed hash, so the relay never sees a
 //!   content hash it could look up;
-//! - an **inbox** where contributing peers leave photos, sealed to the owner
-//!   and signed by the sender, imported when the owner is next online.
+//! - an **inbox** where contributing peers leave photos, and space members
+//!   ask for photos to be taken out, each sealed to the owner and signed by
+//!   the sender, and decided when the owner is next online.
 //!
 //! **Keys rotate when someone should stop reading.** Previews and originals
 //! have separate keys, so a previews-only peer cannot open an original it
@@ -52,6 +53,13 @@ const MANIFEST: &[u8] = b"tessera/relay/manifest/1";
 
 /// What a contribution is sealed for.
 const CONTRIBUTION: &[u8] = b"tessera/relay/contribution/1";
+
+/// What a request to take a photo out of a space is sealed for.
+const REMOVAL: &[u8] = b"tessera/relay/removal/1";
+
+/// How a removal's name in the inbox starts; contributions start with
+/// their share's id, so never with this.
+const REMOVAL_PREFIX: &str = "rm-";
 
 /// The owner's queue that contributing peers may drop photos into.
 pub const INBOX: &str = "inbox";
@@ -186,7 +194,8 @@ pub struct PublishReport {
     pub manifests: usize,
     /// Manifests taken back, for shares that ended.
     pub withdrawn: usize,
-    /// Contributions collected from the inbox and imported.
+    /// What was taken from the inbox and done: contributions imported, and
+    /// photos taken out of spaces.
     pub contributions: usize,
 }
 
@@ -393,7 +402,7 @@ fn seal_manifest<S: ShareLibrary>(
             .collect(),
         _ => Vec::new(),
     };
-    let mut described: RemoteShare = serde_json::from_value(policy::describe(share))
+    let mut described: RemoteShare = serde_json::from_value(policy::describe(store, share)?)
         .map_err(|e| ShareError::Invalid(e.to_string()))?;
     described.photos = photos.len();
     let mut manifest = Manifest {
@@ -655,8 +664,17 @@ fn open_contribution(
     Ok((header, body[4 + len..].to_vec()))
 }
 
-/// Import what contributors left in the inbox, each decided by the same
-/// rules as a live contribution, and audited. Returns how many were taken.
+/// A request to take a photo out of a space, as left in the inbox.
+#[derive(Serialize, Deserialize)]
+struct RemovalRequest {
+    share: i64,
+    photo: String,
+}
+
+/// Import what contributors left in the inbox, and take out what members
+/// asked to have taken out, each decided by the same rules as a live
+/// request, and audited — in the order they were left. Returns how many
+/// were done.
 async fn drain_inbox<S: ShareLibrary + Send + Sync + 'static>(
     store: Arc<S>,
     places: Places,
@@ -673,20 +691,23 @@ async fn drain_inbox<S: ShareLibrary + Send + Sync + 'static>(
     for item in items {
         // The relay files each under the key that left it; that is a claim
         // to check against the signature inside, not a fact.
-        let sender = item
+        let (sender, name) = item
             .key
             .strip_prefix("from/")
-            .and_then(|rest| rest.split('/').next())
-            .unwrap_or_default()
-            .to_string();
+            .and_then(|rest| rest.split_once('/'))
+            .unwrap_or_default();
+        let (sender, removal) = (sender.to_string(), name.starts_with(REMOVAL_PREFIX));
         let data = mailbox.get(&me, INBOX, &item.key).await?;
         let (s, p, k) = (store.clone(), places.clone(), key.clone());
         let accepted = blocking(move || {
             let peer = s.peer_by_endpoint(&sender)?;
-            let opened = sender
+            let sender_key = sender
                 .parse::<PublicKey>()
-                .map_err(|_| ShareError::Invalid("no sender".into()))
-                .and_then(|pk| open_contribution(&k, &pk, &data));
+                .map_err(|_| ShareError::Invalid("no sender".into()));
+            if removal {
+                return take_out(s.as_ref(), peer, &sender, sender_key, &k, &data);
+            }
+            let opened = sender_key.and_then(|pk| open_contribution(&k, &pk, &data));
             let (peer, (header, bytes)) = match (peer, opened) {
                 (Some(peer), Ok(opened)) => (peer, opened),
                 (peer, _) => {
@@ -727,6 +748,81 @@ async fn drain_inbox<S: ShareLibrary + Send + Sync + 'static>(
         taken += usize::from(accepted);
     }
     Ok(taken)
+}
+
+/// Decide one removal left in the inbox, as a live one would be decided.
+fn take_out<S: ShareLibrary>(
+    store: &S,
+    peer: Option<Peer>,
+    sender: &str,
+    sender_key: Result<PublicKey, ShareError>,
+    key: &SecretKey,
+    data: &[u8],
+) -> Result<bool, ShareError> {
+    let opened = sender_key
+        .and_then(|pk| open_from(key, &pk, REMOVAL, data))
+        .and_then(|body| {
+            serde_json::from_slice::<RemovalRequest>(&body)
+                .map_err(|_| ShareError::Invalid("a malformed removal".into()))
+        });
+    let (peer, request) = match (peer, opened) {
+        (Some(peer), Ok(request)) => (peer, request),
+        (peer, _) => {
+            store.record_peer_audit(
+                peer.map(|p| p.id),
+                sender,
+                "remove",
+                None,
+                false,
+                "left on the relay, and not from who it claimed",
+            )?;
+            return Ok(false);
+        }
+    };
+    let (allowed, detail) = match policy::usable(store, &peer, request.share)? {
+        Some(share) => {
+            let reply = policy::remove(store, &share, &request.photo)?;
+            (reply.allowed, reply.detail)
+        }
+        None => (false, policy::NO_SUCH_SHARE.to_string()),
+    };
+    store.record_peer_audit(
+        Some(peer.id),
+        &peer.endpoint,
+        "remove",
+        Some(ShareId(request.share)),
+        allowed,
+        &format!("via the relay: {detail}"),
+    )?;
+    Ok(allowed)
+}
+
+/// Leave a request in `owner`'s inbox to take a photo out of a space, for
+/// it to decide when it is next online.
+pub async fn queue_removal(
+    key: &SecretKey,
+    mailbox: &Mailbox,
+    owner: &Peer,
+    share: i64,
+    photo: &str,
+) -> Result<(), ShareError> {
+    let them: PublicKey = owner
+        .endpoint
+        .parse()
+        .map_err(|_| ShareError::Invalid(format!("peer {} has no key", owner.name)))?;
+    if !photo.chars().all(|c| c.is_ascii_hexdigit()) || photo.len() < 32 {
+        return Err(ShareError::Invalid("that is not a photo's hash".into()));
+    }
+    let body = serde_json::to_vec(&RemovalRequest {
+        share,
+        photo: photo.to_string(),
+    })
+    .map_err(|e| ShareError::Invalid(e.to_string()))?;
+    let sealed = seal_to(key, &them, REMOVAL, &body)?;
+    // Named by what it asks, so asking twice leaves one.
+    let name = format!("{REMOVAL_PREFIX}{share}-{}", &photo[..32]);
+    mailbox.put(&owner.endpoint, INBOX, &name, &sealed).await?;
+    Ok(())
 }
 
 /// Leave a photo in `owner`'s inbox for it to import when it is next online.

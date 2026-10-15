@@ -169,7 +169,7 @@ place:
 | Role | The owner calls it | May |
 |---|---|---|
 | `view` | a **share** | look |
-| `contribute` | a **collaboration** | look, add photos |
+| `contribute` | a **collaboration** | look, add photos, take out what they added |
 | `curate` | a **collaboration** | look, add photos, take any photo out |
 
 - **One gallery.** The photos live in the owner's library. What a member
@@ -179,15 +179,27 @@ place:
 - **The dials are the space's.** Pictures, memory and the agents switch are
   set once for the space and are the same for every member; turning agents
   on or off for the space does it for all of them. What differs is the role.
-- **Taking out is out of the space.** A `curate` member removes a photo from
-  the album — the owner's own photos too — and never from the owner's
-  library. A photo they could not see is not one they can remove: the same
-  *no such photo* as a fetch. Removing is live only (`Remove` on the wire),
-  and recorded under the member: `took f1c03512c6f7 out`. `curate` is a
-  space's alone; a plain share cannot grant it.
-- **Members do not see each other.** A member is told which photos *they*
-  added (`mine`), never who added the rest: the members are the owner's
-  peers, not necessarily each other's.
+- **Taking out is out of the space.** A `contribute` member removes photos
+  they added; a `curate` member any photo — the owner's own too. Either way
+  out of the album, never out of the owner's library. A photo they could
+  not see is not one they can remove: the same *no such photo* as a fetch.
+  Removing is `Remove` on the wire, recorded under the member: `took
+  f1c03512c6f7 out`. `curate` is a space's alone; a plain share cannot
+  grant it.
+- **A removal waits for an owner who is away.** Asked while the owner's
+  hub is offline, it is sealed to the owner, signed by the member, and left
+  in the owner's relay inbox beside contributions (named `rm-…`, so the
+  relay can tell them apart and still read neither). When the owner's hub
+  is next online it decides each, in the order they were left, by the rules
+  as they are *then* — a member demoted meanwhile is refused — and audits
+  it `via the relay: …`. Until then the member's copy from the relay still
+  holds the photo; their screen marks it as coming out.
+- **Members see each other.** A member's view of the space names the other
+  members, by the names their hubs paired under, with each one's role; and
+  each photo says who added it — `mine` for their own, `by` with another
+  member's name, and neither for the owner's. The owner's card says the
+  same of every photo. A contributor no longer paired shows as *someone no
+  longer paired*.
 - **Closing ends it for everyone.** Every member's share is revoked in one
   transaction; the album and everything added to it stay in the owner's
   library, and can be made a space again. Removing one member is revoking
@@ -200,7 +212,8 @@ On the Sharing screen spaces have their own card: make one, add a paired
 peer with a role, change a role, look through the photos and take one out,
 close it. A member's peer card says which spaces they are in; on the
 member's side a space is marked as one, with their role in the owner's
-words, and a `curate` member gets **Remove** under each photo.
+words and who else is in it, each photo says who added it, and **Remove**
+shows under each photo the member may take out — offline too.
 
 ## The wire
 

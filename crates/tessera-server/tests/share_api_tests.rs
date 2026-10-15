@@ -649,6 +649,11 @@ async fn a_space_is_made_joined_added_to_and_taken_from_through_the_api() {
         json!([{ "share": member, "peer": peer, "role": "view" }])
     );
     assert_eq!(overview["shares"][0]["space"], space);
+    assert_eq!(
+        overview["spaces"][0]["added_by"],
+        json!({}),
+        "all the owner's"
+    );
 
     // The sister sees it; looking is all a share allows.
     let (_, theirs) = call(&sister, "GET", "/api/share", None).await;
@@ -694,6 +699,7 @@ async fn a_space_is_made_joined_added_to_and_taken_from_through_the_api() {
     assert_eq!(status, StatusCode::OK);
     let (status, said) = take_out().await;
     assert_eq!(status, StatusCode::OK, "{said}");
+    assert_eq!(said["queued"], false, "the owner was there to say yes");
     let (_, overview) = call(&owner, "GET", "/api/share", None).await;
     assert_eq!(overview["spaces"][0]["photos"], 0);
 

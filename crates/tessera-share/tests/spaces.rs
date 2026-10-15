@@ -4,14 +4,17 @@
 use std::sync::Arc;
 
 use tessera_core::{
-    AlbumStore, ContentLevel, MemoryLevel, NewAlbum, Peer, PhotoId, PhotoStore, Role, Scope,
-    ShareStore,
+    AlbumStore, ContentLevel, MemoryLevel, NewAlbum, Peer, PhotoId, PhotoStore, RelayStore, Role,
+    Scope, ShareStore,
 };
 use tessera_index::ingest::{Indexer, Outcome};
 use tessera_index::thumbnail::ThumbnailCache;
-use tessera_share::policy::{add_member, open_space, set_member_role, MAY_NOT_REMOVE};
+use tessera_share::policy::{
+    add_member, open_space, set_member_role, MAY_NOT_REMOVE, ONLY_YOUR_OWN,
+};
 use tessera_share::{
-    grant, load_or_create_key, Grant, Hub, HubConfig, Network, Places, ShareError, Size,
+    grant, load_or_create_key, Grant, Hub, HubConfig, Member, Network, Places, Relay, RelayConfig,
+    ShareError, Size,
 };
 use tessera_store::SqliteStore;
 
@@ -21,25 +24,29 @@ struct Side {
     dir: tempfile::TempDir,
 }
 
-async fn hub(name: &str) -> Side {
-    let dir = tempfile::tempdir().unwrap();
-    let store = Arc::new(SqliteStore::open(dir.path().join("tessera.db")).unwrap());
-    let key = load_or_create_key(&dir.path().join("hub.key")).unwrap();
-    let hub = Hub::start(
-        store.clone(),
+async fn start(store: Arc<SqliteStore>, dir: &std::path::Path, name: &str) -> Hub<SqliteStore> {
+    let key = load_or_create_key(&dir.join("hub.key")).unwrap();
+    Hub::start(
+        store,
         key,
         HubConfig {
             name: name.into(),
             places: Places {
-                thumbs: ThumbnailCache::new(dir.path().join("thumbs"), 256),
-                received: dir.path().join("received"),
-                mirror: dir.path().join("mirror"),
+                thumbs: ThumbnailCache::new(dir.join("thumbs"), 256),
+                received: dir.join("received"),
+                mirror: dir.join("mirror"),
             },
             network: Network::Loopback,
         },
     )
     .await
-    .unwrap();
+    .unwrap()
+}
+
+async fn hub(name: &str) -> Side {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(SqliteStore::open(dir.path().join("tessera.db")).unwrap());
+    let hub = start(store.clone(), dir.path(), name).await;
     Side { hub, store, dir }
 }
 
@@ -139,11 +146,39 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
     );
 
     // --- Each member sees the space by the album's name, as a space, with
-    //     their own role and the space's dials.
-    for (side, owner_seen, role) in [
-        (&viewer, &owner_by_viewer, Role::View),
-        (&adder, &owner_by_adder, Role::Contribute),
-        (&curator, &owner_by_curator, Role::Curate),
+    //     their own role, the space's dials, and who else is in it.
+    let member = |name: &str, role| Member {
+        name: name.into(),
+        role,
+    };
+    for (side, owner_seen, role, others) in [
+        (
+            &viewer,
+            &owner_by_viewer,
+            Role::View,
+            vec![
+                member("Cousin", Role::Contribute),
+                member("Sister", Role::Curate),
+            ],
+        ),
+        (
+            &adder,
+            &owner_by_adder,
+            Role::Contribute,
+            vec![
+                member("Grandma", Role::View),
+                member("Sister", Role::Curate),
+            ],
+        ),
+        (
+            &curator,
+            &owner_by_curator,
+            Role::Curate,
+            vec![
+                member("Cousin", Role::Contribute),
+                member("Grandma", Role::View),
+            ],
+        ),
     ] {
         let shares = side.hub.remote_shares(owner_seen).await.unwrap();
         assert_eq!(shares.len(), 1);
@@ -152,10 +187,10 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
         assert_eq!(shares[0].role, role);
         assert_eq!(shares[0].content, ContentLevel::Full);
         assert_eq!(shares[0].photos, 1);
+        assert_eq!(shares[0].members, others);
     }
 
-    // --- What one member adds, every member sees; only its sender is told
-    //     it is theirs.
+    // --- What one member adds, every member sees, along with who added it.
     let (_, swing_bytes, swing_hash) = photo(&adder, 20, "swing.png");
     adder
         .hub
@@ -171,6 +206,14 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
         gallery(&viewer, &owner_by_viewer, to_viewer.0).await,
         (both.clone(), vec![])
     );
+    let seen = viewer
+        .hub
+        .remote_list(&owner_by_viewer, to_viewer.0)
+        .await
+        .unwrap();
+    let by = |hash: &str| seen.iter().find(|p| p.photo == hash).unwrap().by.clone();
+    assert_eq!(by(&swing_hash).as_deref(), Some("Cousin"));
+    assert_eq!(by(&cake_hash), None, "the owner's own");
     assert!(viewer
         .hub
         .fetch(&owner_by_viewer, to_viewer.0, &swing_hash, Size::Full)
@@ -198,15 +241,31 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
         ),
         MAY_NOT_REMOVE
     );
+    // --- A collaborator who may add takes out what they added, and only
+    //     that.
     assert_eq!(
         refused(
             adder
                 .hub
-                .remove(&owner_by_adder, to_adder.0, &swing_hash)
+                .remove(&owner_by_adder, to_adder.0, &cake_hash)
                 .await
         ),
-        MAY_NOT_REMOVE,
-        "not even their own"
+        ONLY_YOUR_OWN
+    );
+    let (_, slide_bytes, slide_hash) = photo(&adder, 25, "slide.png");
+    adder
+        .hub
+        .contribute(&owner_by_adder, to_adder.0, "slide.png", &slide_bytes)
+        .await
+        .unwrap();
+    adder
+        .hub
+        .remove(&owner_by_adder, to_adder.0, &slide_hash)
+        .await
+        .unwrap();
+    assert_eq!(
+        gallery(&adder, &owner_by_adder, to_adder.0).await,
+        (both.clone(), vec![swing_hash.clone()])
     );
 
     // --- Taking out: any photo in the space — the owner's own too — and
@@ -343,4 +402,104 @@ fn an_album_is_one_open_space_at_a_time_and_agents_follow_the_space() {
         })
         .unwrap();
     assert!(open_space(&store, smart, ContentLevel::Full, MemoryLevel::Facts, false).is_err());
+}
+
+#[tokio::test]
+async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
+    let relay_dir = tempfile::tempdir().unwrap();
+    let relay = Relay::start(
+        relay_dir.path(),
+        iroh::SecretKey::generate(),
+        RelayConfig {
+            network: Network::Loopback,
+            ..RelayConfig::default()
+        },
+    )
+    .await
+    .unwrap();
+    let relay_addr = serde_json::to_string(&relay.addr()).unwrap();
+
+    let owner = hub("Owner").await;
+    let adder = hub("Cousin").await;
+    let store = owner.store.as_ref();
+    store.set_relay_addr(Some(&relay_addr)).unwrap();
+
+    let reunion = store
+        .create_album(&NewAlbum::manual("Reunion 2026"))
+        .unwrap();
+    let (cake, _, cake_hash) = photo(&owner, 10, "cake.png");
+    store.add_photo_to_album(reunion, cake, None).unwrap();
+    let space = open_space(
+        store,
+        reunion,
+        ContentLevel::Full,
+        MemoryLevel::Facts,
+        false,
+    )
+    .unwrap();
+    let (owner_by_adder, adder_seen) = pair(&owner, &adder).await;
+    let to_adder = add_member(store, space, adder_seen.id, Role::Contribute).unwrap();
+    let (_, swing_bytes, swing_hash) = photo(&adder, 20, "swing.png");
+    adder
+        .hub
+        .contribute(&owner_by_adder, to_adder.0, "swing.png", &swing_bytes)
+        .await
+        .unwrap();
+    owner.hub.publish().await.unwrap().expect("a relay is set");
+
+    // --- The owner goes away. The member asks for both photos to come out:
+    //     the request is only left, so nothing is decided yet.
+    let Side {
+        hub: first,
+        store: owner_store,
+        dir: owner_dir,
+    } = owner;
+    first.shutdown().await;
+    let store = owner_store.as_ref();
+    assert!(adder
+        .hub
+        .remove(&owner_by_adder, to_adder.0, &swing_hash)
+        .await
+        .is_err());
+    for hash in [&swing_hash, &cake_hash] {
+        adder
+            .hub
+            .queue_removal(&owner_by_adder, to_adder.0, hash)
+            .await
+            .unwrap();
+    }
+    assert_eq!(store.album_photos(reunion).unwrap().len(), 2);
+
+    // --- Back online, the owner's hub decides each by the rules: the
+    //     member's own photo comes out, the owner's stays.
+    let owner_hub = start(owner_store.clone(), owner_dir.path(), "Owner").await;
+    let report = owner_hub.publish().await.unwrap().unwrap();
+    assert_eq!(report.contributions, 1, "{report:?}");
+    assert_eq!(store.album_photos(reunion).unwrap(), vec![cake]);
+    let audit = store.peer_audit(adder_seen.id, 20).unwrap();
+    let removals: Vec<_> = audit
+        .iter()
+        .filter(|e| e.request == "remove")
+        .map(|e| (e.allowed, e.detail.clone()))
+        .collect();
+    assert_eq!(
+        removals,
+        vec![
+            (false, format!("via the relay: {ONLY_YOUR_OWN}")),
+            (
+                true,
+                format!("via the relay: took {} out", &swing_hash[..12])
+            ),
+        ]
+    );
+
+    // --- And the member sees it gone once they collect again.
+    adder.hub.sync(&owner_by_adder).await.unwrap().unwrap();
+    let kept = adder.hub.mirror().manifests(&owner_by_adder).unwrap();
+    assert_eq!(kept[0].photos.len(), 1);
+    assert_eq!(kept[0].photos[0].photo.photo, cake_hash);
+
+    owner_hub.shutdown().await;
+    adder.hub.shutdown().await;
+    relay.shutdown().await;
 }

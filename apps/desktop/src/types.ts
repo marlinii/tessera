@@ -517,6 +517,8 @@ export interface OwnedSpace {
   /** How many of the album's photos members see. */
   photos: number;
   members: SpaceMember[];
+  /** Photo id → the peer who added it; photos not here are the owner's. */
+  added_by: Record<string, number>;
 }
 
 /** What one turn of the relay loop did (see `relay_sync.rs`). */
@@ -581,6 +583,8 @@ export interface RemoteShare {
   agents?: boolean;
   /** Whether it is a space other members see and add to too. */
   space?: boolean;
+  /** In a space, who else is in it besides this library and the owner. */
+  members?: { name: string; role: ShareRole }[];
 }
 
 /** A photo in a remote share: only as much as the share carries. */
@@ -595,6 +599,8 @@ export interface RemotePhoto {
   caption?: string | null;
   /** In a space, whether this library added it. */
   mine?: boolean;
+  /** In a space, which other member added it; neither this nor `mine` means the owner did. */
+  by?: string;
 }
 
 export interface PeerAuditEntry {
