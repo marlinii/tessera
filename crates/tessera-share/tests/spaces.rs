@@ -446,6 +446,7 @@ async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
         .await
         .unwrap();
     owner.hub.publish().await.unwrap().expect("a relay is set");
+    adder.hub.sync(&owner_by_adder).await.unwrap().unwrap();
 
     // --- The owner goes away. The member asks for both photos to come out:
     //     the request is only left, so nothing is decided yet.
@@ -470,6 +471,29 @@ async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
     }
     assert_eq!(store.album_photos(reunion).unwrap().len(), 2);
 
+    // The member's hub remembers what it asked, whenever it looks: both
+    // photos are still in its relay copy, and both are on their way out.
+    let mirrored = |side: &Side| {
+        side.hub
+            .mirror()
+            .manifest(&owner_by_adder, to_adder.0)
+            .unwrap()
+            .unwrap()
+            .photos
+            .into_iter()
+            .map(|p| p.photo)
+            .collect::<Vec<_>>()
+    };
+    let mut seen = mirrored(&adder);
+    let refused_yet = adder
+        .hub
+        .settle_removals(&owner_by_adder, to_adder.0, &mut seen, false)
+        .await
+        .unwrap();
+    assert!(refused_yet.is_empty());
+    assert_eq!(seen.len(), 2);
+    assert!(seen.iter().all(|p| p.leaving));
+
     // --- Back online, the owner's hub decides each by the rules: the
     //     member's own photo comes out, the owner's stays.
     let owner_hub = start(owner_store.clone(), owner_dir.path(), "Owner").await;
@@ -492,6 +516,40 @@ async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
             ),
         ]
     );
+
+    // --- The member, looking live, finds its own photo gone — settled —
+    //     and asks again for the owner's, which is refused, and says so
+    //     until it has been read.
+    // (On loopback a restarted hub has a new address; an invite carries it.)
+    let invite = owner_hub
+        .invite(std::time::Duration::from_secs(60))
+        .unwrap();
+    let owner_by_adder = adder.hub.accept_invite(&invite).await.unwrap();
+    let mut live = adder
+        .hub
+        .remote_list(&owner_by_adder, to_adder.0)
+        .await
+        .unwrap();
+    let refused_now = adder
+        .hub
+        .settle_removals(&owner_by_adder, to_adder.0, &mut live, true)
+        .await
+        .unwrap();
+    assert_eq!(live.len(), 1);
+    assert!(!live[0].leaving);
+    assert_eq!(refused_now.len(), 1);
+    assert_eq!(refused_now[0].photo, cake_hash);
+    assert_eq!(refused_now[0].refused.as_deref(), Some(ONLY_YOUR_OWN));
+    assert!(adder
+        .hub
+        .forget_removal(&owner_by_adder, to_adder.0, &cake_hash)
+        .await
+        .unwrap());
+    assert!(adder
+        .store
+        .pending_removals(owner_by_adder.id, to_adder.0)
+        .unwrap()
+        .is_empty());
 
     // --- And the member sees it gone once they collect again.
     adder.hub.sync(&owner_by_adder).await.unwrap().unwrap();

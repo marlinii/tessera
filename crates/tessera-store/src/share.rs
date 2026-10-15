@@ -4,9 +4,10 @@
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
-    AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, Photo,
-    PhotoId, RelayBlob, RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore,
-    Result, Role, Scope, Selection, Share, ShareId, ShareStore, Space, SpaceId, Timestamp,
+    AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId,
+    PendingRemoval, Photo, PhotoId, RelayBlob, RelayCollection, RelayEpoch, RelayHolder,
+    RelayManifest, RelayStore, Result, Role, Scope, Selection, Share, ShareId, ShareStore, Space,
+    SpaceId, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -556,6 +557,66 @@ impl ShareStore for SqliteStore {
         )
         .optional()
         .map(|p| p.map(PeerId))
+        .map_err(Error::storage)
+    }
+
+    fn add_pending_removal(&self, peer: PeerId, share: i64, photo: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO pending_removal (peer_id, share, photo, asked_at, refused)
+             VALUES (?1, ?2, ?3, ?4, NULL)",
+            params![peer.0, share, photo, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn pending_removals(&self, peer: PeerId, share: i64) -> Result<Vec<PendingRemoval>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT share, photo, asked_at, refused FROM pending_removal
+                 WHERE peer_id = ?1 AND share = ?2 ORDER BY asked_at, photo",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map(params![peer.0, share], |r| {
+                Ok(PendingRemoval {
+                    share: r.get(0)?,
+                    photo: r.get(1)?,
+                    asked_at: Timestamp(r.get(2)?),
+                    refused: r.get(3)?,
+                })
+            })
+            .map_err(Error::storage)?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(Error::storage)
+    }
+
+    fn refuse_pending_removal(
+        &self,
+        peer: PeerId,
+        share: i64,
+        photo: &str,
+        reason: &str,
+    ) -> Result<bool> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE pending_removal SET refused = ?4
+             WHERE peer_id = ?1 AND share = ?2 AND photo = ?3",
+            params![peer.0, share, photo, reason],
+        )
+        .map(|n| n > 0)
+        .map_err(Error::storage)
+    }
+
+    fn clear_pending_removal(&self, peer: PeerId, share: i64, photo: &str) -> Result<bool> {
+        let conn = self.lock();
+        conn.execute(
+            "DELETE FROM pending_removal WHERE peer_id = ?1 AND share = ?2 AND photo = ?3",
+            params![peer.0, share, photo],
+        )
+        .map(|n| n > 0)
         .map_err(Error::storage)
     }
 

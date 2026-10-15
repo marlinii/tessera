@@ -395,6 +395,20 @@ pub struct Space {
     pub closed_at: Option<Timestamp>,
 }
 
+/// A photo this library asked to have taken out of a peer's space while
+/// the peer was offline, as this library keeps track of it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct PendingRemoval {
+    /// The share, by its id on the peer's hub.
+    pub share: i64,
+    /// The photo's content hash.
+    pub photo: String,
+    /// When it was asked.
+    pub asked_at: Timestamp,
+    /// The peer's refusal, once it said no.
+    pub refused: Option<String>,
+}
+
 /// One request a peer made, and what became of it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct PeerAuditEntry {
@@ -501,6 +515,25 @@ pub trait ShareStore {
 
     /// Who contributed a photo, if a peer did.
     fn contributed_by(&self, photo: PhotoId) -> Result<Option<PeerId>>;
+
+    /// Note that a photo was asked out of a peer's space while the peer was
+    /// away. Asking again starts it afresh.
+    fn add_pending_removal(&self, peer: PeerId, share: i64, photo: &str) -> Result<()>;
+
+    /// What was asked of one of a peer's shares and not yet settled.
+    fn pending_removals(&self, peer: PeerId, share: i64) -> Result<Vec<PendingRemoval>>;
+
+    /// Note the peer's refusal of a pending removal.
+    fn refuse_pending_removal(
+        &self,
+        peer: PeerId,
+        share: i64,
+        photo: &str,
+        reason: &str,
+    ) -> Result<bool>;
+
+    /// Forget a pending removal: done, or its refusal read.
+    fn clear_pending_removal(&self, peer: PeerId, share: i64, photo: &str) -> Result<bool>;
 
     /// Append to the per-peer audit log.
     fn record_peer_audit(

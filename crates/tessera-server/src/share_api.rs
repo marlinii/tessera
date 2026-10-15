@@ -68,6 +68,10 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/share/peers/:id/remote/:share/remove",
             post(remote_remove),
         )
+        .route(
+            "/api/share/peers/:id/remote/:share/pending/:photo",
+            delete(forget_removal),
+        )
 }
 
 /// Why a sharing request failed, as a status the interface can act on.
@@ -570,19 +574,32 @@ async fn remote_list(
 ) -> ApiResult<Json<Value>> {
     let peer = peer(&st, id).await?;
     let hub = hub(&st)?;
+    // What we asked out while the owner was away is settled against what
+    // the share holds now; refusals are said until they are read.
     match hub.remote_list(&peer, share).await {
-        Ok(photos) => Ok(Json(json!({ "photos": photos, "offline": false }))),
+        Ok(mut photos) => {
+            let not_removed = hub.settle_removals(&peer, share, &mut photos, true).await?;
+            Ok(Json(json!({
+                "photos": photos,
+                "offline": false,
+                "not_removed": not_removed,
+            })))
+        }
         Err(e) if offline(&e) => {
             let mirror = hub.mirror();
             let synced_at = mirror.synced_at(&peer).ok_or(e)?;
             let manifest = mirror
                 .manifest(&peer, share)?
                 .ok_or_else(|| ShareApiError::Refused("no such share".into()))?;
-            let photos: Vec<_> = manifest.photos.into_iter().map(|p| p.photo).collect();
+            let mut photos: Vec<_> = manifest.photos.into_iter().map(|p| p.photo).collect();
+            let not_removed = hub
+                .settle_removals(&peer, share, &mut photos, false)
+                .await?;
             Ok(Json(json!({
                 "photos": photos,
                 "offline": true,
                 "synced_at": synced_at,
+                "not_removed": not_removed,
             })))
         }
         Err(e) => Err(e.into()),
@@ -653,6 +670,16 @@ async fn remote_remove(
         }
         Err(e) => Err(e.into()),
     }
+}
+
+/// Put away a refusal of a removal asked while the owner was away.
+async fn forget_removal(
+    State(st): State<AppState>,
+    Path((id, share, photo)): Path<(i64, i64, String)>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, id).await?;
+    let gone = hub(&st)?.forget_removal(&peer, share, &photo).await?;
+    Ok(Json(json!({ "forgotten": gone })))
 }
 
 /// Send one of this library's photos into a peer's share.

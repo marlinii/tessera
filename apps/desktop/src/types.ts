@@ -601,6 +601,16 @@ export interface RemotePhoto {
   mine?: boolean;
   /** In a space, which other member added it; neither this nor `mine` means the owner did. */
   by?: string;
+  /** Asked out while the owner was away; the owner has not decided yet. */
+  leaving?: boolean;
+}
+
+/** A removal asked while the owner was away, which the owner refused. */
+export interface RefusedRemoval {
+  share: number;
+  photo: string;
+  asked_at: number;
+  refused: string;
 }
 
 export interface PeerAuditEntry {
