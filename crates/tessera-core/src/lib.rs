@@ -54,9 +54,9 @@ pub use policy::{vault_grant, AgentSummary, AuditEntry, Grant, PolicyStore, VAUL
 pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
 pub use share::{
-    ContentLevel, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, RelayBlob, RelayCollection,
-    RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Scope, Selection, Share, ShareId,
-    ShareStore, Space, SpaceId,
+    ContentLevel, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, PendingRemoval, RelayBlob,
+    RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Scope, Selection,
+    Share, ShareId, ShareStore, Space, SpaceId,
 };
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};

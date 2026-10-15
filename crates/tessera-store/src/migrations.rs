@@ -85,6 +85,9 @@ const MIGRATIONS: &[&str] = &[
     // v26 — spaces: an album several peers look at and add to, each through
     //       a share of their own (§9.4).
     include_str!("sql/0026_spaces.sql"),
+    // v27 — removals asked of an offline space owner, as the asker keeps
+    //       them until the owner has decided (§9.4).
+    include_str!("sql/0027_pending_removals.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

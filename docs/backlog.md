@@ -550,6 +550,14 @@ one out live; with the owner stopped, took the other out from the relay
 copy ("comes out when Office is back"); the owner, restarted, audited
 `via the relay: took c0168170643e out` and the space went 4 → 3.
 
+Follow-up, the owner's catch: the "coming out" label lived only in the open
+page, so a reload lost it. The member's hub now keeps its own note of each
+removal it asked for (migration 0027, `Hub::settle_removals`), settled when
+it next looks — gone is done, still there is asked again live — and a
+refusal is said until read. Checked in the browser: removal with the owner
+stopped, page reloaded, label still there; owner restarted, label and photo
+gone.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

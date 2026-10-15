@@ -5,6 +5,7 @@ import type {
   MemoryLevel,
   Peer,
   PeerAuditEntry,
+  RefusedRemoval,
   RemotePhoto,
   Reached,
   RelayStatus,
@@ -282,8 +283,14 @@ export const api = {
     sendJson('DELETE', `/api/share/shares/${share}`),
   remoteShares: (peer: number): Promise<{ shares: RemoteShare[] } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote`),
-  remotePhotos: (peer: number, share: number): Promise<{ photos: RemotePhoto[] } & Reached> =>
+  remotePhotos: (
+    peer: number,
+    share: number,
+  ): Promise<{ photos: RemotePhoto[]; not_removed?: RefusedRemoval[] } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote/${share}`),
+  /** Put away a refusal of a removal asked while the owner was away. */
+  forgetRemoval: (peer: number, share: number, photo: string): Promise<unknown> =>
+    sendJson('DELETE', `/api/share/peers/${peer}/remote/${share}/pending/${photo}`),
   remotePhotoUrl: (peer: number, share: number, photo: string, size: 'thumb' | 'full'): string =>
     `${BASE}/api/share/peers/${peer}/remote/${share}/photos/${photo}?size=${size}`,
   setRelay: (addr: string | null): Promise<{ addr: string | null }> =>

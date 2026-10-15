@@ -11,6 +11,7 @@ import type {
   PeerAuditEntry,
   Reached,
   RelayStatus,
+  RefusedRemoval,
   RemotePhoto,
   RemoteShare,
   Scope,
@@ -866,9 +867,9 @@ function RemoteAlbum({
   const [failed, setFailed] = useState<string | null>(null);
   const [from, setFrom] = useState<number | ''>('');
   const [sending, setSending] = useState<string | null>(null);
-  // Photos asked to come out while the owner was away: still in what was
-  // collected from their relay until their hub has decided.
-  const [leaving, setLeaving] = useState<Set<string>>(new Set());
+  // Removals asked while the owner was away that the owner then refused:
+  // kept by this hub, and said until they are read.
+  const [notRemoved, setNotRemoved] = useState<RefusedRemoval[]>([]);
   const mayRemove = (p: RemotePhoto): boolean =>
     share.space === true &&
     (share.role === 'curate' || share.role === 'admin' || (share.role === 'contribute' && p.mine === true));
@@ -884,10 +885,7 @@ function RemoteAlbum({
     setFailed(null);
     api
       .removeFromRemote(peer.id, share.id, photo)
-      .then((r) => {
-        if (r.queued) setLeaving((s) => new Set(s).add(photo));
-        else load();
-      })
+      .then(load)
       .catch((e) => setFailed(message(e)));
   };
 
@@ -897,6 +895,7 @@ function RemoteAlbum({
       .remotePhotos(peer.id, share.id)
       .then((r) => {
         setPhotos(r.photos);
+        setNotRemoved(r.not_removed ?? []);
         setReached(r);
       })
       .catch((e) => setFailed(message(e)));
@@ -940,6 +939,22 @@ function RemoteAlbum({
     <div className="remote-album">
       {saidOffline ? null : <OfflineNote peer={peer} reached={reached} />}
       {failed ? <p className="share-failed">{failed}</p> : null}
+      {notRemoved.map((n) => (
+        <p key={n.photo} className="share-failed">
+          {peer.name} kept a photo you asked to take out on{' '}
+          {new Date(n.asked_at).toLocaleDateString()}: {n.refused}.{' '}
+          <button
+            onClick={() => {
+              api
+                .forgetRemoval(peer.id, share.id, n.photo)
+                .then(() => setNotRemoved((all) => all.filter((x) => x.photo !== n.photo)))
+                .catch((e) => setFailed(message(e)));
+            }}
+          >
+            OK
+          </button>
+        </p>
+      ))}
       {share.space ? (
         <p className="share-note">
           In this space: {peer.name} (owner), you ({ROLE[share.role]})
@@ -951,7 +966,7 @@ function RemoteAlbum({
       {photos && photos.length > 0 ? (
         <div className="remote-grid">
           {photos.map((p) => (
-            <figure key={p.photo} className={leaving.has(p.photo) ? 'remote-photo remote-leaving' : 'remote-photo'}>
+            <figure key={p.photo} className={p.leaving ? 'remote-photo remote-leaving' : 'remote-photo'}>
               {share.content === 'none' ? (
                 <div className="remote-blank">no pictures</div>
               ) : (
@@ -981,7 +996,7 @@ function RemoteAlbum({
                     {p.mine ? 'added by you' : `added by ${p.by ?? peer.name}`}
                   </span>
                 ) : null}
-                {leaving.has(p.photo) ? (
+                {p.leaving ? (
                   <span className="remote-by">comes out when {peer.name} is back</span>
                 ) : mayRemove(p) ? (
                   <button className="remote-out" onClick={() => takeOut(p.photo)}>

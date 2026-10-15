@@ -192,8 +192,14 @@ place:
   relay can tell them apart and still read neither). When the owner's hub
   is next online it decides each, in the order they were left, by the rules
   as they are *then* — a member demoted meanwhile is refused — and audits
-  it `via the relay: …`. Until then the member's copy from the relay still
-  holds the photo; their screen marks it as coming out.
+  it `via the relay: …`. The member's hub keeps its own note of what it
+  asked (migration 0027), so the photo — still in its copy from the relay —
+  is marked `leaving` however often the screen is reloaded. The note is
+  settled the next time the member looks: a photo no longer there is done;
+  one still there, with the owner online, is asked out again live, and the
+  owner's answer — the same either way — decides it. A refusal is kept and
+  said ("Office kept a photo you asked to take out…") until the member
+  reads it.
 - **Members see each other.** A member's view of the space names the other
   members, by the names their hubs paired under, with each one's role; and
   each photo says who added it — `mine` for their own, `by` with another

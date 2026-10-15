@@ -16,7 +16,7 @@ use iroh::protocol::{AcceptError, ProtocolHandler, Router};
 use iroh::{EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tessera_core::{ContentLevel, MemoryLevel, Peer, Role, Timestamp};
+use tessera_core::{ContentLevel, MemoryLevel, Peer, PendingRemoval, Role, Timestamp};
 
 use crate::invite::{hex, secret_hash, Invite};
 use crate::policy::{self, Places, ShareLibrary, ALREADY_PAIRED, NOT_PAIRED};
@@ -138,6 +138,10 @@ pub struct RemotePhoto {
     /// means it is the owner's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// Asked out of the space while its owner was away, and not yet
+    /// decided. Ours to say, never the owner's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leaving: bool,
 }
 
 /// The answering side.
@@ -620,7 +624,79 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             ShareError::Transport(format!("{} is offline and has no relay", peer.name))
         })?;
         let mailbox = self.mailbox(addr)?;
-        relay::queue_removal(&self.service.key, &mailbox, peer, share, photo).await
+        relay::queue_removal(&self.service.key, &mailbox, peer, share, photo).await?;
+        let (store, id, photo) = (self.service.store.clone(), peer.id, photo.to_string());
+        blocking(move || Ok(store.add_pending_removal(id, share, &photo)?)).await
+    }
+
+    /// Settle what we asked out of one of `peer`'s spaces while it was away,
+    /// against `photos` — what the share holds as we were just told it.
+    ///
+    /// A photo no longer there is out: done. One still there is asked out
+    /// again, now, when `live` — the owner answers as it would have from its
+    /// inbox, and whichever arrives second finds it already gone. From a
+    /// relay copy it stays, marked `leaving`. Returns the refusals not yet
+    /// read, which stay until [`Hub::forget_removal`].
+    pub async fn settle_removals(
+        &self,
+        peer: &Peer,
+        share: i64,
+        photos: &mut Vec<RemotePhoto>,
+        live: bool,
+    ) -> Result<Vec<PendingRemoval>, ShareError> {
+        let (store, id) = (self.service.store.clone(), peer.id);
+        let pending = blocking(move || Ok(store.pending_removals(id, share)?)).await?;
+        let mut refused = Vec::new();
+        for p in pending {
+            if p.refused.is_some() {
+                refused.push(p);
+                continue;
+            }
+            let held = photos.iter().any(|h| h.photo == p.photo);
+            let outcome = match (held, live) {
+                (false, _) => Some(None),
+                (true, true) => match self.remove(peer, share, &p.photo).await {
+                    Ok(()) => Some(None),
+                    Err(ShareError::Refused(why)) => Some(Some(why)),
+                    Err(_) => None,
+                },
+                (true, false) => None,
+            };
+            let store = self.service.store.clone();
+            match outcome {
+                Some(None) => {
+                    photos.retain(|h| h.photo != p.photo);
+                    let photo = p.photo.clone();
+                    blocking(move || Ok(store.clear_pending_removal(id, share, &photo)?)).await?;
+                }
+                Some(Some(why)) => {
+                    let (photo, reason) = (p.photo.clone(), why.clone());
+                    blocking(move || Ok(store.refuse_pending_removal(id, share, &photo, &reason)?))
+                        .await?;
+                    refused.push(PendingRemoval {
+                        refused: Some(why),
+                        ..p
+                    });
+                }
+                None => {
+                    for h in photos.iter_mut().filter(|h| h.photo == p.photo) {
+                        h.leaving = true;
+                    }
+                }
+            }
+        }
+        Ok(refused)
+    }
+
+    /// Forget a pending removal — a refusal, once it has been read.
+    pub async fn forget_removal(
+        &self,
+        peer: &Peer,
+        share: i64,
+        photo: &str,
+    ) -> Result<bool, ShareError> {
+        let (store, id, photo) = (self.service.store.clone(), peer.id, photo.to_string());
+        blocking(move || Ok(store.clear_pending_removal(id, share, &photo)?)).await
     }
 
     /// Leave the network, letting open connections close cleanly. Peers
