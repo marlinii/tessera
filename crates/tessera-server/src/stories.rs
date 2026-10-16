@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_ai::story::{self, Picture, Story, StoryKind, StoryPhoto};
 use tessera_core::{
-    AlbumStore, CaptionStore, ContentLevel, PhotoStore, Scope, ShareStore, SpaceId,
+    AlbumStore, AppearanceStore, CaptionStore, ContentLevel, PhotoStore, Scope, ShareStore, SpaceId,
 };
 use tessera_share::{RemotePhoto, Size};
 
@@ -93,6 +93,7 @@ async fn told_here(
                 place: store.get_location(photo.id)?.and_then(|l| l.place_name),
                 caption,
                 by,
+                score: store.appearance_for(photo.id)?.map(|a| a.aesthetic),
             });
             files.push((hash, photo));
         }
@@ -191,6 +192,7 @@ fn told_there(
             } else {
                 p.by.clone().unwrap_or_else(|| peer.name.clone())
             },
+            score: p.score,
         })
         .collect();
     story::tell(title, kind, told)

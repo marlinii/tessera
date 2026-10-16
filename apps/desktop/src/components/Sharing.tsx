@@ -1119,7 +1119,7 @@ function SpaceStory({
                     {m.photos.map((p) => {
                       const src = picture(p);
                       return (
-                        <figure key={p.photo} className="remote-photo">
+                        <figure key={p.photo} className={p.photo === c.cover ? 'remote-photo story-cover' : 'remote-photo'}>
                           {src ? <img loading="lazy" src={src} alt={p.caption ?? ''} /> : <div className="remote-blank">no picture</div>}
                           <figcaption>
                             {p.by}

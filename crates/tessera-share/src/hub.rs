@@ -131,6 +131,10 @@ pub struct RemotePhoto {
     /// A description, when the share carries rich memory.
     #[serde(default)]
     pub caption: Option<String>,
+    /// How good a photograph it is, `0.0..=1.0`, when the share carries
+    /// facts and the owner's library has judged it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
     /// In a space, whether we added it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mine: bool,

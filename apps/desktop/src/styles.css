@@ -1915,6 +1915,9 @@ button.danger {
 .story-grid .remote-photo {
   width: 132px;
 }
+.story-grid .story-cover {
+  width: 272px;
+}
 .story-angles {
   border-left: 3px solid var(--accent);
   padding-left: 8px;

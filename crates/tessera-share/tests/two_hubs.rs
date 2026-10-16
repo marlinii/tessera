@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tessera_core::{
-    AlbumStore, ContentHash, ContentLevel, Location, MemoryLevel, NewAlbum, PhotoId, PhotoStore,
-    Role, Scope, SensitivityTier, ShareStore, VaultStore,
+    AlbumStore, AppearanceStore, ContentHash, ContentLevel, Location, MemoryLevel, NewAlbum,
+    NewAppearance, PhotoId, PhotoStore, Role, Scope, SensitivityTier, ShareStore, VaultStore,
 };
 use tessera_index::ingest::{Indexer, Outcome};
 use tessera_index::thumbnail::ThumbnailCache;
@@ -92,6 +92,11 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
             },
         )
         .unwrap();
+    let judged = NewAppearance {
+        aesthetic: 0.734,
+        ..NewAppearance::default()
+    };
+    store.put_appearance(plain, 1, &judged).unwrap();
     let vault = store.create_vault("Private").unwrap();
     store.put_in_vault(vaulted, Some(vault)).unwrap();
     // Unlocked for the owner: the lock is the owner's, and a peer still sees
@@ -178,6 +183,7 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
         "facts are carried"
     );
     assert_eq!(listed[0].caption, None, "descriptions are not");
+    assert_eq!(listed[0].score, Some(0.73), "how good a photo it is, too");
 
     // The original, byte for byte; and a preview.
     let full = crew
@@ -297,6 +303,11 @@ async fn the_dials_hold_a_view_share_to_what_it_says() {
     let store = owner.store.as_ref();
     let album = store.create_album(&NewAlbum::manual("Trip")).unwrap();
     store.add_photo_to_album(album, plain, None).unwrap();
+    let judged = NewAppearance {
+        aesthetic: 0.9,
+        ..NewAppearance::default()
+    };
+    store.put_appearance(plain, 1, &judged).unwrap();
     let owner_as_seen = friend
         .hub
         .accept_invite(
@@ -329,6 +340,7 @@ async fn the_dials_hold_a_view_share_to_what_it_says() {
         .await
         .unwrap();
     assert_eq!(listed[0].place, None, "no memory, no places");
+    assert_eq!(listed[0].score, None, "and no judgement of it");
     let hash = listed[0].photo.clone();
     assert!(friend
         .hub

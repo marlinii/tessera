@@ -232,13 +232,26 @@ no more than their own gallery does. Three ways of telling:
 |---|---|---|
 | `event` | by its pauses (45 min) | when, how many, whose, where, what was seen most |
 | `progress` | one per day, counted from the first ("Day 8") | the same, and where was new that day |
-| `year` | one per month, 12 photos spread over it | the same, of all the month's photos |
+| `year` | one per month, its best 12 | the same, of all the month's photos |
 
 Inside a chapter, photos within three minutes are one *moment*; a moment
 two or more people caught is marked with how many angles — what a merged
 album has that nobody's own does. Every word comes from times, places,
 captions a real model wrote and who added each photo; a stand-in's caption
 is never quoted. Undated photos close the story.
+
+**The best, not the most.** Where the photos carry a quality score — the
+appearance pass's aesthetic score, `0`–`1` — a year's month shows its best
+dozen, but no more than two from any one day while other days have photos
+left, and one a moment while other moments do: a month with one great
+afternoon and ten ordinary days shows the afternoon's best frame and every
+day, not twelve frames of the afternoon. Each limit gives way only once
+nothing left meets it. A chapter of more than one photo names its best
+as its **cover**, shown larger. The owner's story scores from the
+library; a member's from the `score` its share carries, sent with the places when
+the share's memory is *facts* or more, rounded to two places. Where no
+photo is scored — the pass has not run, or the share carries no facts —
+a month's dozen is spread evenly over it, and there are no covers.
 
 `GET /api/share/spaces/:id/story?kind=` (owner) and
 `GET /api/share/peers/:id/remote/:share/story?kind=` (member) answer the
@@ -386,9 +399,9 @@ import.
   photo a member added and another took out stays in the owner's library
   under `received/`, for the owner to keep or delete. A space's dials are
   fixed when it is made, like a share's scope.
-- **Stories are told from facts, not looked at.** Which photos a year
-  shows are spread over each month, not chosen as the best: a member's hub
-  has no quality scores for the owner's photos. Childhood reels and
+- **Stories are told from facts, not looked at.** The best photos are the
+  best by the appearance score — sharpness, exposure, colour — not by
+  who is in them or what they show. Childhood reels and
   anniversary retrospectives (§10.5) need people, which spaces do not carry
   (see *People in a scope*).
 - **On loopback, a restarted hub is found by a new invite.** On the

@@ -41,10 +41,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumId, AlbumKind, AlbumStore, CaptionStore, ContentHash, ContentLevel, DecodeStore, JobStore,
-    MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus, PhotoStore, RelayStore,
-    Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore, SpaceId,
-    Timestamp, VaultStore,
+    AlbumId, AlbumKind, AlbumStore, AppearanceStore, CaptionStore, ContentHash, ContentLevel,
+    DecodeStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus, PhotoStore,
+    RelayStore, Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore,
+    SpaceId, Timestamp, VaultStore,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 
@@ -55,6 +55,7 @@ use crate::wire::{Question, Request, Size};
 pub trait ShareLibrary:
     PhotoStore
     + AlbumStore
+    + AppearanceStore
     + CaptionStore
     + ShareStore
     + RelayStore
@@ -67,6 +68,7 @@ pub trait ShareLibrary:
 impl<T> ShareLibrary for T where
     T: PhotoStore
         + AlbumStore
+        + AppearanceStore
         + CaptionStore
         + ShareStore
         + RelayStore
@@ -433,6 +435,11 @@ pub(crate) fn entries<S: ShareLibrary>(
             if let Some(location) = store.get_location(photo.id)? {
                 entry["place"] = json!(location.place_name);
                 entry["area"] = json!(location.admin_area);
+            }
+            // How good a photograph it is — a fact about it, like where, and
+            // what lets a member's story choose the best rather than spread.
+            if let Some(a) = store.appearance_for(photo.id)? {
+                entry["score"] = json!((a.aesthetic * 100.0).round() / 100.0);
             }
         }
         if share.memory >= MemoryLevel::Rich {

@@ -6,8 +6,14 @@
 //!   timeline, chaptered by the pauses in it;
 //! - **progress** — a job site, a build, a garden: one chapter per day,
 //!   counted from the first, saying who was there and where was new;
-//! - a **year** — one chapter per month, a dozen photos each, spread over
-//!   the month rather than bunched.
+//! - a **year** — one chapter per month, a dozen photos each: the best of
+//!   it, but no more than two from any one day while other days are left,
+//!   and one a moment while other moments are left.
+//!
+//! Where photos carry a quality score, each chapter names its best one as
+//! its cover. Without scores (a library whose appearance pass has not run,
+//! a share that carries no facts) a year falls back to spreading its
+//! dozen evenly over the month, and no chapter has a cover.
 //!
 //! Within a chapter, photos taken within a few minutes of each other are one
 //! *moment*; a moment more than one person caught is said to be seen from
@@ -34,6 +40,9 @@ const MOMENT_GAP_MS: i64 = 3 * 60 * 1000;
 const MONTH_PICKS: usize = 12;
 /// How many places and caption words a chapter names.
 const NAMED: usize = 3;
+/// How many of a month's dozen one day may take while other days have
+/// photos left to give.
+const PER_DAY: usize = 2;
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -55,6 +64,9 @@ pub struct StoryPhoto {
     pub caption: Option<String>,
     /// Who added it.
     pub by: String,
+    /// How good a photograph it is, `0.0..=1.0`, when that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
 }
 
 /// Which way to tell it.
@@ -95,6 +107,9 @@ pub struct Chapter {
     pub heading: String,
     /// What can be said of it.
     pub text: String,
+    /// Its best photo, by content hash, when its photos are scored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
     /// Its moments, in time order.
     pub moments: Vec<Moment>,
 }
@@ -199,9 +214,10 @@ pub fn tell(title: &str, kind: StoryKind, mut photos: Vec<StoryPhoto>) -> Story 
         seen_places.extend(places);
 
         let shown = match kind {
-            StoryKind::Year => spread(group, MONTH_PICKS),
+            StoryKind::Year => choose(group, MONTH_PICKS),
             _ => group,
         };
+        let cover = best(&shown).map(|p| p.photo.clone());
         let moments = moments(shown);
         let caught = moments.iter().filter(|m| m.angles > 1).count();
         if caught > 0 && kind != StoryKind::Year {
@@ -218,6 +234,7 @@ pub fn tell(title: &str, kind: StoryKind, mut photos: Vec<StoryPhoto>) -> Story 
         chapters.push(Chapter {
             heading,
             text,
+            cover,
             moments,
         });
     }
@@ -227,6 +244,7 @@ pub fn tell(title: &str, kind: StoryKind, mut photos: Vec<StoryPhoto>) -> Story 
         chapters.push(Chapter {
             heading: "Undated".into(),
             text,
+            cover: best(&undated).map(|p| p.photo.clone()),
             moments: undated
                 .into_iter()
                 .map(|p| Moment {
@@ -318,6 +336,84 @@ fn spread(photos: Vec<StoryPhoto>, n: usize) -> Vec<StoryPhoto> {
         .enumerate()
         .filter(|(i, _)| wanted.contains(i))
         .map(|(_, p)| p)
+        .collect()
+}
+
+/// The best-scored photo, when any is scored and there is a choice; the
+/// earliest of equals.
+fn best(photos: &[StoryPhoto]) -> Option<&StoryPhoto> {
+    if photos.len() < 2 {
+        return None;
+    }
+    photos.iter().filter(|p| p.score.is_some()).fold(
+        None,
+        |top: Option<&StoryPhoto>, p| match top {
+            Some(t) if t.score >= p.score => Some(t),
+            _ => Some(p),
+        },
+    )
+}
+
+/// At most `n` of a month's time-ordered photos, in time order: the best
+/// first, each from a moment none chosen is from, no day giving more than
+/// `PER_DAY` — each limit dropped only once nothing left meets it, so a
+/// month of one afternoon still shows a dozen. Unscored photos rank last
+/// and among themselves by time. When none is scored there is no "best"
+/// to choose, and the dozen is spread evenly over the month instead.
+fn choose(photos: Vec<StoryPhoto>, n: usize) -> Vec<StoryPhoto> {
+    if photos.len() <= n || photos.iter().all(|p| p.score.is_none()) {
+        return spread(photos, n);
+    }
+    // Which moment and which day each photo is of, by index.
+    let mut moment = Vec::with_capacity(photos.len());
+    let mut m = 0usize;
+    for (i, p) in photos.iter().enumerate() {
+        let t = p.taken_at.unwrap_or_default();
+        if i > 0 && t - photos[i - 1].taken_at.unwrap_or_default() > MOMENT_GAP_MS {
+            m += 1;
+        }
+        moment.push(m);
+    }
+    let day: Vec<(i32, u16)> = photos
+        .iter()
+        .map(|p| day_key(p.taken_at.unwrap_or_default()))
+        .collect();
+    let mut order: Vec<usize> = (0..photos.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (sa, sb) = (photos[a].score, photos[b].score);
+        sb.partial_cmp(&sa)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+
+    let mut taken = vec![false; photos.len()];
+    let mut moments_used = HashSet::new();
+    let mut per_day: HashMap<(i32, u16), usize> = HashMap::new();
+    let mut count = 0;
+    // Strictest first: a new moment and a day under its share; then any
+    // new moment; then anything.
+    for pass in 0..3 {
+        for &i in &order {
+            if count == n {
+                break;
+            }
+            if taken[i]
+                || (pass < 2 && moments_used.contains(&moment[i]))
+                || (pass < 1 && per_day.get(&day[i]).copied().unwrap_or(0) >= PER_DAY)
+            {
+                continue;
+            }
+            taken[i] = true;
+            moments_used.insert(moment[i]);
+            *per_day.entry(day[i]).or_default() += 1;
+            count += 1;
+        }
+    }
+    photos
+        .into_iter()
+        .zip(taken)
+        .filter(|(_, t)| *t)
+        .map(|(p, _)| p)
         .collect()
 }
 
@@ -524,7 +620,11 @@ pub fn to_html(story: &Story, pictures: &HashMap<String, Picture>) -> String {
             }
             h.push_str("<div class=\"grid\">");
             for p in &moment.photos {
-                h.push_str("<figure>");
+                if chapter.cover.as_deref() == Some(p.photo.as_str()) {
+                    h.push_str("<figure class=\"cover\">");
+                } else {
+                    h.push_str("<figure>");
+                }
                 match pictures.get(&p.photo) {
                     Some(pic) => {
                         let _ = write!(
@@ -564,7 +664,7 @@ h2{font-size:1.3em;margin:40px 0 4px;color:var(--accent)}header{border-bottom:1p
 section>p{margin:0 0 12px;color:var(--muted)}.moments{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}.moment{display:flex;flex-direction:column}\
 .angles{border-left:3px solid var(--accent);padding-left:8px}\
 .note{margin:0 0 6px;font-size:.8em;color:var(--accent);text-transform:uppercase;letter-spacing:.06em}\
-.grid{display:flex;flex-wrap:wrap;gap:10px}figure{margin:0;width:180px}\
+.grid{display:flex;flex-wrap:wrap;gap:10px}figure{margin:0;width:180px}figure.cover{width:min(370px,100%)}\
 img,.blank{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px;background:var(--line)}\
 figcaption{font-size:.78em;color:var(--muted);margin-top:4px}figcaption span{display:block;color:var(--fg)}\
 footer{margin-top:48px;color:var(--muted);font-size:.8em;text-align:center}";
@@ -621,7 +721,16 @@ mod tests {
             place: None,
             caption: None,
             by: by.into(),
+            score: None,
         }
+    }
+
+    fn shown(chapter: &Chapter) -> Vec<&str> {
+        chapter
+            .moments
+            .iter()
+            .flat_map(|m| m.photos.iter().map(|p| p.photo.as_str()))
+            .collect()
     }
 
     #[test]
@@ -708,6 +817,86 @@ mod tests {
         assert!(story.chapters[0]
             .text
             .starts_with("30 photos by Mom. 12 of them here."));
+    }
+
+    #[test]
+    fn a_scored_year_shows_the_best_of_each_month_not_one_afternoons_burst() {
+        // One afternoon of 20 near-identical frames, all excellent, and ten
+        // other days with one decent photo each.
+        let mut photos: Vec<StoryPhoto> = (0..20)
+            .map(|i| {
+                let mut x = p(&format!("burst{i:02}"), Some(PARTY + i * 10_000), "Mom");
+                x.score = Some(0.9 + i as f32 * 0.001);
+                x
+            })
+            .collect();
+        for d in 1..=10 {
+            let mut x = p(&format!("day{d:02}"), Some(PARTY + d * DAY_MS), "Sister");
+            x.score = Some(0.4 + d as f32 * 0.01);
+            photos.push(x);
+        }
+        let story = tell("2026", StoryKind::Year, photos);
+        let chapter = &story.chapters[0];
+        let shown = shown(chapter);
+        assert_eq!(shown.len(), 12);
+        // The burst gives its best frame first; every other day is shown
+        // before the burst gives a second.
+        assert!(shown.contains(&"burst19"));
+        for d in 1..=10 {
+            assert!(shown.contains(&format!("day{d:02}").as_str()), "day {d}");
+        }
+        assert_eq!(shown.iter().filter(|s| s.starts_with("burst")).count(), 2);
+        assert_eq!(chapter.cover.as_deref(), Some("burst19"));
+    }
+
+    #[test]
+    fn a_month_of_one_afternoon_still_shows_a_dozen_and_the_best_of_it() {
+        let photos: Vec<StoryPhoto> = (0..40)
+            .map(|i| {
+                let mut x = p(&format!("{i:02}"), Some(PARTY + i * 10 * MIN), "Mom");
+                // Every fourth photo is the good one.
+                x.score = Some(if i % 4 == 0 { 0.8 } else { 0.2 });
+                x
+            })
+            .collect();
+        let story = tell("2026", StoryKind::Year, photos);
+        let shown = shown(&story.chapters[0]);
+        assert_eq!(shown.len(), 12);
+        let good = shown
+            .iter()
+            .filter(|s| s.parse::<usize>().unwrap() % 4 == 0)
+            .count();
+        assert_eq!(good, 10, "all ten good ones, then the next best");
+        // In time order on the page.
+        let mut sorted = shown.clone();
+        sorted.sort();
+        assert_eq!(shown, sorted);
+    }
+
+    #[test]
+    fn an_unscored_story_has_no_covers() {
+        let story = tell(
+            "Reunion",
+            StoryKind::Event,
+            vec![p("a", Some(PARTY), "Mom"), p("b", Some(PARTY + MIN), "Mom")],
+        );
+        assert_eq!(story.chapters[0].cover, None);
+        let mut scored = p("c", Some(PARTY), "Mom");
+        scored.score = Some(0.5);
+        let story = tell(
+            "Reunion",
+            StoryKind::Event,
+            vec![p("a", Some(PARTY + MIN), "Mom"), scored],
+        );
+        assert_eq!(story.chapters[0].cover.as_deref(), Some("c"));
+        assert!(to_html(&story, &HashMap::new()).contains("<figure class=\"cover\">"));
+        // One photo is not a choice: no cover.
+        let mut alone = p("d", Some(PARTY), "Mom");
+        alone.score = Some(0.9);
+        assert_eq!(
+            tell("One", StoryKind::Event, vec![alone]).chapters[0].cover,
+            None
+        );
     }
 
     #[test]
