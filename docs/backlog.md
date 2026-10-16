@@ -587,11 +587,25 @@ library: one gem (2024), opened, gone on reload. "Emotionally rich" is read
 from occasions and caption words, not faces: the face detector is a
 stand-in.
 
+### 36. A story spread its photos instead of choosing them — done
+A year showed a dozen photos a month, spread evenly over it, because a
+member's hub had no quality scores for the owner's photos. Now a share
+carries each photo's aesthetic score (`RemotePhoto.score`, two places)
+whenever its memory is facts or more — a fact about the photo, like its
+place — and a year's month shows its best dozen: the best first, one a
+moment and two a day while others are left, each limit giving way only
+when nothing left meets it, so one great afternoon gives its best frame
+and the ordinary days still appear. A chapter of more than one photo
+names its best as its cover (`Chapter.cover`), larger on the screen and
+in the saved page. Unscored stories behave as before. Checked against two
+hubs: owner and member chose the same cover from the library's scores
+and the share's.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
   lists what does not yet — people in a scope, an agent looking at a peer's
-  pictures, stories that choose the best photos rather than spread them.
+  pictures.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

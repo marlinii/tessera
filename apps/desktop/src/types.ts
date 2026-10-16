@@ -626,6 +626,8 @@ export interface StoryPhoto {
   place?: string;
   caption?: string;
   by: string;
+  /** How good a photograph it is, 0–1, when known. */
+  score?: number;
 }
 
 export interface Story {
@@ -637,6 +639,8 @@ export interface Story {
   chapters: {
     heading: string;
     text: string;
+    /** Its best photo's content hash, when its photos are scored. */
+    cover?: string;
     moments: { photos: StoryPhoto[]; angles: number }[];
   }[];
 }
