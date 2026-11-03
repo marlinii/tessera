@@ -182,7 +182,7 @@ fn selection_sql(
         } else {
             // Fails closed: any match, confirmed or not; every photo the face
             // pass has not looked at yet, since it may show them; and, when
-            // the key is gone — faces turned off, or detected again —
+            // the key is gone — faces turned off —
             // everything, because nothing can say who is in what any more.
             args.push(Value::Text(key.clone()));
             args.push(Value::Text(key.clone()));

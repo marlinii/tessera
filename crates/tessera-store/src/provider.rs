@@ -3,6 +3,7 @@
 use rusqlite::OptionalExtension;
 use tessera_core::{Error, Pass, ProviderStore, Result};
 
+use crate::carry;
 use crate::sqlite::SqliteStore;
 
 /// The facts a pass produced, and the markers that say it is done.
@@ -10,26 +11,26 @@ use crate::sqlite::SqliteStore;
 /// Deleting both is what makes the pass offer those photos again. Only
 /// derived rows appear here: a user's own tags are their words, not the
 /// detector's, and survive every provider there will ever be.
-fn tables(pass: Pass) -> &'static [&'static str] {
+///
+/// Faces are the exception that is neither: the detector's groupings go,
+/// but what the owner made of the faces — names, confirmations, "not
+/// them" — is carried onto the faces the new detector finds in the same
+/// places (`carry`). Unless the earlier faces were a stand-in's and the
+/// new ones will not be — a stand-in's boxes are not anyone's face: then
+/// everything goes.
+fn statements(pass: Pass, from: Option<&str>, to: &str) -> Vec<String> {
+    let fixed = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
     match pass {
-        Pass::Text => &["DELETE FROM ocr_text", "DELETE FROM ocr_scan"],
-        Pass::Objects => &[
+        Pass::Text => fixed(&["DELETE FROM ocr_text", "DELETE FROM ocr_scan"]),
+        Pass::Objects => fixed(&[
             "DELETE FROM tag WHERE source = 'ai'",
             "DELETE FROM object_scan",
-        ],
-        Pass::Appearance => &["DELETE FROM appearance", "DELETE FROM photo_color"],
-        // A name belongs to a cluster, and a new detector numbers its
-        // clusters afresh: kept, the names would land on whoever now holds
-        // those numbers.
-        Pass::Faces => &[
-            "DELETE FROM face",
-            "DELETE FROM face_scan",
-            "DELETE FROM person",
-            "DELETE FROM person_key",
-            "DELETE FROM correction WHERE target LIKE 'person:%'",
-            "DELETE FROM correction WHERE target LIKE 'faces:%'",
-            "DELETE FROM correction WHERE target LIKE 'face:%'",
-        ],
+        ]),
+        Pass::Appearance => fixed(&["DELETE FROM appearance", "DELETE FROM photo_color"]),
+        Pass::Faces if from.is_some_and(carry::is_stand_in) && !carry::is_stand_in(to) => {
+            fixed(carry::FACES_WIPED)
+        }
+        Pass::Faces => carry::faces_again().to_vec(),
     }
 }
 
@@ -81,8 +82,8 @@ impl ProviderStore for SqliteStore {
         // knowing where its facts came from.
         let reopened = done_count(&conn, pass)?;
         let tx = conn.transaction().map_err(Error::storage)?;
-        for statement in tables(pass) {
-            tx.execute(statement, []).map_err(Error::storage)?;
+        for statement in statements(pass, recorded.as_deref(), provider) {
+            tx.execute(&statement, []).map_err(Error::storage)?;
         }
         tx.execute(
             "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, ?2)",

@@ -88,6 +88,22 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
           {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'} so far
           {status.consent ? <> · you agreed on {when(status.consent.at)}</> : null}.
           {status.stand_in ? <span className="faces-warn"> Running on a stand-in detector.</span> : null}
+          {status.earlier.waiting > 0 ? (
+            <p className="faces-carry">
+              Finding faces again with a new detector. Everyone you named, every face you confirmed
+              and every “not them” is kept — {status.earlier.waiting.toLocaleString()}{' '}
+              {status.earlier.waiting === 1 ? 'face waits' : 'faces wait'} for it to reach their photos,
+              and shares by person send what they sent before meanwhile.
+            </p>
+          ) : null}
+          {status.earlier.not_found > 0 ? (
+            <p className="faces-carry">
+              {status.earlier.not_found.toLocaleString()}{' '}
+              {status.earlier.not_found === 1 ? 'face' : 'faces'} the earlier detector found, this one did
+              not. They stay with their people, marked “earlier detector” on each person’s page, for you
+              to keep or take out.
+            </p>
+          ) : null}
         </div>
       ) : (
         <div className="faces-state">

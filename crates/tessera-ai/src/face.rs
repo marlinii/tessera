@@ -189,7 +189,10 @@ where
             };
             let faces = self.detector.detect(Path::new(&photo.file_path), &image)?;
             report.faces += faces.len() as u64;
-            self.store.put_faces(id, version, &faces)?;
+            // The frame the boxes are in, so the next detector's can be
+            // matched to these however the file is read then.
+            let frame = Some((image.width(), image.height()));
+            self.store.put_faces_in(id, version, frame, &faces)?;
             report.scanned += 1;
         }
         report.clusters = self.cluster_unassigned()?;
@@ -198,7 +201,10 @@ where
 
     /// Assign every unclustered face to the nearest cluster centroid, or to a
     /// fresh cluster when nothing is close enough. Existing assignments (and
-    /// with them, the owner's labels) are never disturbed.
+    /// with them, the owner's labels) are never disturbed, and a fresh
+    /// cluster is numbered above every number held — by an earlier face
+    /// waiting to be found again, a name or a key — so a stranger never
+    /// takes the number of someone whose faces are not back yet.
     fn cluster_unassigned(&self) -> Result<u64> {
         let all = self.store.all_face_embeddings()?;
 
@@ -214,7 +220,13 @@ where
                 None => centroids.push((id, f.embedding.clone(), 1)),
             }
         }
-        let mut next_id = centroids.iter().map(|&(c, ..)| c).max().unwrap_or(0) + 1;
+        let mut next_id = centroids
+            .iter()
+            .map(|&(c, ..)| c)
+            .max()
+            .unwrap_or(0)
+            .max(self.store.max_cluster_id()?)
+            + 1;
 
         for f in all.iter().filter(|f| f.cluster_id.is_none()) {
             let best = centroids

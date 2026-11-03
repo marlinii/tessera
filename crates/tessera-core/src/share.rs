@@ -149,7 +149,7 @@ impl Role {
 ///   a new photo in the album must not leave before the face pass has seen
 ///   it.
 /// - A person is named by a random key, never a cluster number, because
-///   cluster numbers are reused when faces are re-detected or turned off.
+///   cluster numbers are handed out again once faces are turned off.
 ///   When the key no longer exists the selection fails closed: taking in,
 ///   it takes nothing; leaving out, it leaves out everything.
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]

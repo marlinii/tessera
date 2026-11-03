@@ -87,3 +87,55 @@ fn face_pass_detects_clusters_and_labels() {
     assert!(pass.pending().unwrap().is_empty());
     assert_eq!(pass.index_pending(usize::MAX).unwrap().scanned, 0);
 }
+
+#[test]
+fn a_new_detector_finds_the_same_people_again() {
+    use tessera_core::{Pass, ProviderStore};
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open_in_memory().unwrap();
+    let p1 = add_photo(&store, dir.path(), 1, "a (face-al).png", 1_000);
+    let p2 = add_photo(&store, dir.path(), 2, "b (face-al) (face-bo).png", 2_000);
+    let p3 = add_photo(&store, dir.path(), 3, "c (face-al).png", 3_000);
+    let p4 = add_photo(&store, dir.path(), 4, "d (face-bo).png", 4_000);
+
+    let detector = MockFaceDetector::new();
+    store.adopt_provider(Pass::Faces, "mock-faces").unwrap();
+    FaceIndex::new(&detector, &store)
+        .index_pending(usize::MAX)
+        .unwrap();
+    let al = store.list_people().unwrap()[0].cluster_id;
+    store.name_person(al, "Al").unwrap();
+    let first = store.faces_for(p1).unwrap()[0].id;
+    store.confirm_faces(al, Some(&[first])).unwrap();
+    let key = store.named_people().unwrap()[0].key.clone();
+
+    // A new detector: one photo at a time, so the grouping is incremental.
+    store.adopt_provider(Pass::Faces, "mock-faces-2").unwrap();
+    let pass = FaceIndex::new(&detector, &store);
+    assert_eq!(pass.pending().unwrap().len(), 4);
+    while pass.index_pending(1).unwrap().taken > 0 {}
+
+    // Al is still Al: the same cluster, key and photos, and the face the
+    // owner confirmed is still confirmed — the same row as before.
+    let named = store.named_people().unwrap();
+    assert_eq!(named.len(), 1);
+    assert_eq!(
+        (named[0].cluster_id, named[0].key.as_str()),
+        (al, key.as_str())
+    );
+    assert_eq!(store.person_photos(al).unwrap(), vec![p3, p2, p1]);
+    let carried = store.get_face(first).unwrap().unwrap();
+    assert!(carried.confirmed && !carried.earlier);
+    // Bo was never named: the new detector grouped him afresh, under a
+    // number no one held.
+    let people = store.list_people().unwrap();
+    assert_eq!(people.len(), 2);
+    let bo = people.iter().find(|p| p.cluster_id != al).unwrap();
+    assert!(bo.cluster_id > al);
+    assert_eq!(store.person_photos(bo.cluster_id).unwrap(), vec![p4, p2]);
+    assert!(store
+        .faces_for(p2)
+        .unwrap()
+        .iter()
+        .all(|f| !f.earlier && f.cluster_id.is_some()));
+}

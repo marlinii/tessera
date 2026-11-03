@@ -8,6 +8,7 @@
 mod appearance;
 mod brain;
 mod captions;
+mod carry;
 mod decode;
 mod edit;
 mod faces;

@@ -746,6 +746,54 @@ result "could not be read": those lists arrive as bare ids, and the grid
 took a missing size for an unreadable file. It now waits for a size the
 library *recorded* as missing.
 
+### 42. A new detector forgot everyone — done
+The owner's call after #41. A new face detector, or a new decoder, found
+every face again, and cleared names, confirmations and keys with them, so
+every share by person stopped. Now what the owner made of the faces is
+carried onto the faces found in the same places (`tessera-store/src/
+carry.rs`). A face the owner *shaped* — in a cluster with a name or a key,
+confirmed, or taken out of someone with "not them" — keeps its row (so
+its corrections still undo), its cluster and its confirmation; the others
+were the detector's guesses, and go. On a re-detection every template is
+emptied at once (`face.embedding` zero-length: an *earlier* face) and every
+scan made stale rather than deleted (`pass_version = 0`), so shares hold
+exactly what they held while it runs: a waiting face still counts as what
+it was, and a photo's earlier scan stands for "leaving someone out" until
+the new detector has looked. Re-scanning a photo (`put_faces_in`, now told
+the frame it looked at — migration 0030 records it on `face_scan`) pairs
+each earlier face with the new face that overlaps it most — boxes as
+fractions of each scan's frame, IoU ≥ 0.3 with one centred in the other,
+one to one — and the pair takes the new box and template. One not found
+again stays earlier, its box moved into the new frame when the frame is
+the same picture at another size, and is shown on its person's page as
+*earlier detector* for the owner to keep or take out; the Faces screen
+counts those waiting and those not found (`FaceStore::earlier_faces`).
+Photos holding earlier faces are scanned first, so the people named in
+them have their new templates before what only the new detector sees is
+grouped. A new cluster is numbered above every number a face, a name or a
+key holds (`FaceStore::max_cluster_id`), in the pass and in "not them", so
+no stranger takes the number of someone whose faces are not back yet.
+(That was already wrong before: a named person whose photos had all gone
+lost their number, and their name, to the next stranger.) The one
+exception: replacing a stand-in detector with a real one starts clean,
+since a stand-in's boxes are no one's face. The same rule applies to a new
+pass version of the same detector, photo by photo.
+
+Checked: `carry` unit tests (pairing across box conventions, neighbours,
+frames of another size and shape), store (`carry_tests.rs`, 7: new
+detector, new decoder, a face found where someone else was, undo after,
+stand-in, same detector, held numbers), the pass end to end with the mock
+(`face_pass_tests`), 50,000 photos (`perf_tests::redetection_at_50k`: the
+reset 84 ms, the next batch 35 ms, 0.07 ms a photo), and two release
+daemons with real faces on the White House photos: Obama (4 confirmed, a
+"not him"), Michelle (1 of 2 confirmed), Biden named, three shares to
+Grandma — then the Office's decoder record set back a version and the
+daemon restarted. Every face was found again by YuNet/SFace; names, keys,
+the four confirmations and "not him" carried by row; the eleven unnamed
+faces regrouped under numbers above 15; Grandma's three shares held the
+same photos to the hash; undoing the "not him" and the confirmation made
+before the re-detection worked after it.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

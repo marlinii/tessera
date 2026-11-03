@@ -2253,6 +2253,12 @@ button.danger {
   font-size: 13px;
 }
 
+.faces-carry {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .faces-state.on {
   border-color: color-mix(in srgb, var(--accent-2) 50%, var(--line));
 }
@@ -2335,6 +2341,7 @@ button.danger {
 }
 
 .person-face-img {
+  position: relative;
   display: block;
   width: 100%;
   padding: 0;
@@ -2348,6 +2355,17 @@ button.danger {
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
+}
+
+.person-face-earlier {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .person-face figcaption {

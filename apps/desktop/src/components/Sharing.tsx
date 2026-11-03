@@ -497,7 +497,7 @@ function PeopleSay({ note, people }: { note: PeopleNote; people: NamedPerson[] }
     <>
       {gone.length > 0 ? (
         <p className="share-note share-warn">
-          ⚠ This names someone the library no longer knows — faces were turned off or detected again.
+          ⚠ This names someone the library no longer knows — faces were turned off since it was shared.
           Taking them in, it sends no photos of them; leaving them out, it sends nothing at all.
           Share again to choose them anew.
         </p>

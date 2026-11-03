@@ -108,6 +108,14 @@ export function PersonFaces({
                   onClick={() => onSelect(f.photo_id)}
                 >
                   <img src={api.faceCropUrl(f.id)} alt={`A face the library thinks is ${name}`} loading="lazy" />
+                  {f.earlier ? (
+                    <span
+                      className="person-face-earlier"
+                      title="Found by the earlier detector; the new one has not found it here. ✓ keeps it, ✗ takes it out."
+                    >
+                      earlier detector
+                    </span>
+                  ) : null}
                 </button>
                 <figcaption>
                   <button
