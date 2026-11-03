@@ -180,6 +180,14 @@ export function AlbumsPanel({
           </Link>
         </>
       ) : null}
+      {people.length === 0 ? (
+        <>
+          <div className="side-h">People</div>
+          <Link to={href({ kind: 'faces' })} className={nav({ kind: 'faces' }, '')}>
+            👤 Faces
+          </Link>
+        </>
+      ) : null}
       <Section title="People" count={people.length}>
         {(limit) =>
           people.slice(0, limit).map((p) => (
@@ -196,6 +204,11 @@ export function AlbumsPanel({
       {people.length >= 2 ? (
         <Link to={href({ kind: 'circles' })} className={nav({ kind: 'circles' }, 'all')}>
           ◎ Circles →
+        </Link>
+      ) : null}
+      {people.length > 0 ? (
+        <Link to={href({ kind: 'faces' })} className={nav({ kind: 'faces' }, 'all')}>
+          Faces settings
         </Link>
       ) : null}
       <Section title="Albums" count={albums.length}>

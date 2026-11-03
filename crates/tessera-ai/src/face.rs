@@ -36,6 +36,13 @@ pub trait FaceDetector {
         1
     }
 
+    /// Cosine similarity at or above which a face joins a person's cluster.
+    /// Each embedding model has its own scale: the mock's synthetic vectors
+    /// are near-orthogonal across identities, SFace's are not.
+    fn same_person(&self) -> f32 {
+        CLUSTER_THRESHOLD
+    }
+
     /// Detect faces, returning bounds + identity embeddings.
     ///
     /// `path` accompanies the decoded pixels so lightweight implementations
@@ -215,7 +222,7 @@ where
                 .map(|(id, sum, n)| (*id, cosine(&f.embedding, sum, *n)))
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             let cluster = match best {
-                Some((id, score)) if score >= CLUSTER_THRESHOLD => id,
+                Some((id, score)) if score >= self.detector.same_person() => id,
                 _ => {
                     let id = next_id;
                     next_id += 1;

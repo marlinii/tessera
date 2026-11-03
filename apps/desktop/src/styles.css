@@ -2238,3 +2238,70 @@ button.danger {
   font-size: 12px;
   margin: 6px 0 0;
 }
+
+/* Faces: consent and the switch (Design Law 7). */
+.faces {
+  max-width: 680px;
+}
+
+.faces-state {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.faces-state.on {
+  border-color: color-mix(in srgb, var(--accent-2) 50%, var(--line));
+}
+
+.faces-warn,
+.faces-error {
+  color: #f0b35b;
+}
+
+.faces-done {
+  color: var(--accent-2);
+  font-size: 13px;
+}
+
+.faces-draft {
+  border: 1px dashed #f0b35b;
+  color: #f0b35b;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
+.faces-text {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.faces-text .faces-title {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.faces-version {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.faces-actions {
+  margin: 16px 0 0;
+}
+
+.faces-agree {
+  display: block;
+  margin: 0 0 10px;
+}
+
+button.danger {
+  border-color: #c2564f;
+  color: #f2a29c;
+}

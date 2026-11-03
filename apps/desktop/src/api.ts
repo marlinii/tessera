@@ -28,6 +28,7 @@ import type {
   Person,
   Circles,
   YouStats,
+  FacesStatus,
   PhotoDetails,
   PhotoSummary,
   Rollup,
@@ -208,6 +209,10 @@ export const api = {
     getJson(`/api/people/${id}`),
   circles: (): Promise<Circles> => getJson('/api/circles'),
   you: (): Promise<YouStats> => getJson('/api/you'),
+  faces: (): Promise<FacesStatus> => getJson('/api/faces'),
+  facesOn: (version: string): Promise<FacesStatus> =>
+    sendJson('POST', '/api/faces/consent', { version }),
+  facesOff: (): Promise<FacesStatus> => sendJson('DELETE', '/api/faces'),
   together: (a: number, b: number): Promise<{ photo_ids: number[] }> =>
     getJson(`/api/people/${a}/with/${b}`),
   namePerson: (id: number, name: string): Promise<{ status: string }> =>

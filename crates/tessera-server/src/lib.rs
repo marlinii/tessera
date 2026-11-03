@@ -8,6 +8,7 @@
 mod api;
 mod enrich;
 mod events;
+pub mod faces;
 mod mcp;
 mod passes;
 pub mod providers;

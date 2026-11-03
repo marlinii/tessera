@@ -8,7 +8,7 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use tessera_core::{
-    CaptionStore, ContentHash, Location, NewPhoto, PhotoStore, Timestamp, VaultStore,
+    CaptionStore, ContentHash, FaceStore, Location, NewPhoto, PhotoStore, Timestamp, VaultStore,
 };
 use tessera_server::{
     app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,
@@ -2575,4 +2575,115 @@ async fn a_forgotten_gem_is_no_longer_one_once_it_is_opened() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+/// Faces stay off until the owner agrees to the consent text as it reads
+/// now; agreeing starts the pass; withdrawing destroys what it made.
+#[tokio::test]
+async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
+    let dir = tempfile::tempdir().unwrap();
+    for (shade, name) in [
+        (60u8, "a (face-al).png"),
+        (120u8, "b (face-al) (face-bo).png"),
+    ] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb([shade, shade, shade]))
+            .save(dir.path().join(name))
+            .unwrap();
+    }
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    )
+    .with_face_loader(Arc::new(|| {
+        let d: Arc<dyn tessera_server::FaceDetector + Send + Sync> =
+            Arc::new(tessera_server::MockFaceDetector::new());
+        Ok(d)
+    }));
+    let mut rx = state.events.subscribe();
+    state.start_enrichment();
+    let router = app(state.clone());
+    let call = |req: Request<Body>| {
+        let router = router.clone();
+        async move {
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status();
+            (status, body_json(resp).await)
+        }
+    };
+    let json_post = |uri: &str, body: String| {
+        Request::post(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap()
+    };
+
+    let (_, j) = call(Request::get("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(j["available"], true);
+    assert_eq!(j["on"], false);
+    assert_eq!(j["consent"], serde_json::Value::Null);
+    assert!(j["text"].as_str().unwrap().contains("face template"));
+    let version = j["version"].as_str().unwrap().to_string();
+
+    // Scanned without consent: no faces.
+    let scan = format!(
+        r#"{{"path":{}}}"#,
+        serde_json::json!(dir.path().to_string_lossy())
+    );
+    call(json_post("/api/scan", scan.clone())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(store.face_count().unwrap(), 0);
+
+    // Agreeing to a stale page agrees to nothing.
+    let (status, _) = call(json_post(
+        "/api/faces/consent",
+        r#"{"version":"old"}"#.into(),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(store.face_consent().unwrap().is_none());
+
+    let (status, j) = call(json_post(
+        "/api/faces/consent",
+        format!(r#"{{"version":"{version}"}}"#),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["on"], true);
+    assert_eq!(j["consent_current"], true);
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("faces within 10s")
+            .expect("channel open");
+        if let ServerEvent::FacesComplete { faces, .. } = ev {
+            if faces > 0 {
+                break;
+            }
+        }
+    }
+    assert_eq!(store.face_count().unwrap(), 3);
+    let al = store.list_people().unwrap()[0].cluster_id;
+    call(json_post(
+        &format!("/api/people/{al}/name"),
+        r#"{"name":"Al"}"#.into(),
+    ))
+    .await;
+
+    let (status, j) = call(Request::delete("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["on"], false);
+    assert_eq!(j["deleted"]["faces"], 3);
+    assert_eq!(j["deleted"]["names"], 1);
+    assert_eq!(j["faces"], 0);
+    assert_eq!(j["people"], 0);
+    assert!(store.face_consent().unwrap().is_none());
+
+    // And it stays off: the next pass finds nothing to do.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(store.face_count().unwrap(), 0);
 }

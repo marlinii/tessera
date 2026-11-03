@@ -75,13 +75,11 @@ fn rows(st: &AppState) -> Vec<Row> {
             remedy: Remedy::Nothing,
         },
     ];
-    if let Some(faces) = st.faces.as_ref() {
+    if let Some(faces) = st.face_detector() {
         rows.push(Row {
             pass: "faces",
             provider: faces.provider().to_string(),
-            // No flag for this one: a real detector is Phase 4 work, and
-            // pretending a rebuild would fix it would be a lie.
-            remedy: Remedy::Nothing,
+            remedy: needs("--features faces", cfg!(feature = "faces")),
         });
     }
     rows
@@ -131,7 +129,7 @@ pub fn adopt(st: &AppState) {
     ];
     // Only when the owner has faces on: adopting with no detector attached
     // would throw away the face data of a library that merely turned them off.
-    if let Some(faces) = st.faces.as_ref() {
+    if let Some(faces) = st.face_detector() {
         passes.push((Pass::Faces, faces.provider().to_string()));
     }
 

@@ -380,8 +380,10 @@ import.
   old epoch stay under it; a revoked peer that kept those keys and colludes
   with the relay could read photos it had access to anyway.
 - **People in a scope.** Choosing photos by person reads the face layer,
-  which the sharing path never does (Design Law 7) — and the detector is
-  still a stand-in. A decision for when both change.
+  which the sharing path never does (Design Law 7). The detector is real
+  now (YuNet + SFace, backlog #39); choosing by person for a share is
+  still a decision, because it would let a share's scope be computed from
+  biometric data.
 - **A scope cannot be edited.** Stop sharing and share again. Editing in
   place would need to say what the peer loses, and rotate keys when it does.
 - **Counting a big scope costs a little.** About 0.1 s for a share of

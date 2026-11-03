@@ -621,7 +621,7 @@ there is no MCP tool for it. Checked on a seeded library of 474 photos
 across 2016–2025: the family, the crew (from 2019) and old friends
 settled into their own corners, and the scrubber showed the crew arrive
 and a grandparent fade. Not built: federated circles across hubs
-(Phase 5), and the detector behind it is still a stand-in.
+(Phase 5). The detector behind it became real in #39.
 
 ### 38. The library could not say what it adds up to — done
 Spec §10.6, the "you" dashboard. `InsightStore::you_stats(top)` (new
@@ -643,6 +643,44 @@ then know where the owner has been. Place names on the grid are placed
 greedily and skipped where they would collide. 232 ms at 50,000 photos
 with places and EXIF (release, `perf_tests::you_dashboard_at_50k`).
 Checked on a seeded library of 2,005 photos over ten years.
+
+### 39. Faces were a stand-in, and nothing asked before turning them on — done
+The face pass had only `MockFaceDetector`, and the daemon never attached
+one, so People, the circles and the dashboard's people were empty on a real
+library. Now `tessera-ai::YunetSfaceDetector` (feature `faces`): YuNet
+2023mar finds faces (MIT), SFace 2021dec embeds them (Apache-2.0) — chosen
+over InsightFace, whose weights are non-commercial — as ONNX on rten,
+CPU-only. The files (39 MB) download from the OpenCV zoo on first use and
+are refused unless they match pinned SHA-256s; `TESSERA_MODEL_DIR` points
+at a folder that already holds them. SFace is an old export, and
+`onnx_patch::modernize` fixes three things rten will not run, without a
+protobuf dependency: `Dropout`'s `ratio` attribute, 174 weights listed as
+graph inputs, and node names equal to the values they make. Photos are
+letterboxed into YuNet's 640² frame; faces under 36 px are skipped; each
+is aligned to the ArcFace five-point template by a least-squares
+similarity transform and embedded. On public-domain White House photos:
+60 ms a photo plus ~20 ms a face (release), one man 0.69–0.83 to himself
+across six photos, relatives at most 0.43 to each other — so "same
+person" (`FaceDetector::same_person`, new) is 0.45: an angled shot may
+start a second cluster, a daughter is never filed as her mother. On
+those ten photos: 19 faces, 14 clusters, no false merge.
+
+**Consent.** Faces run only after the owner agrees to
+`docs/faces-consent.md` in the app (`/faces`); the version recorded is a
+hash of the text, so changing a word turns faces off until it is read
+again. `GET /api/faces`, `POST /api/faces/consent {version}` (a stale
+version is refused; the models load before consent is recorded, so a
+failed download records nothing), `DELETE /api/faces` — which clears the
+detector, waits out any batch in flight (`AppState::face_pass`), then
+deletes in one transaction every face, scan, name, name correction, the
+consent and the provider record (`FaceStore::forget_faces`). The daemon
+holds a `FaceLoader` and resumes faces at start when consent is current.
+**The wording is a draft awaiting the owner**, marked so on screen.
+
+Found on the way: a re-detection — a new face provider, or a decoder
+change — renumbers clusters, and names were kept by cluster number, so
+they would have landed on strangers. Both now clear names with the faces.
+Carrying names across a re-detection by photo overlap is not built.
 
 ## Next, from this round
 

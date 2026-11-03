@@ -119,7 +119,9 @@ pub(crate) fn objects_pending(st: &AppState) -> u64 {
 /// Faces — only when the owner opted in (Design Law 7). With no detector
 /// attached this pass does not exist.
 pub(crate) fn faces(st: &AppState, batch: usize) -> FaceReport {
-    match st.faces.as_ref() {
+    let _running = st.face_pass.lock().unwrap_or_else(|e| e.into_inner());
+    // Read under the lock: withdrawal clears the detector, then waits here.
+    match st.face_detector() {
         Some(detector) => FaceIndex::new(detector.as_ref(), st.store.as_ref())
             .index_pending(batch)
             .unwrap_or_default(),
@@ -129,7 +131,7 @@ pub(crate) fn faces(st: &AppState, batch: usize) -> FaceReport {
 
 /// Photos still waiting on the face pass; always zero when faces are off.
 pub(crate) fn faces_pending(st: &AppState) -> u64 {
-    match st.faces.as_ref() {
+    match st.face_detector() {
         Some(detector) => {
             count(FaceIndex::new(detector.as_ref(), st.store.as_ref()).pending_count())
         }

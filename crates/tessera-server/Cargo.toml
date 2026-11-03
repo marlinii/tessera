@@ -39,5 +39,8 @@ moondream = ["tessera-ai/moondream"]
 # Enable the real ocrs text reader (pure Rust, small models). Off by default:
 # the daemon uses MockOcrReader for the OCR pass unless this is set.
 ocr = ["tessera-ai/ocr"]
+# Make the real face detector (YuNet + SFace) available. Even built in, it
+# runs only once the owner has consented in the app (Design Law 7).
+faces = ["tessera-ai/faces"]
 # Everything real: CLIP semantic search + Moondream captions + ocrs OCR.
 ai = ["clip", "moondream", "ocr"]
