@@ -28,7 +28,7 @@ pub mod tools;
 
 use tessera_core::{
     AlbumStore, AppearanceStore, BrainStore, CaptionStore, FaceStore, OcrStore, PhotoStore,
-    PolicyStore, TagStore, VaultStore, VectorStore,
+    PolicyStore, SuggestStore, TagStore, VaultStore, VectorStore,
 };
 
 pub use edit::{Committed, Draft, Editor, NoEditor};
@@ -140,6 +140,7 @@ pub trait Library:
     + TagStore
     + AppearanceStore
     + VaultStore
+    + SuggestStore
 {
 }
 
@@ -155,5 +156,6 @@ impl<T> Library for T where
         + TagStore
         + AppearanceStore
         + VaultStore
+        + SuggestStore
 {
 }

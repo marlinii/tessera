@@ -23,6 +23,7 @@ import { go, href, onPlaceChange, parse, type Place, type Route } from './route'
 import { ForgottenGems } from './components/ForgottenGems';
 import { OnThisDay } from './components/OnThisDay';
 import { Rescued } from './components/Rescued';
+import { Suggestions } from './components/Suggestions';
 import { PhotoGrid } from './components/PhotoGrid';
 import { Assets } from './components/Assets';
 import { Corrections } from './components/Corrections';
@@ -1008,6 +1009,7 @@ export default function App() {
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (
             <>
+              {view.kind === 'highlights' ? <Suggestions onSelect={select} /> : null}
               {view.kind === 'highlights' ? <OnThisDay onSelect={select} /> : null}
               {view.kind === 'highlights' ? <ForgottenGems onSelect={select} /> : null}
               {view.kind === 'highlights' ? <Rescued onSelect={select} /> : null}

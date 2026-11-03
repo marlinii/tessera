@@ -286,3 +286,68 @@ fn redetection_at_50k() {
     assert!(next_t.as_millis() < 200, "the next batch took {next_t:?}");
     assert!(put_t.as_millis() < 20, "a photo took {put_t:?}");
 }
+
+#[test]
+#[ignore = "perf smoke; run with --ignored"]
+fn suggestions_at_50k() {
+    use tessera_core::{BrainStore, EventKind, FaceStore, NewFace, Timestamp};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let n: u32 = 50_000;
+    let start = Timestamp::from_civil(2010, 1, 1).unwrap().0;
+    let step = (Timestamp::from_civil(2026, 1, 1).unwrap().0 - start) / i64::from(n);
+    for i in 0..n {
+        let mut p = NewPhoto::new(hash_of(i), format!("/lib/IMG_{i}.jpg"), "image/jpeg");
+        p.taken_at = Some(Timestamp(start + i64::from(i) * step));
+        let id = store.insert_photo(&p).unwrap();
+        // Two faces in every third photo, among forty people.
+        let faces: Vec<NewFace> = if i % 3 == 0 {
+            vec![
+                NewFace {
+                    bbox: "[0,0,40,40]".into(),
+                    embedding: vec![1.0],
+                },
+                NewFace {
+                    bbox: "[60,0,40,40]".into(),
+                    embedding: vec![1.0],
+                },
+            ]
+        } else {
+            Vec::new()
+        };
+        store.put_faces(id, 1, &faces).unwrap();
+    }
+    for f in store.all_face_embeddings().unwrap() {
+        store
+            .assign_cluster(f.id, (f.id.0 * 7919) % 40 + 1)
+            .unwrap();
+    }
+    for c in 1..=20 {
+        store.name_person(c, &format!("Person {c}")).unwrap();
+    }
+    for e in 0..200i64 {
+        let t = start + e * 40 * step;
+        store
+            .put_event(
+                EventKind::Trip,
+                &format!("Trip {e}"),
+                Timestamp(t),
+                Timestamp(t + 30 * step),
+                None,
+                &[],
+            )
+            .unwrap();
+    }
+    let now = Timestamp::from_civil(2026, 11, 3).unwrap();
+    let t = Instant::now();
+    let found = tessera_core::suggest::suggestions(&store, now, true, 3).unwrap();
+    let took = t.elapsed();
+    let t = Instant::now();
+    tessera_core::suggest::suggestions(&store, now, false, 3).unwrap();
+    let occasions = t.elapsed();
+    eprintln!(
+        "suggestions at {n}: {took:?} ({} offered); occasions alone {occasions:?}",
+        found.len()
+    );
+    assert_eq!(found.len(), 3);
+    assert!(took.as_millis() < 500, "suggestions took {took:?}");
+}

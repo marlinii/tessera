@@ -157,6 +157,7 @@ fn handshake_and_tool_listing() {
             "get_highlights",
             "get_on_this_day",
             "get_forgotten_gems",
+            "get_suggestions",
             "find_similar",
             // Presentation tools (spec §8.3) ship granted: they show the
             // owner their own library, on the owner's own screen.
@@ -1336,4 +1337,116 @@ fn on_this_day_reaches_back_by_year_and_keeps_the_vault_shut() {
     assert_eq!(got["years"], json!([]));
     let (failed, said) = call_tool(&server, "get_on_this_day", json!({ "date": "March 1" }));
     assert!(failed && said.as_str().unwrap().contains("MM-DD"), "{said}");
+}
+
+#[test]
+fn an_agent_is_offered_what_to_gather_and_people_only_when_granted() {
+    use tessera_core::{
+        AlbumStore, BrainStore, EventKind, FaceStore, NewFace, NewPhoto, Timestamp,
+    };
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    // Mom (1) and Grandpa (2) in seven photos together, 2015–2018; a
+    // trip of nine photos in 2019. None opened.
+    let photo = |seed: u8, at: Timestamp, people: &[i64]| {
+        let mut p = NewPhoto::new(
+            tessera_core::ContentHash::from_bytes([seed; 32]),
+            format!("/lib/{seed}.jpg"),
+            "image/jpeg",
+        );
+        p.taken_at = Some(at);
+        let id = store.insert_photo(&p).unwrap();
+        let faces: Vec<NewFace> = people
+            .iter()
+            .enumerate()
+            .map(|(i, c)| NewFace {
+                bbox: format!("[{},0,20,20]", i * 30),
+                embedding: vec![*c as f32],
+            })
+            .collect();
+        store.put_faces(id, 1, &faces).unwrap();
+        for (f, c) in store.faces_for(id).unwrap().into_iter().zip(people) {
+            store.assign_cluster(f.id, *c).unwrap();
+        }
+    };
+    for i in 0..7u8 {
+        photo(
+            100 + i,
+            Timestamp::from_civil(2015 + i64::from(i / 2), 6, 1).unwrap(),
+            &[1, 2],
+        );
+    }
+    let trip = Timestamp::from_civil(2019, 8, 10).unwrap();
+    for i in 0..9u8 {
+        photo(120 + i, Timestamp(trip.0 + i64::from(i) * 3_600_000), &[]);
+    }
+    store
+        .put_event(
+            EventKind::Trip,
+            "Trip to Fenton",
+            trip,
+            Timestamp(trip.0 + 8 * 3_600_000),
+            Some("Fenton"),
+            &[],
+        )
+        .unwrap();
+    store.name_person(1, "Mom").unwrap();
+    store.name_person(2, "Grandpa").unwrap();
+    let server = McpServer::with_agent(store, "claude");
+
+    // A read, granted: but people are the face layer's, and this agent
+    // was not let see them — so only the trip.
+    let (err, got) = call_tool(&server, "get_suggestions", json!({}));
+    assert!(!err, "{got}");
+    let titles: Vec<&str> = got["suggestions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, vec!["Trip to Fenton, August 2019"]);
+    assert!(!got.to_string().contains("Grandpa"));
+
+    // Let it see people: Mom and Grandpa come first.
+    server
+        .store()
+        .set_grant("claude", "get_person", true)
+        .unwrap();
+    let (_, got) = call_tool(&server, "get_suggestions", json!({}));
+    let first = &got["suggestions"][0];
+    // Named in the order the owner photographs them most, alike here.
+    assert_eq!(first["title"], "Grandpa & Mom");
+    assert_eq!(first["count"], 7);
+    assert_eq!(first["photos"].as_array().unwrap().len(), 6);
+    assert!(first["sentence"]
+        .as_str()
+        .unwrap()
+        .starts_with("7 photos of"));
+    let key = first["key"].as_str().unwrap().to_string();
+
+    // Answering is a write: denied until the owner grants it.
+    let (err, msg) = call_tool(
+        &server,
+        "answer_suggestion",
+        json!({ "key": key, "yes": true }),
+    );
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("permission denied"));
+    server
+        .store()
+        .set_grant("claude", "answer_suggestion", true)
+        .unwrap();
+    let (err, made) = call_tool(
+        &server,
+        "answer_suggestion",
+        json!({ "key": key, "yes": true }),
+    );
+    assert!(!err, "{made}");
+    let album = tessera_core::AlbumId(made["album"].as_i64().unwrap());
+    assert_eq!(server.store().album_photos(album).unwrap().len(), 7);
+    // On the record as the agent's, and not offered again.
+    let said = server.store().corrections_for("suggestion:").unwrap();
+    assert_eq!(said[0].user.as_deref(), Some("claude"));
+    let (_, got) = call_tool(&server, "get_suggestions", json!({}));
+    assert!(!got.to_string().contains(&key));
 }

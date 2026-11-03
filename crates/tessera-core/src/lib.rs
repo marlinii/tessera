@@ -28,6 +28,7 @@ pub mod rescue;
 pub mod share;
 pub mod source;
 pub mod store;
+pub mod suggest;
 pub mod tag;
 pub mod vault;
 pub mod vector;
@@ -69,6 +70,7 @@ pub use share::{
 };
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};
+pub use suggest::{SuggestStore, Suggestion, SuggestionKind};
 pub use tag::{NewTag, Tag, TagCount, TagSource, TagStore};
 pub use vault::{Vault, VaultContents, VaultStore};
 pub use vector::{VectorHit, VectorStore};

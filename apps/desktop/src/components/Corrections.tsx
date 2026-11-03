@@ -63,6 +63,13 @@ function sentence(c: Correction): { subject: string; said: string } {
         subject: `A face filed under ${text(before.name) ?? `person ${String(before.cluster ?? '?')}`}`,
         said: 'is not them',
       };
+    case 'suggestion':
+      return after.dismissed === true
+        ? { subject: `The suggestion “${text(after.title) ?? key}”`, said: 'is not wanted' }
+        : {
+            subject: `The suggestion “${text(after.title) ?? key}”`,
+            said: 'is taken — its album made (undoing takes its photos back out)',
+          };
     case 'rescue':
       return after.dismissed === true
         ? { subject: `The photo in screenshot #${key}`, said: 'is not a photo worth keeping' }

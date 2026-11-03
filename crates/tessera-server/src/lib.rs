@@ -18,6 +18,7 @@ mod rescue;
 mod share_api;
 mod state;
 mod stories;
+mod suggestions;
 mod watch;
 mod workshop;
 

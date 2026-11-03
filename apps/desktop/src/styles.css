@@ -2463,3 +2463,25 @@ button.danger {
   font-size: 12px;
   color: var(--accent-2);
 }
+
+.suggestion {
+  margin: 0 0 14px;
+}
+
+.suggestion-say {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.suggestion-more {
+  align-self: center;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.suggestion-acts {
+  display: flex;
+  gap: 6px;
+  padding-top: 6px;
+}

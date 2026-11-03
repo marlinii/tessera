@@ -22,6 +22,7 @@ mod rescue;
 mod share;
 mod sources;
 mod sqlite;
+mod suggest;
 mod tags;
 mod vault;
 mod vectors;
