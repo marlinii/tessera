@@ -190,6 +190,11 @@ export function AlbumsPanel({
           ))
         }
       </Section>
+      {people.length >= 2 ? (
+        <Link to={href({ kind: 'circles' })} className={nav({ kind: 'circles' }, 'all')}>
+          ◎ Circles →
+        </Link>
+      ) : null}
       <Section title="Albums" count={albums.length}>
         {(limit) =>
           albums.slice(0, limit).map((a) => (

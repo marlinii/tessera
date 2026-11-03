@@ -2,8 +2,11 @@
 //! anonymous clusters, and person labels (Design Law 7).
 
 use rusqlite::params;
+use std::collections::HashMap;
+
 use tessera_core::{
-    Error, Face, FaceCluster, FaceEmbedding, FaceId, FaceStore, NewFace, PhotoId, Result, Timestamp,
+    CirclePerson, CircleTie, Circles, Error, Face, FaceCluster, FaceEmbedding, FaceId, FaceStore,
+    NewFace, PhotoId, Result, Timestamp, YearCount,
 };
 
 use crate::sqlite::SqliteStore;
@@ -206,6 +209,134 @@ impl FaceStore for SqliteStore {
             out.push(PhotoId(r.map_err(Error::storage)?));
         }
         Ok(out)
+    }
+
+    fn circles(&self, limit: usize, min_photos: u64) -> Result<Circles> {
+        let visible = self.visible("ph");
+        // Photos per person per capture year; an undated photo counts toward
+        // the total and no year.
+        let per_year: Vec<(i64, Option<String>, Option<i32>, i64)> = {
+            let conn = self.lock();
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT f.cluster_id, p.display_name,
+                            CAST(strftime('%Y', ph.taken_at / 1000, 'unixepoch') AS INTEGER),
+                            COUNT(DISTINCT ph.id)
+                     FROM face f
+                     JOIN photo ph ON ph.id = f.photo_id
+                     LEFT JOIN person p ON p.cluster_id = f.cluster_id
+                     WHERE f.cluster_id IS NOT NULL
+                       AND ph.status = 'active' AND {visible}
+                     GROUP BY 1, 3"
+                ))
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .map_err(Error::storage)?;
+            rows.collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+
+        let mut people: HashMap<i64, CirclePerson> = HashMap::new();
+        for (cluster, name, year, n) in per_year {
+            let person = people.entry(cluster).or_insert_with(|| CirclePerson {
+                cluster_id: cluster,
+                display_name: name,
+                photos: 0,
+                years: Vec::new(),
+            });
+            person.photos += n as u64;
+            if let Some(year) = year {
+                person.years.push(YearCount {
+                    year,
+                    photos: n as u64,
+                });
+            }
+        }
+        let mut people: Vec<CirclePerson> = people
+            .into_values()
+            .filter(|p| p.photos >= min_photos.max(1))
+            .collect();
+        people.sort_by_key(|p| (std::cmp::Reverse(p.photos), p.cluster_id));
+        people.truncate(limit);
+        for p in &mut people {
+            p.years.sort_by_key(|y| y.year);
+        }
+        if people.len() < 2 {
+            return Ok(Circles {
+                people,
+                ties: Vec::new(),
+            });
+        }
+
+        // Shared photos per pair per year, among the people kept. The ids
+        // are clusters this store numbered, so the list is formatted in.
+        let ids: Vec<String> = people.iter().map(|p| p.cluster_id.to_string()).collect();
+        let ids = ids.join(",");
+        let per_pair: Vec<(i64, i64, Option<i32>, i64)> = {
+            let conn = self.lock();
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT f1.cluster_id, f2.cluster_id,
+                            CAST(strftime('%Y', ph.taken_at / 1000, 'unixepoch') AS INTEGER),
+                            COUNT(DISTINCT ph.id)
+                     FROM face f1
+                     JOIN face f2 ON f2.photo_id = f1.photo_id
+                                 AND f2.cluster_id > f1.cluster_id
+                     JOIN photo ph ON ph.id = f1.photo_id
+                     WHERE f1.cluster_id IN ({ids}) AND f2.cluster_id IN ({ids})
+                       AND ph.status = 'active' AND {visible}
+                     GROUP BY 1, 2, 3"
+                ))
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                .map_err(Error::storage)?;
+            rows.collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+        let mut ties: HashMap<(i64, i64), CircleTie> = HashMap::new();
+        for (a, b, year, n) in per_pair {
+            let tie = ties.entry((a, b)).or_insert_with(|| CircleTie {
+                a,
+                b,
+                photos: 0,
+                years: Vec::new(),
+            });
+            tie.photos += n as u64;
+            if let Some(year) = year {
+                tie.years.push(YearCount {
+                    year,
+                    photos: n as u64,
+                });
+            }
+        }
+        let mut ties: Vec<CircleTie> = ties.into_values().collect();
+        ties.sort_by_key(|t| (std::cmp::Reverse(t.photos), t.a, t.b));
+        for t in &mut ties {
+            t.years.sort_by_key(|y| y.year);
+        }
+        Ok(Circles { people, ties })
+    }
+
+    fn photos_together(&self, a: i64, b: i64) -> Result<Vec<PhotoId>> {
+        let visible = self.visible("p");
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT DISTINCT p.id FROM face f1
+                     JOIN face f2 ON f2.photo_id = f1.photo_id AND f2.cluster_id = ?2
+                     JOIN photo p ON p.id = f1.photo_id
+                     WHERE f1.cluster_id = ?1 AND p.status = 'active' AND {visible}
+                     ORDER BY p.taken_at DESC, p.id DESC"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map(params![a, b], |r| r.get::<_, i64>(0))
+            .map_err(Error::storage)?;
+        rows.map(|r| r.map(PhotoId))
+            .collect::<rusqlite::Result<_>>()
+            .map_err(Error::storage)
     }
 
     fn name_person(&self, cluster: i64, name: &str) -> Result<()> {

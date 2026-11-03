@@ -36,6 +36,7 @@ import { Agents } from './components/Agents';
 import { Comparison } from './components/Comparison';
 import { EditDraft } from './components/EditDraft';
 import { Graph } from './components/Graph';
+import { Circles } from './components/Circles';
 
 type View =
   | { kind: 'timeline' }
@@ -44,6 +45,9 @@ type View =
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
   | { kind: 'person'; person: Person }
+  // The circles (spec §10.3), and a tie in them: two people's photos together.
+  | { kind: 'circles' }
+  | { kind: 'together'; a: number; b: number }
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
@@ -387,6 +391,22 @@ export default function App() {
         case 'person':
           openPersonById(route.id);
           break;
+        case 'circles':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'circles' });
+          break;
+        case 'together': {
+          const { a, b } = route;
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'together', a, b });
+          api
+            .together(a, b)
+            .then((res) => setPhotos(res.photo_ids.map((pid) => ({ id: pid }))))
+            .catch(() => undefined);
+          break;
+        }
         case 'asset':
           openAssetById(route.id);
           break;
@@ -677,6 +697,13 @@ export default function App() {
         return view.event.title;
       case 'person':
         return view.person.display_name ?? `Person ${view.person.cluster_id}`;
+      case 'circles':
+        return 'Circles';
+      case 'together': {
+        const name = (id: number): string =>
+          people.find((p) => p.cluster_id === id)?.display_name ?? `Person ${id}`;
+        return `${name(view.a)} & ${name(view.b)}`;
+      }
       case 'album':
         return view.album.name;
       case 'assets':
@@ -832,6 +859,12 @@ export default function App() {
               <button type="submit">Save</button>
             </form>
           ) : null}
+          {view.kind === 'together' ? (
+            <p className="event-summary">
+              {photos.length} {photos.length === 1 ? 'photo' : 'photos'} of the two of them
+              together, newest first. <Link to={href({ kind: 'circles' })}>Back to the circles</Link>
+            </p>
+          ) : null}
           {view.kind === 'asset' ? (
             <>
               <p className="event-summary">
@@ -888,6 +921,8 @@ export default function App() {
             <Agents />
           ) : view.kind === 'comparison' ? (
             <Comparison photoIds={view.photoIds} onSelect={select} />
+          ) : view.kind === 'circles' ? (
+            <Circles />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (

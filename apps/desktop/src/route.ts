@@ -20,6 +20,9 @@ export type Route =
   | { kind: 'vaults' }
   | { kind: 'sharing' }
   | { kind: 'unreadable' }
+  // The circles (spec §10.3), and a tie in them opened: two people together.
+  | { kind: 'circles' }
+  | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
   | { kind: 'event'; id: number }
@@ -41,7 +44,7 @@ function id(segment: string | undefined): number | null {
 /** Read a URL into a place in the app. Anything unrecognised is the timeline. */
 export function parse(url: string = window.location.href): Place {
   const u = new URL(url, window.location.origin);
-  const [head, tail] = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
+  const [head, tail, third] = u.pathname.replace(/^\/+|\/+$/g, '').split('/');
   const photo = id(u.searchParams.get('photo') ?? undefined);
   const route = ((): Route => {
     switch (head) {
@@ -61,6 +64,13 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'sharing' };
       case 'unreadable':
         return { kind: 'unreadable' };
+      case 'circles':
+        return { kind: 'circles' };
+      case 'together': {
+        const a = id(tail);
+        const b = id(third);
+        return a === null || b === null ? { kind: 'circles' } : { kind: 'together', a, b };
+      }
       case 'search': {
         const query = u.searchParams.get('q') ?? '';
         return query
@@ -97,6 +107,8 @@ export function href(route: Route, photo: number | null = null): string {
     case 'person':
     case 'asset':
       return `/${route.kind}/${route.id}${query}`;
+    case 'together':
+      return `/together/${route.a}/${route.b}${query}`;
     default:
       return `/${route.kind}${query}`;
   }
@@ -106,6 +118,7 @@ export function href(route: Route, photo: number | null = null): string {
 export function same(a: Route, b: Route): boolean {
   if (a.kind !== b.kind) return false;
   if ('id' in a && 'id' in b) return a.id === b.id;
+  if (a.kind === 'together' && b.kind === 'together') return a.a === b.a && a.b === b.b;
   if (a.kind === 'search' && b.kind === 'search') return a.query === b.query && a.semantic === b.semantic;
   return true;
 }
