@@ -11,6 +11,7 @@ mod captions;
 mod decode;
 mod edit;
 mod faces;
+mod insight;
 mod jobs;
 mod migrations;
 mod ocr;

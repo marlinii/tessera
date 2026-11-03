@@ -17,6 +17,7 @@ pub mod edit;
 pub mod error;
 pub mod face;
 pub mod hash;
+pub mod insight;
 pub mod job;
 pub mod model;
 pub mod ocr;
@@ -47,6 +48,9 @@ pub use face::{
     YearCount,
 };
 pub use hash::{ContentHash, Phash};
+pub use insight::{
+    CountryCount, DeviceCount, GeoBin, InsightStore, MonthCount, PlaceCount, YouStats,
+};
 pub use job::{Job, JobId, JobState, JobStore};
 pub use model::{
     Album, AlbumId, AlbumKind, Device, DeviceId, ExifEntry, Location, NewAlbum, NewPhoto, Photo,

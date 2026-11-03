@@ -100,6 +100,9 @@ export function AlbumsPanel({
       <Link to={href({ kind: 'highlights' })} className={nav({ kind: 'highlights' }, '')}>
         ✨ Highlights
       </Link>
+      <Link to={href({ kind: 'you' })} className={nav({ kind: 'you' }, '')}>
+        📊 You
+      </Link>
       <Link to={href({ kind: 'agents' })} className={nav({ kind: 'agents' }, '')}>
         🔑 Agents
       </Link>

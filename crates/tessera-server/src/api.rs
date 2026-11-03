@@ -17,8 +17,8 @@ use tower_http::cors::CorsLayer;
 use tessera_ai::{RollupEngine, SemanticIndex};
 use tessera_core::{
     Album, AlbumId, AlbumStore, AppearanceStore, BrainStore, CaptionStore, EditStore,
-    Event as BrainEvent, EventId, FaceStore, NewAlbum, OcrStore, Photo, PhotoId, PhotoStore,
-    PolicyStore, RollupScope, SourceStore, TagStore, Timestamp, VaultStore,
+    Event as BrainEvent, EventId, FaceStore, InsightStore, NewAlbum, OcrStore, Photo, PhotoId,
+    PhotoStore, PolicyStore, RollupScope, SourceStore, TagStore, Timestamp, VaultStore,
 };
 use tessera_index::{Indexer, Progress};
 
@@ -100,6 +100,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/people/:id/name", post(name_person))
         .route("/api/people/:a/with/:b", get(people_together))
         .route("/api/circles", get(circles))
+        .route("/api/you", get(you))
         .route(
             "/mcp",
             post(crate::mcp::post)
@@ -1009,6 +1010,23 @@ async fn circles(
     let min_photos = query.min_photos.unwrap_or(2);
     let circles = blocking(move || store.circles(limit, min_photos)).await?;
     Ok(Json(json!(circles)))
+}
+
+/// The "you" dashboard (spec §10.6): photos a month, the places returned to,
+/// the cameras carried, where the owner has been — and, from the opt-in face
+/// layer, who they photograph most. Counts only, for the owner's own screen.
+async fn you(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let (stats, people) = blocking(move || {
+        let stats = store.you_stats(10)?;
+        let mut people = store.list_people()?;
+        people.truncate(8);
+        Ok((stats, people))
+    })
+    .await?;
+    let mut out = json!(stats);
+    out["people"] = json!(people);
+    Ok(Json(out))
 }
 
 /// Clicking a tie: the photos with both people in them.

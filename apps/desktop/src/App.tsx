@@ -37,6 +37,7 @@ import { Comparison } from './components/Comparison';
 import { EditDraft } from './components/EditDraft';
 import { Graph } from './components/Graph';
 import { Circles } from './components/Circles';
+import { You } from './components/You';
 
 type View =
   | { kind: 'timeline' }
@@ -48,6 +49,8 @@ type View =
   // The circles (spec §10.3), and a tie in them: two people's photos together.
   | { kind: 'circles' }
   | { kind: 'together'; a: number; b: number }
+  // The library read back as a life in numbers (spec §10.6).
+  | { kind: 'you' }
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
@@ -396,6 +399,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'circles' });
           break;
+        case 'you':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'you' });
+          break;
         case 'together': {
           const { a, b } = route;
           setPhotos([]);
@@ -699,6 +707,8 @@ export default function App() {
         return view.person.display_name ?? `Person ${view.person.cluster_id}`;
       case 'circles':
         return 'Circles';
+      case 'you':
+        return 'You, in numbers';
       case 'together': {
         const name = (id: number): string =>
           people.find((p) => p.cluster_id === id)?.display_name ?? `Person ${id}`;
@@ -923,6 +933,8 @@ export default function App() {
             <Comparison photoIds={view.photoIds} onSelect={select} />
           ) : view.kind === 'circles' ? (
             <Circles />
+          ) : view.kind === 'you' ? (
+            <You />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (

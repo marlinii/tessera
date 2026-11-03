@@ -22,6 +22,8 @@ export type Route =
   | { kind: 'unreadable' }
   // The circles (spec §10.3), and a tie in them opened: two people together.
   | { kind: 'circles' }
+  // The "you" dashboard (spec §10.6).
+  | { kind: 'you' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -66,6 +68,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'unreadable' };
       case 'circles':
         return { kind: 'circles' };
+      case 'you':
+        return { kind: 'you' };
       case 'together': {
         const a = id(tail);
         const b = id(third);

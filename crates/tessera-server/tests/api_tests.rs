@@ -917,6 +917,13 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     let j = get(format!("/api/people/{al}/with/{bo}")).await;
     assert_eq!(j["photo_ids"].as_array().unwrap().len(), 1);
 
+    // The dashboard: three undated, unplaced pngs, and Al most photographed.
+    let j = get("/api/you".into()).await;
+    assert_eq!(j["photos"], 3);
+    assert_eq!(j["dated"], 0);
+    assert!(j["months"].as_array().unwrap().is_empty());
+    assert_eq!(j["people"][0]["display_name"], "Al");
+
     // Renamed twice more, then taken back out of order. The label is always
     // the last name still on record — never the `before` of whatever was
     // undone — and with none left the person is anonymous again.

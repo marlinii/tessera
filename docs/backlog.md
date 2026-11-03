@@ -623,6 +623,27 @@ settled into their own corners, and the scrubber showed the crew arrive
 and a grandparent fade. Not built: federated circles across hubs
 (Phase 5), and the detector behind it is still a stand-in.
 
+### 38. The library could not say what it adds up to — done
+Spec §10.6, the "you" dashboard. `InsightStore::you_stats(top)` (new
+`tessera-core::insight`) reads, in one call over active photos outside a
+locked vault: totals and the span of years; photos a month; the places
+returned to most — ranked by distinct days, not photos, so three visits
+beat one busy afternoon — with each place's years and mean position;
+countries; cameras and phones from EXIF `Make`/`Model`, cleaned of the
+reader's quotes and merged ("Apple iPhone 13", not `"Apple" "iPhone 13"`;
+"NIKON D750", not "NIKON CORPORATION NIKON D750") with first and last
+use; and a quarter-degree travel grid. `GET /api/you` adds the eight
+most-photographed people from the opt-in face layer. The screen (`/you`,
+in the sidebar under Highlights): four stat tiles, a bar a month with a
+hover readout, places and people as aligned bar rows linking to a search
+and to the person, a device history drawn as spans across the years,
+and the travel grid on plain latitude/longitude fitted to the data —
+no basemap, because tiles would have to come from a server that would
+then know where the owner has been. Place names on the grid are placed
+greedily and skipped where they would collide. 232 ms at 50,000 photos
+with places and EXIF (release, `perf_tests::you_dashboard_at_50k`).
+Checked on a seeded library of 2,005 photos over ten years.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

@@ -2057,3 +2057,184 @@ button.danger {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* The "you" dashboard (spec §10.6). */
+.you {
+  max-width: 860px;
+}
+
+.you section {
+  margin: 0 0 26px;
+}
+
+.you h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 10px;
+}
+
+.you-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 0 0 26px;
+}
+
+.you-tile {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.you-value {
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.you-muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.you-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 0 28px;
+}
+
+.you-chart {
+  position: relative;
+}
+
+.you-chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.you-bar {
+  fill: var(--accent);
+}
+
+.you-hit {
+  fill: transparent;
+}
+
+.you-chart g:hover > .you-hit {
+  fill: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.you-grid {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.you-baseline {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.you-axis {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.you-label {
+  fill: var(--text);
+  font-size: 12px;
+}
+
+.you-map {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+
+.you-dot {
+  fill: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.you-dot:hover {
+  fill: var(--accent);
+}
+
+.you-place {
+  fill: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-width: 3px;
+}
+
+.you-tip {
+  position: absolute;
+  transform: translate(12px, -110%);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.you-rows {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) minmax(60px, 1fr) max-content;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+
+/* One grid for the whole list, so every row's bar starts and ends together. */
+.you-rows li {
+  display: contents;
+}
+
+.you-rows a {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.you-track {
+  height: 8px;
+  background: var(--panel-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.you-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+.you-num {
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.you-caption {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 6px 0 0;
+}
