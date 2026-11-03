@@ -80,6 +80,9 @@ pub struct AppState {
     pub hub: Arc<std::sync::OnceLock<Arc<tessera_share::Hub<SqliteStore>>>>,
     /// The loop that keeps the relay current, and what it last did.
     pub relay: crate::relay_sync::RelayHandle,
+    /// Where photographs rescued from screenshots are written (spec §10.4):
+    /// with the library, never in the owner's photo folders.
+    pub rescued_dir: std::path::PathBuf,
 }
 
 impl AppState {
@@ -121,6 +124,7 @@ impl AppState {
             face_pass: Arc::default(),
             hub: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
+            rescued_dir: std::env::temp_dir().join("tessera-rescued"),
         }
     }
 
@@ -177,6 +181,12 @@ impl AppState {
         if let Some(enricher) = self.enricher.get() {
             enricher.nudge();
         }
+    }
+
+    /// Write rescued photographs into the library's own storage.
+    pub fn with_rescued(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.rescued_dir = dir.into();
+        self
     }
 
     /// Point the editing surface at the library's own storage.

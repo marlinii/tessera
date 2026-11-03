@@ -24,6 +24,7 @@ pub mod ocr;
 pub mod policy;
 pub mod provider;
 pub mod quality;
+pub mod rescue;
 pub mod share;
 pub mod source;
 pub mod store;
@@ -60,6 +61,7 @@ pub use ocr::{NewOcrRegion, OcrRegion, OcrStore, PlaceReading, StoredPlaceReadin
 pub use policy::{vault_grant, AgentSummary, AuditEntry, Grant, PolicyStore, VAULT_GRANT_PREFIX};
 pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
+pub use rescue::{Rescuable, Rescue, RescueStore};
 pub use share::{
     ContentLevel, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, PendingRemoval, RelayBlob,
     RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Scope, ScopePerson,

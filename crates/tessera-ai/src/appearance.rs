@@ -21,7 +21,7 @@ use std::path::Path;
 use image::imageops::FilterType;
 use image::DynamicImage;
 use tessera_core::{
-    AppearanceStore, MediaKind, NewAppearance, OcrStore, PhotoId, PhotoStore, Result,
+    AppearanceStore, MediaKind, NewAppearance, OcrStore, PhotoId, PhotoStore, RescueStore, Result,
     SensitivityTier, Swatch,
 };
 // The free tier already knows how to measure focus and exposure (spec §6
@@ -139,7 +139,8 @@ pub trait AppearanceAnalyzer {
         // 2: focus and size now come from the original's own measurements, so
         // the pass can read colour from a thumbnail. Every stored analysis
         // was made the other way and is redone.
-        2
+        // 3: a screenshot is searched for a photograph to rescue (§10.4).
+        3
     }
 
     /// Analyze one image, given the facts earlier passes found.
@@ -457,6 +458,8 @@ pub struct AppearanceReport {
     pub analyzed: u64,
     /// Photos classified as screenshots.
     pub screenshots: u64,
+    /// Screenshots found to hold a photograph worth rescuing (§10.4).
+    pub rescuable: u64,
     /// Photos classified as documents.
     pub documents: u64,
     /// Photos auto-promoted to the `sensitive` tier (spec §9.1).
@@ -476,7 +479,7 @@ pub struct AppearanceIndex<'a, A: ?Sized, S> {
 impl<'a, A, S> AppearanceIndex<'a, A, S>
 where
     A: AppearanceAnalyzer + ?Sized,
-    S: PhotoStore + AppearanceStore + OcrStore,
+    S: PhotoStore + AppearanceStore + OcrStore + RescueStore,
 {
     /// Create the appearance pass over `analyzer` and `store`.
     pub fn new(analyzer: &'a A, store: &'a S) -> Self {
@@ -542,6 +545,7 @@ where
             let small = self
                 .thumbnails
                 .and_then(|cache| cache.load(&photo.content_hash));
+            let reduced = small.is_some();
             let image = match small {
                 Some(image) => image,
                 None => match tessera_index::decode::open(Path::new(&photo.file_path)) {
@@ -567,6 +571,23 @@ where
                 .analyzer
                 .analyze(Path::new(&photo.file_path), &image, signals)?;
             self.store.put_appearance(id, version, &appearance)?;
+
+            // A screenshot may hold a photograph worth keeping on its own
+            // (§10.4). Looked for in the original: a thumbnail's fills are
+            // no longer exactly flat, and flat is what tells chrome apart.
+            if appearance.kind == MediaKind::Screenshot {
+                let original = if reduced {
+                    tessera_index::decode::open(Path::new(&photo.file_path)).ok()
+                } else {
+                    None
+                };
+                if let Some(within) =
+                    crate::rescue::photo_within(original.as_ref().unwrap_or(&image))
+                {
+                    self.store.put_photo_within(id, within)?;
+                    report.rescuable += 1;
+                }
+            }
 
             report.analyzed += 1;
             match appearance.kind {

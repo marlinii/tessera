@@ -137,7 +137,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     // Drafts and committed edits live with the library, never in the owner's
     // photo folders (spec §8.3).
-    .with_workshop(library_root.join("tessera-edits"));
+    .with_workshop(library_root.join("tessera-edits"))
+    // So do photographs rescued from screenshots (spec §10.4).
+    .with_rescued(library_root.join("rescued"));
 
     // The real face detector, when this build has one. It is only *able* to
     // run here: nothing loads until the owner has agreed to the consent text
