@@ -3,6 +3,7 @@
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{DecodeFailure, DecodeStore, Error, PhotoId, Result, Timestamp};
 
+use crate::carry;
 use crate::sqlite::SqliteStore;
 
 fn map_failure(row: &Row) -> rusqlite::Result<DecodeFailure> {
@@ -71,9 +72,13 @@ impl DecodeStore for SqliteStore {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;
         // Only the derived layers. Photos, albums, corrections, grants and
-        // everything the owner or an agent decided stay exactly as they are —
-        // except names given to faces, which mean nothing once the faces
-        // they were given to are detected again under new numbers.
+        // everything the owner or an agent decided stay exactly as they are.
+        // Faces are found again, and what the owner made of them — names,
+        // confirmations, "not them" — is carried onto the faces found in the
+        // same places (`carry`).
+        for statement in carry::faces_again() {
+            tx.execute(&statement, []).map_err(Error::storage)?;
+        }
         for statement in [
             "DELETE FROM embedding",
             "DELETE FROM ocr_text",
@@ -83,15 +88,6 @@ impl DecodeStore for SqliteStore {
             "DELETE FROM tag WHERE source = 'ai'",
             "DELETE FROM object_scan",
             "DELETE FROM caption",
-            "DELETE FROM face",
-            "DELETE FROM face_scan",
-            // Re-detected faces are clustered afresh, so a name kept by
-            // cluster number would land on a stranger.
-            "DELETE FROM person",
-            "DELETE FROM person_key",
-            "DELETE FROM correction WHERE target LIKE 'person:%'",
-            "DELETE FROM correction WHERE target LIKE 'faces:%'",
-            "DELETE FROM correction WHERE target LIKE 'face:%'",
             "DELETE FROM decode_failure",
         ] {
             tx.execute(statement, []).map_err(Error::storage)?;

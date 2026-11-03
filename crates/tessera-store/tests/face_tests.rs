@@ -75,12 +75,22 @@ fn faces_roundtrip_cluster_and_label() {
     let people = store.list_people().unwrap();
     assert_eq!(people[0].display_name.as_deref(), Some("Alice"));
 
-    // A rescan replaces the photo's faces (they return unclustered).
+    // A rescan replaces what the detector alone made of the photo: the
+    // unnamed face goes, and what it finds now returns unclustered. Alice's
+    // face, not found again where it was, is kept — earlier, with no
+    // template, still hers.
     store
-        .put_faces(p2, 2, &[face("[9,9,10,10]", &[0.5, 0.5])])
+        .put_faces(p2, 2, &[face("[30,30,10,10]", &[0.5, 0.5])])
         .unwrap();
-    assert_eq!(store.faces_for(p2).unwrap().len(), 1);
-    assert!(store.faces_for(p2).unwrap()[0].cluster_id.is_none());
+    let after = store.faces_for(p2).unwrap();
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().any(|f| f.cluster_id == Some(1) && f.earlier));
+    assert!(after.iter().any(|f| f.cluster_id.is_none() && !f.earlier));
+    assert!(store
+        .all_face_embeddings()
+        .unwrap()
+        .iter()
+        .all(|f| !f.embedding.is_empty()));
 }
 
 #[test]

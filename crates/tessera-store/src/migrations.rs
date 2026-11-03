@@ -93,6 +93,9 @@ const MIGRATIONS: &[&str] = &[
     // v29 — people in a share's scope: confirmed faces and stable person
     //       keys (§9.2, Design Law 7).
     include_str!("sql/0029_people_in_scope.sql"),
+    // v30 — the frame each face scan looked at, so people are carried
+    //       across a re-detection by where their faces are (§6 Pass 2).
+    include_str!("sql/0030_faces_carry_over.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

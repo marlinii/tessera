@@ -34,6 +34,13 @@ pub struct Face {
     /// faces take a photo into a share by person, unless the owner chose
     /// otherwise for that share.
     pub confirmed: bool,
+    /// Found by an earlier detector, and not (yet) by this one: kept for
+    /// what the owner made of it — whose it is, whether they confirmed it —
+    /// with no template. Faces are detected again when the detector or the
+    /// decoder changes; until the new one reaches this photo, every face
+    /// the owner had shaped is like this, and if it never finds this one,
+    /// it stays so for the owner to judge.
+    pub earlier: bool,
 }
 
 /// A face to store, produced by the detector.
@@ -92,6 +99,16 @@ pub struct Merged {
     pub faces: Vec<i64>,
     /// The sharing keys that moved with them.
     pub keys: Vec<String>,
+}
+
+/// Faces kept from an earlier detector, with no template (see
+/// [`Face::earlier`]).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct EarlierFaces {
+    /// In photos the current detector has not looked at yet.
+    pub waiting: u64,
+    /// In photos it has looked at, where it did not find them.
+    pub not_found: u64,
 }
 
 /// The owner's recorded agreement to the face pass (Design Law 7, and the
@@ -168,9 +185,31 @@ pub struct YearCount {
 /// cross-photo structure, and a vaulted photo surfacing through a person's
 /// photo list would leak what the vault hides (Design Law 6).
 pub trait FaceStore {
-    /// Record a completed scan of `photo` at `pass_version`, replacing any
-    /// previously stored faces (they return unclustered).
-    fn put_faces(&self, photo: PhotoId, pass_version: i64, faces: &[NewFace]) -> Result<()>;
+    /// Record a completed scan of `photo` at `pass_version` with no frame
+    /// size; see [`FaceStore::put_faces_in`].
+    fn put_faces(&self, photo: PhotoId, pass_version: i64, faces: &[NewFace]) -> Result<()> {
+        self.put_faces_in(photo, pass_version, None, faces)
+    }
+
+    /// Record a completed scan of `photo` at `pass_version`, made of the
+    /// image as decoded at `frame` (width, height) pixels — the space the
+    /// boxes are in — replacing what an earlier scan of it found.
+    ///
+    /// **What the owner made of the earlier faces is carried**, onto the new
+    /// face at the same place in the frame: a face of someone named (or
+    /// once named, so a share may still name them), a confirmed face, a
+    /// face the owner took out of someone. Such a face keeps its id — so
+    /// its corrections still undo — its cluster and its confirmation, and
+    /// takes the new box and template. One the new scan does not find stays
+    /// as an [`Face::earlier`] face, without a template. Every other earlier
+    /// face goes, and what is new returns unclustered.
+    fn put_faces_in(
+        &self,
+        photo: PhotoId,
+        pass_version: i64,
+        frame: Option<(u32, u32)>,
+        faces: &[NewFace],
+    ) -> Result<()>;
 
     /// The stored faces for a photo.
     fn faces_for(&self, photo: PhotoId) -> Result<Vec<Face>>;
@@ -182,8 +221,15 @@ pub trait FaceStore {
     /// How many photos that is — without building the list.
     fn count_photos_needing_faces(&self, pass_version: i64) -> Result<u64>;
 
-    /// Every stored face with its embedding and assignment (clustering input).
+    /// Every stored face with a template, its embedding and assignment
+    /// (clustering input). [`Face::earlier`] faces have none, and are not
+    /// in it.
     fn all_face_embeddings(&self) -> Result<Vec<FaceEmbedding>>;
+
+    /// The highest cluster number in use or held: by a face, by a name, or
+    /// by a sharing key. A new cluster is numbered above it, so it never
+    /// takes the number of someone whose faces are, for now, not there.
+    fn max_cluster_id(&self) -> Result<i64>;
 
     /// Assign a face to a cluster.
     fn assign_cluster(&self, face: FaceId, cluster: i64) -> Result<()>;
@@ -252,6 +298,10 @@ pub trait FaceStore {
 
     /// Total stored faces.
     fn face_count(&self) -> Result<u64>;
+
+    /// Faces kept from an earlier detector: how many wait for the detector
+    /// at `pass_version` to reach their photo, and how many it did not find.
+    fn earlier_faces(&self, pass_version: i64) -> Result<EarlierFaces>;
 
     /// The owner's consent to the face pass, if they have given it.
     fn face_consent(&self) -> Result<Option<FaceConsent>>;

@@ -809,7 +809,7 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         match store.scope_person(key)? {
             None => {
                 return Err(invalid(
-                    "that person is no longer known — faces were turned off or detected again",
+                    "that person is no longer known — faces were turned off since they were chosen",
                 ))
             }
             Some(p) if p.name.is_none() => {

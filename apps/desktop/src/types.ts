@@ -292,6 +292,11 @@ export interface FacesStatus {
   people: number;
   /** Live shares that choose photos by person. */
   person_shares: { taking_in: number; leaving_out: number };
+  /**
+   * Faces carried from an earlier detector, kept with their people: waiting
+   * for this one to reach their photos, or not found by it.
+   */
+  earlier: { waiting: number; not_found: number };
   /** Present after turning faces off: what was destroyed. */
   deleted?: { faces: number; names: number };
 }
@@ -569,6 +574,8 @@ export interface PersonFace {
   bbox: string;
   cluster_id: number | null;
   confirmed: boolean;
+  /** Found by an earlier detector, not (yet) by this one; kept with its person. */
+  earlier: boolean;
 }
 
 /** What a share holds: any `include`, less any `exclude` (spec §9.2). */

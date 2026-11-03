@@ -214,3 +214,75 @@ fn person_scopes_at_50k() {
         "leaving a person out: {leave_t:?}"
     );
 }
+
+#[test]
+#[ignore = "perf smoke; run with --ignored"]
+fn redetection_at_50k() {
+    use tessera_core::{FaceStore, NewFace, Pass, ProviderStore};
+    let store = SqliteStore::open_in_memory().unwrap();
+    store.adopt_provider(Pass::Faces, "detector-a").unwrap();
+    let n: u32 = 50_000;
+    let mut ids = Vec::new();
+    for i in 0..n {
+        let p = NewPhoto::new(hash_of(i), format!("/lib/IMG_{i}.jpg"), "image/jpeg");
+        let id = store.insert_photo(&p).unwrap();
+        // Two faces in every other photo, among forty people; ten named.
+        let faces: Vec<NewFace> = if i % 2 == 0 {
+            vec![
+                NewFace {
+                    bbox: "[100,100,40,40]".into(),
+                    embedding: vec![1.0; 128],
+                },
+                NewFace {
+                    bbox: "[300,100,40,40]".into(),
+                    embedding: vec![1.0; 128],
+                },
+            ]
+        } else {
+            Vec::new()
+        };
+        store
+            .put_faces_in(id, 1, Some((1000, 800)), &faces)
+            .unwrap();
+        ids.push(id);
+    }
+    for f in store.all_face_embeddings().unwrap() {
+        store.assign_cluster(f.id, f.id.0 % 40 + 1).unwrap();
+    }
+    for c in 1..=10 {
+        store.name_person(c, &format!("Person {c}")).unwrap();
+    }
+
+    let t = Instant::now();
+    store.adopt_provider(Pass::Faces, "detector-b").unwrap();
+    let reset_t = t.elapsed();
+    let t = Instant::now();
+    let batch = store.photos_needing_faces(1, 16).unwrap();
+    let next_t = t.elapsed();
+    assert_eq!(batch.len(), 16);
+    let t = Instant::now();
+    for id in &batch {
+        store
+            .put_faces_in(
+                *id,
+                1,
+                Some((500, 400)),
+                &[NewFace {
+                    bbox: "[50,50,20,20]".into(),
+                    embedding: vec![1.0; 128],
+                }],
+            )
+            .unwrap();
+    }
+    let put_t = t.elapsed() / 16;
+    let t = Instant::now();
+    let earlier = store.earlier_faces(1).unwrap();
+    let count_t = t.elapsed();
+    eprintln!(
+        "re-detection at {n}: reset {reset_t:?}, next batch {next_t:?}, \
+         a photo {put_t:?}, counting earlier faces {count_t:?} ({earlier:?})"
+    );
+    assert!(reset_t.as_millis() < 2_000, "reset took {reset_t:?}");
+    assert!(next_t.as_millis() < 200, "the next batch took {next_t:?}");
+    assert!(put_t.as_millis() < 20, "a photo took {put_t:?}");
+}

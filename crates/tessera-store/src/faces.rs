@@ -1,18 +1,24 @@
 //! SQLite implementation of [`FaceStore`] — opt-in, local-only face rows,
 //! anonymous clusters, and person labels (Design Law 7).
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use std::collections::HashMap;
 
 use tessera_core::{
-    CirclePerson, CircleTie, Circles, Error, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId,
-    FaceStore, FacesForgotten, Merged, NamedPerson, NewFace, PhotoId, Result, Timestamp, YearCount,
+    CirclePerson, CircleTie, Circles, EarlierFaces, Error, Face, FaceCluster, FaceConsent,
+    FaceEmbedding, FaceId, FaceStore, FacesForgotten, Merged, NamedPerson, NewFace, PhotoId,
+    Result, Timestamp, YearCount,
 };
 
+use crate::carry::{self, Bounds, SHAPED};
 use crate::sqlite::SqliteStore;
 use crate::vectors::{bytes_to_vec, vec_to_bytes};
 
-/// A `face` row: id, photo_id, bbox, cluster_id, confirmed.
+/// The columns [`face_row`] reads, over `face f`.
+const FACE_COLUMNS: &str =
+    "f.id, f.photo_id, f.bbox, f.cluster_id, f.confirmed, length(f.embedding) = 0";
+
+/// A `face` row, as [`FACE_COLUMNS`] selects it.
 fn face_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Face> {
     Ok(Face {
         id: FaceId(r.get(0)?),
@@ -20,8 +26,15 @@ fn face_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Face> {
         bbox: r.get(2)?,
         cluster_id: r.get(3)?,
         confirmed: r.get::<_, i64>(4)? != 0,
+        earlier: r.get::<_, i64>(5)? != 0,
     })
 }
+
+/// The highest cluster number held by a face, a name or a key.
+const MAX_CLUSTER: &str = "SELECT COALESCE(MAX(c), 0) FROM (
+        SELECT MAX(cluster_id) AS c FROM face
+        UNION ALL SELECT MAX(cluster_id) FROM person
+        UNION ALL SELECT MAX(cluster_id) FROM person_key)";
 
 const CONSENT_VERSION: &str = "faces_consent_version";
 const CONSENT_AT: &str = "faces_consent_at";
@@ -47,23 +60,120 @@ impl FaceStore for SqliteStore {
         .map_err(Error::storage)
     }
 
-    fn put_faces(&self, photo: PhotoId, pass_version: i64, faces: &[NewFace]) -> Result<()> {
+    fn put_faces_in(
+        &self,
+        photo: PhotoId,
+        pass_version: i64,
+        frame: Option<(u32, u32)>,
+        faces: &[NewFace],
+    ) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;
-        tx.execute("DELETE FROM face WHERE photo_id = ?1", [photo.0])
+        // The frame the earlier scan looked at, when it said.
+        let earlier_frame: Option<(f64, f64)> = tx
+            .query_row(
+                "SELECT frame_w, frame_h FROM face_scan WHERE photo_id = ?1",
+                [photo.0],
+                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?)),
+            )
+            .optional()
+            .map_err(Error::storage)?
+            .and_then(|(w, h)| Some((w? as f64, h? as f64)))
+            .filter(|(w, h)| *w > 0.0 && *h > 0.0);
+        let new_frame = frame
+            .filter(|(w, h)| *w > 0 && *h > 0)
+            .map(|(w, h)| (f64::from(w), f64::from(h)));
+
+        // What the owner made of this photo's earlier faces is carried; the
+        // rest was the detector's, and goes.
+        tx.execute(
+            &format!(
+                "DELETE FROM face WHERE id IN
+                     (SELECT f.id FROM face f WHERE f.photo_id = ?1 AND NOT {SHAPED})"
+            ),
+            [photo.0],
+        )
+        .map_err(Error::storage)?;
+        let shaped: Vec<(i64, Option<Bounds>)> = {
+            let mut stmt = tx
+                .prepare("SELECT id, bbox FROM face WHERE photo_id = ?1 ORDER BY id")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([photo.0], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(Error::storage)?;
+            rows.map(|r| r.map(|(id, b)| (id, Bounds::parse(&b))))
+                .collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+        // Pair by place; a box that cannot be read pairs with nothing.
+        let readable: Vec<(usize, Bounds)> = shaped
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, b))| b.map(|b| (i, b)))
+            .collect();
+        let found: Vec<(usize, Bounds)> = faces
+            .iter()
+            .enumerate()
+            .filter_map(|(j, f)| Bounds::parse(&f.bbox).map(|b| (j, b)))
+            .collect();
+        let pairs = carry::pair_up(
+            &readable.iter().map(|(_, b)| *b).collect::<Vec<_>>(),
+            earlier_frame,
+            &found.iter().map(|(_, b)| *b).collect::<Vec<_>>(),
+            new_frame,
+        );
+        let mut carried_to: HashMap<usize, i64> = HashMap::new();
+        let mut matched = vec![false; shaped.len()];
+        for (e, n) in pairs {
+            let (si, _) = readable[e];
+            let (fj, _) = found[n];
+            matched[si] = true;
+            carried_to.insert(fj, shaped[si].0);
+        }
+
+        for (j, face) in faces.iter().enumerate() {
+            match carried_to.get(&j) {
+                // The same face: its row, cluster and confirmation stay;
+                // the box and template are the new detector's.
+                Some(id) => tx.execute(
+                    "UPDATE face SET bbox = ?2, embedding = ?3 WHERE id = ?1",
+                    params![id, face.bbox, vec_to_bytes(&face.embedding)],
+                ),
+                None => tx.execute(
+                    "INSERT INTO face (photo_id, bbox, embedding, cluster_id)
+                     VALUES (?1, ?2, ?3, NULL)",
+                    params![photo.0, face.bbox, vec_to_bytes(&face.embedding)],
+                ),
+            }
             .map_err(Error::storage)?;
-        for face in faces {
+        }
+        // Not found again: kept, earlier, with no template — a template
+        // from another detector, or another reading of the file, is not
+        // this scan's.
+        for (i, (id, bounds)) in shaped.iter().enumerate() {
+            if matched[i] {
+                continue;
+            }
+            let bbox = bounds.map(|b| carry::into_frame(b, earlier_frame, new_frame).to_json());
             tx.execute(
-                "INSERT INTO face (photo_id, bbox, embedding, cluster_id)
-                 VALUES (?1, ?2, ?3, NULL)",
-                params![photo.0, face.bbox, vec_to_bytes(&face.embedding)],
+                "UPDATE face SET embedding = X'', bbox = COALESCE(?2, bbox) WHERE id = ?1",
+                params![id, bbox],
             )
             .map_err(Error::storage)?;
         }
+
         tx.execute(
-            "INSERT OR REPLACE INTO face_scan (photo_id, pass_version, scanned_at)
-             VALUES (?1, ?2, ?3)",
-            params![photo.0, pass_version, Timestamp::now().0],
+            "INSERT OR REPLACE INTO face_scan (photo_id, pass_version, scanned_at, frame_w, frame_h)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                photo.0,
+                pass_version,
+                Timestamp::now().0,
+                frame.map(|f| f.0),
+                frame.map(|f| f.1)
+            ],
         )
         .map_err(Error::storage)?;
         tx.commit().map_err(Error::storage)?;
@@ -73,10 +183,9 @@ impl FaceStore for SqliteStore {
     fn faces_for(&self, photo: PhotoId) -> Result<Vec<Face>> {
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
-                "SELECT id, photo_id, bbox, cluster_id, confirmed FROM face
-                 WHERE photo_id = ?1 ORDER BY id",
-            )
+            .prepare(&format!(
+                "SELECT {FACE_COLUMNS} FROM face f WHERE f.photo_id = ?1 ORDER BY f.id"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([photo.0], face_row)
@@ -104,7 +213,12 @@ impl FaceStore for SqliteStore {
                        SELECT 1 FROM face_scan s
                        WHERE s.photo_id = p.id AND s.pass_version >= ?1
                    )
-                 ORDER BY p.id LIMIT ?2",
+                 -- Photos with faces waiting to be found again go first: the
+                 -- people named in them get their new templates before the
+                 -- faces only the new detector sees are grouped, so those
+                 -- can join them rather than start someone new.
+                 ORDER BY NOT EXISTS (SELECT 1 FROM face f WHERE f.photo_id = p.id), p.id
+                 LIMIT ?2",
             )
             .map_err(Error::storage)?;
         let rows = stmt
@@ -120,7 +234,10 @@ impl FaceStore for SqliteStore {
     fn all_face_embeddings(&self) -> Result<Vec<FaceEmbedding>> {
         let conn = self.lock();
         let mut stmt = conn
-            .prepare("SELECT id, embedding, cluster_id FROM face ORDER BY id")
+            .prepare(
+                "SELECT id, embedding, cluster_id FROM face
+                 WHERE length(embedding) > 0 ORDER BY id",
+            )
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map([], |r| {
@@ -141,6 +258,12 @@ impl FaceStore for SqliteStore {
             });
         }
         Ok(out)
+    }
+
+    fn max_cluster_id(&self) -> Result<i64> {
+        let conn = self.lock();
+        conn.query_row(MAX_CLUSTER, [], |r| r.get(0))
+            .map_err(Error::storage)
     }
 
     fn assign_cluster(&self, face: FaceId, cluster: i64) -> Result<()> {
@@ -359,7 +482,6 @@ impl FaceStore for SqliteStore {
     }
 
     fn person_named(&self, name: &str, except: i64) -> Result<Option<i64>> {
-        use rusqlite::OptionalExtension;
         let conn = self.lock();
         conn.query_row(
             "SELECT cluster_id FROM person
@@ -441,7 +563,7 @@ impl FaceStore for SqliteStore {
         let conn = self.lock();
         let mut stmt = conn
             .prepare(&format!(
-                "SELECT f.id, f.photo_id, f.bbox, f.cluster_id, f.confirmed
+                "SELECT {FACE_COLUMNS}
                  FROM face f JOIN photo p ON p.id = f.photo_id
                  WHERE f.cluster_id = ?1 AND p.status = 'active' AND {visible}
                  ORDER BY f.confirmed, p.taken_at DESC, f.id"
@@ -455,10 +577,9 @@ impl FaceStore for SqliteStore {
     }
 
     fn get_face(&self, face: FaceId) -> Result<Option<Face>> {
-        use rusqlite::OptionalExtension;
         let conn = self.lock();
         conn.query_row(
-            "SELECT id, photo_id, bbox, cluster_id, confirmed FROM face WHERE id = ?1",
+            &format!("SELECT {FACE_COLUMNS} FROM face f WHERE f.id = ?1"),
             [face.0],
             face_row,
         )
@@ -503,13 +624,13 @@ impl FaceStore for SqliteStore {
         let tx = conn.transaction().map_err(Error::storage)?;
         let cluster = match to {
             Some(c) => c,
-            None => tx
-                .query_row(
-                    "SELECT COALESCE(MAX(cluster_id), 0) + 1 FROM face",
-                    [],
-                    |r| r.get(0),
-                )
-                .map_err(Error::storage)?,
+            // Above every number in use or held, so "not them" never lands
+            // a face on someone whose faces are, for now, elsewhere.
+            None => {
+                tx.query_row(MAX_CLUSTER, [], |r| r.get::<_, i64>(0))
+                    .map_err(Error::storage)?
+                    + 1
+            }
         };
         let changed = tx
             .execute(
@@ -578,7 +699,6 @@ impl FaceStore for SqliteStore {
     }
 
     fn face_consent(&self) -> Result<Option<FaceConsent>> {
-        use rusqlite::OptionalExtension;
         let conn = self.lock();
         let get = |key: &str| -> Result<Option<String>> {
             conn.query_row(
@@ -642,6 +762,24 @@ impl FaceStore for SqliteStore {
         }
         tx.commit().map_err(Error::storage)?;
         Ok(FacesForgotten { faces, names })
+    }
+
+    fn earlier_faces(&self, pass_version: i64) -> Result<EarlierFaces> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT COALESCE(SUM(s.pass_version IS NULL OR s.pass_version < ?1), 0),
+                    COALESCE(SUM(s.pass_version >= ?1), 0)
+             FROM face f LEFT JOIN face_scan s ON s.photo_id = f.photo_id
+             WHERE length(f.embedding) = 0",
+            [pass_version],
+            |r| {
+                Ok(EarlierFaces {
+                    waiting: r.get::<_, i64>(0)? as u64,
+                    not_found: r.get::<_, i64>(1)? as u64,
+                })
+            },
+        )
+        .map_err(Error::storage)
     }
 
     fn face_count(&self) -> Result<u64> {

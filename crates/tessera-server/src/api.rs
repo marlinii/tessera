@@ -1318,8 +1318,8 @@ async fn undo_correction(
                 .and_then(|f| f.parse::<i64>().ok());
             if let (Some(face), Some(back)) = (face, before["cluster"].as_i64()) {
                 let confirmed = before["confirmed"].as_bool().unwrap_or(false);
-                // The face may be gone since — detected again, or faces
-                // turned off; then there is nothing to put back.
+                // The face may be gone since — faces turned off; then
+                // there is nothing to put back.
                 if store.get_face(tessera_core::FaceId(face))?.is_some() {
                     store.move_face(tessera_core::FaceId(face), Some(back), confirmed)?;
                 }

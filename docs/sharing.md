@@ -117,10 +117,10 @@ wire at the richest memory and fullest content there is
 
 - **Only someone the owner named**, and only someone the face layer still
   knows. A share names a person by a random **key**, never a cluster
-  number: cluster numbers are handed out again after faces are turned off
-  or detected again, and a share must never come to point at someone else.
-  A key is made when a cluster is first named and kept through renames and
-  un-naming, for as long as its faces exist.
+  number: cluster numbers are handed out again after faces are turned off,
+  and a share must never come to point at someone else. A key is made when
+  a cluster is first named and kept through renames, un-naming and
+  re-detection, for as long as its faces exist.
 - **Taking a person in takes only photos the owner confirmed** — the rule
   tags follow, for the same reason: a detector's match does not widen what
   leaves the hub. The person's page shows each face the library filed under
@@ -136,13 +136,29 @@ wire at the richest memory and fullest content there is
   library matched to them, confirmed or not, **and every photo the face pass
   has not looked at yet** — a new photo in the album does not leave before
   it has been checked. The form says how many photos that holds back.
-- **When the faces go, the people go.** Turning faces off, or detecting
-  them again (a new detector, a new decoder), deletes every key. A share
-  that took someone in then holds none of their photos; one that left
-  someone out holds **nothing at all**, because nothing can say who is in
-  what. Neither comes back by itself when faces are turned on again — the
-  old keys are gone for good — and the Sharing screen says so on each share.
-  The Faces screen counts both kinds before the owner turns faces off.
+- **A new detector keeps the people.** A new face detector, or a decoder
+  that reads the photos differently, finds every face again — and what the
+  owner made of the faces is carried onto the faces found in the same
+  places: everyone named (and every key, so every share by person), every
+  confirmation, every "not them". The face keeps its row, so its
+  corrections still undo. Boxes are compared as fractions of the frame each
+  detector looked at, so a file read at another size still matches. The
+  detector's own groupings of people nobody named are redone. Shares do not
+  move while it runs: a face waiting for the new detector still counts as
+  what it was, and a photo's earlier scan stands until the new one has
+  looked. A face the new detector does not find stays with its person,
+  marked *earlier detector* on their page for the owner to keep or take out
+  — so a share that leaves someone out goes on leaving it out. The one
+  exception is a stand-in detector's faces, which are nobody's: replacing a
+  stand-in with a real detector starts clean (`tessera-store/src/carry.rs`,
+  `tests/carry_tests.rs`).
+- **When the faces go, the people go.** Turning faces off deletes every
+  key. A share that took someone in then holds none of their photos; one
+  that left someone out holds **nothing at all**, because nothing can say
+  who is in what. Neither comes back by itself when faces are turned on
+  again — the old keys are gone for good — and the Sharing screen says so
+  on each share. The Faces screen counts both kinds before the owner turns
+  faces off.
 - **Naming two clusters alike asks.** "Is this the same person?" — merge
   (faces and keys move, so a share of either holds both) or two people of
   one name. Never guessed: either guess files someone wrongly, and a share
@@ -436,10 +452,11 @@ import.
 - **Rotation does not reseal what is already there.** Photos sealed under an
   old epoch stay under it; a revoked peer that kept those keys and colludes
   with the relay could read photos it had access to anyway.
-- **People survive a re-detection only by being named again.** A new
-  detector or decoder renumbers every cluster, so names, confirmations and
-  keys are cleared, and every share by person stops (see *People*).
-  Carrying them across by photo overlap is not built.
+- **A face is carried only where it was.** Across a re-detection a face
+  is matched by where it is in the photo. A file read turned another way
+  than before — a decoder that starts honouring a rotation it ignored —
+  matches nothing, and its faces stay *earlier* with their people, boxes in
+  the old frame.
 - **People in spaces.** A space is one album; a space "of Mom" is not
   offered.
 - **A scope cannot be edited.** Stop sharing and share again. Editing in

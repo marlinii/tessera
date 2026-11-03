@@ -92,6 +92,12 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
         "text": CONSENT_TEXT,
         "version": consent_version(),
         "faces": st.store.face_count()?,
+        // Faces carried from an earlier detector: waiting for this one to
+        // reach their photos, or not found by it.
+        "earlier": match &detector {
+            Some(d) => st.store.earlier_faces(d.pass_version())?,
+            None => tessera_core::EarlierFaces::default(),
+        },
         "people": st.store.list_people()?.len(),
         "person_shares": { "taking_in": taking_in, "leaving_out": leaving_out },
     }))
