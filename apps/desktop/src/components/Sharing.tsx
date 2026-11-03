@@ -54,7 +54,7 @@ const MEMORY: Record<MemoryLevel, string> = {
 };
 
 const AGENTS_HINT =
-  'Let their AI agents search this share by place, date and description — only what the memory setting already lets them read, answered by this hub while it is running, and each question shown under what they have asked.';
+  'Let their AI agents search this share by place, date and description — only what the memory setting already lets them read — and, when the share carries pictures, look at a photo’s preview (never the original). Answered by this hub while it is running; every question and every look is shown under what they have asked.';
 
 function dials(s: {
   role: ShareRole;
@@ -830,7 +830,7 @@ function NewShare({
         </select>
         <label className="share-agents" title={AGENTS_HINT}>
           <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
-          their agents may search it
+          their agents may search and look
         </label>
         <button type="submit" disabled={empty || previewFailed !== null}>
           Share
@@ -1362,7 +1362,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
       </select>
       <label className="share-agents" title={AGENTS_HINT}>
         <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
-        members’ agents may search it
+        members’ agents may search and look
       </label>
       <button type="submit" disabled={!ready}>
         Make space
@@ -1536,7 +1536,7 @@ function PeerCard({
               </span>
               <span className="share-dials">
                 {s.photos} photo{s.photos === 1 ? '' : 's'} · {dials(s)}
-                {s.agents ? ' · your agents may search it' : ''}
+                {s.agents ? ' · your agents may search and look' : ''}
               </span>
               <button onClick={() => setOpen(open === s.id ? null : s.id)}>
                 {open === s.id ? 'Close' : 'Open'}

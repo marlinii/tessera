@@ -190,6 +190,21 @@ impl tessera_mcp::Federation for PeerDesk {
             "photos": answer.photos,
         }))
     }
+
+    fn look(&self, peer: i64, share: i64, photo: &str) -> Result<(String, Vec<u8>), String> {
+        let hub = self.hub()?.clone();
+        let peer = self
+            .store
+            .get_peer(PeerId(peer))
+            .map_err(|e| e.to_string())?
+            .filter(|p| !p.endpoint.starts_with("unpaired:"))
+            .ok_or_else(|| format!("no paired hub {peer}"))?;
+        let asked = peer.clone();
+        let photo = photo.to_string();
+        self.runtime
+            .block_on(async move { hub.remote_look(&asked, share, &photo).await })
+            .map_err(|e| from_peer(&peer, e))
+    }
 }
 
 /// Header carrying the session id (MCP streamable HTTP).

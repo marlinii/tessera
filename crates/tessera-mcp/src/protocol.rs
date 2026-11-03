@@ -274,17 +274,24 @@ fn tools_call<S: Library>(conn: &Connection<'_, S>, id: Value, params: &Value) -
     let outcome = tools::call(conn, name, &args);
     let _ = store.record_audit(agent, name, &args_json, true, outcome.is_ok());
     match outcome {
-        Ok(result) => ok_response(
-            id,
-            json!({
-                "content": [{
-                    "type": "text",
-                    "text": serde_json::to_string_pretty(&result)
-                        .unwrap_or_else(|_| result.to_string()),
-                }],
-                "isError": false,
-            }),
-        ),
+        Ok(mut result) => {
+            // A tool that hands back a picture puts it under IMAGE_KEY; it
+            // goes out as MCP image content, beside the rest as text.
+            let image = result.as_object_mut().and_then(|o| o.remove(IMAGE_KEY));
+            let mut content = vec![json!({
+                "type": "text",
+                "text": serde_json::to_string_pretty(&result)
+                    .unwrap_or_else(|_| result.to_string()),
+            })];
+            if let Some(image) = image {
+                content.push(json!({
+                    "type": "image",
+                    "data": image["data"],
+                    "mimeType": image["mimeType"],
+                }));
+            }
+            ok_response(id, json!({ "content": content, "isError": false }))
+        }
         Err(tools::ToolError::UnknownTool) => {
             error_response(id, -32602, &format!("unknown tool: {name}"))
         }
@@ -319,4 +326,42 @@ fn error_response(id: Value, code: i64, message: &str) -> Value {
         "id": id,
         "error": { "code": code, "message": message },
     })
+}
+
+/// Where a tool's result carries a picture: `{ "mimeType", "data" }`, the
+/// data base64. Taken out of the text and sent as MCP image content.
+pub(crate) const IMAGE_KEY: &str = "$image";
+
+/// Standard base64, padded — what MCP image content carries.
+pub(crate) fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod base64_tests {
+    #[test]
+    fn pads_like_everyone_else() {
+        assert_eq!(super::base64(b""), "");
+        assert_eq!(super::base64(b"f"), "Zg==");
+        assert_eq!(super::base64(b"fo"), "Zm8=");
+        assert_eq!(super::base64(b"foo"), "Zm9v");
+        assert_eq!(super::base64(b"foobar"), "Zm9vYmFy");
+    }
 }

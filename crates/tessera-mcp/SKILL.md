@@ -167,3 +167,19 @@ Every write is attributed to you in the correction trail and the audit log.
 - **`tag_photos(photo_ids, tag)`** — add a keyword the owner asked for to a
   batch of photos; it is searchable immediately. Use the owner's words, not
   your own taxonomy.
+
+## Other people's hubs (when granted)
+
+These reach out to hubs other people have paired with this one. Every call
+is answered — and recorded — by *their* owner's rules, so ask for what the
+person in front of you wants, not everything.
+
+- **`list_peer_shares()`** — which shares other hubs have opened to agents,
+  with what each carries (`memory`: none, facts, rich).
+- **`search_peer_share(peer, share, text?, place?, date_from?, date_to?,
+  limit?)`** — find photos by what the share carries. Results are content
+  hashes, not ids from this library.
+- **`view_peer_photo(peer, share, photo)`** — look at one result: its
+  preview image, never the original. Only shares that let agents in *and*
+  carry pictures allow it; the other hub records that an agent looked.
+  Look at the few photos the question needs, not every hit.

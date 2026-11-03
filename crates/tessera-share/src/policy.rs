@@ -215,6 +215,12 @@ pub fn answer<S: ShareLibrary>(
             };
             remove(store, &share, photo)
         }
+        Request::Look { share, photo } => {
+            let Some(share) = usable(store, peer, *share)? else {
+                return Ok(Reply::refused(NO_SUCH_SHARE));
+            };
+            look(store, places, &share, photo)
+        }
     }
 }
 
@@ -559,6 +565,36 @@ fn held<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> CoreResult<Op
             &store.unlocked_vaults()?,
         )?;
     Ok(holds.then_some(found))
+}
+
+/// The refusal for an agent looking at a share that carries no pictures.
+pub const NO_PICTURES_FOR_AGENTS: &str = "this share carries no pictures for agents to look at";
+
+/// A peer's agent looking at one photo: its preview, when the owner let
+/// agents into the share and the share carries pictures. The same photo
+/// rules as a person's fetch — scope, vaults, sensitivity — because it *is*
+/// that fetch, at preview size, recorded as the agent's.
+fn look<S: ShareLibrary>(
+    store: &S,
+    places: &Places,
+    share: &Share,
+    photo: &str,
+) -> CoreResult<Reply> {
+    if !share.agents {
+        return Ok(Reply::refused(AGENTS_NOT_ALLOWED));
+    }
+    if share.content < ContentLevel::Thumbnails {
+        return Ok(Reply::refused(NO_PICTURES_FOR_AGENTS));
+    }
+    let mut reply = fetch(store, places, share, photo, Size::Thumb)?;
+    if reply.allowed {
+        reply.detail = format!(
+            "an agent looked at {} ({} bytes)",
+            &photo[..12.min(photo.len())],
+            reply.body.len()
+        );
+    }
+    Ok(reply)
 }
 
 fn fetch<S: ShareLibrary>(

@@ -515,7 +515,7 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
     // The crew's owner lets their own agent use the peer tools.
     let (failed, _) = agent_call(&crew, "claude", "list_peer_shares", json!({})).await;
     assert!(failed, "off on this side too, until granted");
-    for tool in ["list_peer_shares", "search_peer_share"] {
+    for tool in ["list_peer_shares", "search_peer_share", "view_peer_photo"] {
         let (status, _) = call(
             &crew,
             "POST",
@@ -568,6 +568,19 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
     assert_eq!(found["total"], 1);
     assert_eq!(found["peer_name"], "Office");
 
+    // A thumbnails share with agents let in: the agent may look, and gets
+    // the preview.
+    let hash = found["photos"][0]["photo"].as_str().unwrap().to_string();
+    let (failed, looked) = agent_call(
+        &crew,
+        "claude",
+        "view_peer_photo",
+        json!({ "peer": office, "share": share, "photo": hash }),
+    )
+    .await;
+    assert!(!failed, "{looked}");
+    assert!(looked["bytes"].as_u64().unwrap() > 0, "{looked}");
+
     // And the owner reads it in the crew's audit trail.
     let (_, audit) = call(
         &owner,
@@ -586,6 +599,14 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
     assert!(asks
         .iter()
         .any(|e| e["detail"] == "anything: 1 of 1 photos"));
+    assert!(
+        audit["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["request"] == "look" && e["allowed"] == true),
+        "{audit}"
+    );
 
     let (status, _) = call(
         &owner,
