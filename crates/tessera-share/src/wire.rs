@@ -86,6 +86,16 @@ pub enum Request {
         /// What to look for.
         question: Question,
     },
+    /// One of the asker's agents looking at a photo (spec §8.7). Answered
+    /// with its preview — never the original — only when the owner has let
+    /// agents into the share *and* the share carries pictures: the two
+    /// switches the owner already turns, agreeing.
+    Look {
+        /// The share it is reached through.
+        share: i64,
+        /// The photo, by content hash.
+        photo: String,
+    },
 }
 
 /// What a peer's agent asks of a share. Every part is optional and every
@@ -158,6 +168,7 @@ impl Request {
             Request::Contribute { .. } => "contribute",
             Request::Ask { .. } => "ask",
             Request::Remove { .. } => "remove",
+            Request::Look { .. } => "look",
         }
     }
 
@@ -168,6 +179,7 @@ impl Request {
             | Request::Fetch { share, .. }
             | Request::Contribute { share, .. }
             | Request::Ask { share, .. }
+            | Request::Look { share, .. }
             | Request::Remove { share, .. } => Some(*share),
             _ => None,
         }

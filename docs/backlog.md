@@ -682,11 +682,27 @@ change — renumbers clusters, and names were kept by cluster number, so
 they would have landed on strangers. Both now clear names with the faces.
 Carrying names across a re-detection by photo overlap is not built.
 
+### 40. A peer's agent could find a photo and never see it — done
+The owner's call: an agent may see a peer's photo **when the share lets
+agents in and carries pictures** — the two switches the owner already
+turns, agreeing, and nothing new to ask. Wire `Request::Look {share,
+photo}` ("look" in the audit); policy `look` refuses with
+`AGENTS_NOT_ALLOWED` or `NO_PICTURES_FOR_AGENTS`, then is a person's
+fetch at preview size — scope, vaults and sensitivity as ever — and
+records `an agent looked at <hash>`. Previews only, even on a share that
+carries originals; live only, never from the relay. `Hub::remote_look`
+on the asking side; MCP `view_peer_photo {peer, share, photo}` (peers
+group, off until granted) returns the preview as MCP **image** content —
+the first tool to: a result may carry `$image {mimeType, data}`, which
+`protocol` sends as an image item beside the text. SKILL.md now covers
+the peer tools. The Sharing screen's switch reads "their agents may
+search and look". Checked hub to hub (`tests/agents.rs`) and daemon to
+daemon over MCP (`share_api_tests`).
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet — people in a scope, an agent looking at a peer's
-  pictures.
+  lists what does not yet — people in a scope.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

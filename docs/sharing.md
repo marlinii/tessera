@@ -142,13 +142,20 @@ asks this one (`Ask` on the wire), and this hub's policy answers.
 - **What was asked is in the audit.** Each question is recorded under the
   peer with its words and its answer — `"red truck" in Belleville: 1 of 1
   photos` — and the Sharing screen shows it under what they have asked.
-- **Search, not pixels.** An agent gets photos by content hash with the
-  facts the share carries. It does not get the pictures themselves.
+- **Pictures only when both switches agree.** An agent searches by
+  content hash and the facts the share carries. It may also *look* at a
+  photo (`Look` on the wire, `view_peer_photo` on the asking side) — but
+  only when the share lets agents in **and** carries pictures, the two
+  dials the owner already turns, and then only the preview, even on a
+  share that carries originals. Each look is in the owner's audit as
+  `an agent looked at …`. Nothing new to switch on: a share the owner set
+  to "pictures, and agents" was already saying yes to both.
 
-On the asking side, two MCP tools reach out: `list_peer_shares` (every
+On the asking side, three MCP tools reach out: `list_peer_shares` (every
 paired hub, asked at once; shares open to agents, plus a count of those
-shared only with people, and which hubs did not answer) and
-`search_peer_share` (text, place, `YYYY-MM-DD` days, a limit). They are
+shared only with people, and which hubs did not answer),
+`search_peer_share` (text, place, `YYYY-MM-DD` days, a limit), and
+`view_peer_photo` (one preview, by the hash a search returned). They are
 **off by default here too**, in their own group on the Agents screen: they
 send words an agent chose to someone else's hub, where they are kept. The
 stdio binary has no hub and says so.
@@ -392,9 +399,9 @@ import.
   whole-library shares would take a second to open.
 - **Sensitive photos, deliberately added.** §9.1 allows it; nothing here
   does yet.
-- **Agents search; they do not see.** A peer's agent gets hashes and facts,
-  not pictures — an `analyze` over a peer's photo would need the content
-  dial and the agents switch to agree, and the owner to say so.
+- **Agents see previews, not originals.** A look is one preview at a
+  time, asked live. An agent cannot fetch a share's originals, nor look at
+  anything from a copy kept off the relay.
 - **Spaces are one owner's.** A space lives on the hub that made it; when
   that hub is offline its members read it from the relay like any share and
   their additions and removals wait in its inbox. A

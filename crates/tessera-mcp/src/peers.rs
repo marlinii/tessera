@@ -28,6 +28,11 @@ pub trait Federation {
     /// Ask one share a question; `question` is `{text, place, from, to,
     /// limit}` with times in Unix ms.
     fn search(&self, peer: i64, share: i64, question: &Value) -> Result<Value, String>;
+
+    /// One photo's preview from one share, as `(mime, bytes)` — given only
+    /// when that hub's owner let agents into the share and it carries
+    /// pictures. `photo` is a content hash from a search.
+    fn look(&self, peer: i64, share: i64, photo: &str) -> Result<(String, Vec<u8>), String>;
 }
 
 /// No hub: nothing to ask.
@@ -43,6 +48,10 @@ impl Federation for NoPeers {
     }
 
     fn search(&self, _peer: i64, _share: i64, _question: &Value) -> Result<Value, String> {
+        Err(NOT_SHARING.to_string())
+    }
+
+    fn look(&self, _peer: i64, _share: i64, _photo: &str) -> Result<(String, Vec<u8>), String> {
         Err(NOT_SHARING.to_string())
     }
 }
@@ -72,12 +81,28 @@ pub fn definitions() -> Vec<Value> {
                 "required": ["peer", "share"],
             },
         }),
+        json!({
+            "name": "view_peer_photo",
+            "description": "Look at one photo from a share found with search_peer_share: returns its preview image (never the original). Only shares whose owner let agents in AND that carry pictures allow it; otherwise the other hub says so. The other hub records that an agent looked, so look at what the person asked about, not every result.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "peer": { "type": "integer" },
+                    "share": { "type": "integer" },
+                    "photo": { "type": "string", "description": "The photo's content hash, from search_peer_share." },
+                },
+                "required": ["peer", "share", "photo"],
+            },
+        }),
     ]
 }
 
 /// Whether `name` is one of the peer tools.
 pub fn is_peer_tool(name: &str) -> bool {
-    matches!(name, "list_peer_shares" | "search_peer_share")
+    matches!(
+        name,
+        "list_peer_shares" | "search_peer_share" | "view_peer_photo"
+    )
 }
 
 /// Dispatch a peer tool; `None` when `name` is not one of ours.
@@ -85,6 +110,7 @@ pub fn call<S: Library>(conn: &Connection<'_, S>, name: &str, args: &Value) -> O
     Some(match name {
         "list_peer_shares" => conn.peers().shares().map_err(ToolError::Failed),
         "search_peer_share" => search(conn, args),
+        "view_peer_photo" => look(conn, args),
         _ => return None,
     })
 }
@@ -114,6 +140,28 @@ fn search<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
     conn.peers()
         .search(peer, share, &question)
         .map_err(ToolError::Failed)
+}
+
+fn look<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
+    let peer = tools::i64_arg(args, "peer")?;
+    let share = tools::i64_arg(args, "share")?;
+    let photo = args
+        .get("photo")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .ok_or_else(|| ToolError::Failed("photo (a content hash) is required".into()))?;
+    let (mime, bytes) = conn
+        .peers()
+        .look(peer, share, photo)
+        .map_err(ToolError::Failed)?;
+    Ok(json!({
+        "peer": peer,
+        "share": share,
+        "photo": photo,
+        "bytes": bytes.len(),
+        crate::protocol::IMAGE_KEY: { "mimeType": mime, "data": crate::protocol::base64(&bytes) },
+    }))
 }
 
 /// Midnight UTC at the start of a `YYYY-MM-DD` day, as Unix ms.

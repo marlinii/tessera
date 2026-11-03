@@ -422,6 +422,24 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         serde_json::from_value(header).map_err(|e| ShareError::Invalid(e.to_string()))
     }
 
+    /// Let one of our agents look at a photo in one of `peer`'s shares: its
+    /// preview and type, as `peer`'s owner allows — refused unless they let
+    /// agents into that share and it carries pictures — and recorded there.
+    pub async fn remote_look(
+        &self,
+        peer: &Peer,
+        share: i64,
+        photo: &str,
+    ) -> Result<(String, Vec<u8>), ShareError> {
+        let request = Request::Look {
+            share,
+            photo: photo.to_string(),
+        };
+        let (header, body) = self.ask(dial(peer)?, &request, &[]).await?;
+        let mime = header["mime"].as_str().unwrap_or("image/jpeg").to_string();
+        Ok((mime, body))
+    }
+
     /// One photo from one of `peer`'s shares.
     pub async fn fetch(
         &self,

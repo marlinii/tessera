@@ -1152,6 +1152,13 @@ impl tessera_mcp::Federation for FakeHub {
         }
         Ok(json!({ "total": 0, "photos": [] }))
     }
+
+    fn look(&self, _peer: i64, share: i64, _photo: &str) -> Result<(String, Vec<u8>), String> {
+        if share != 7 {
+            return Err("the owner has not let agents search this share".into());
+        }
+        Ok(("image/jpeg".into(), b"fake-jpeg".to_vec()))
+    }
 }
 
 fn peer_call(
@@ -1238,6 +1245,47 @@ fn peer_tools_are_off_until_granted_and_pass_the_question_on_as_asked() {
     // Without a hub — the stdio binary — they say so.
     let (failed, text) = peer_call(&store, None, "list_peer_shares", json!({}));
     assert!(failed && text.contains("no hub"), "{text}");
+}
+
+#[test]
+fn an_agent_sees_a_peer_photo_as_an_image_only_when_granted() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let hub = FakeHub::default();
+    let call = |args: Value| {
+        let conn = tessera_mcp::Connection::new(&store, "claude").with_peers(&hub);
+        let message = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "view_peer_photo", "arguments": args },
+        });
+        tessera_mcp::dispatch(&conn, &message).unwrap()["result"].clone()
+    };
+    let photo = json!({ "peer": 1, "share": 7, "photo": "ab12" });
+
+    // Off here as well as there: an agent looking is a request to another hub.
+    assert_eq!(tessera_mcp::category("view_peer_photo"), "peers");
+    assert_eq!(call(photo.clone())["isError"], true);
+
+    store.set_grant("claude", "view_peer_photo", true).unwrap();
+    let result = call(photo);
+    assert_eq!(result["isError"], false);
+    let content = result["content"].as_array().unwrap();
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/jpeg");
+    assert_eq!(content[1]["data"], "ZmFrZS1qcGVn"); // b"fake-jpeg"
+                                                    // The text half says what it is, without the bytes in it.
+    let text = content[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("\"bytes\": 9") && !text.contains("$image"),
+        "{text}"
+    );
+
+    // The other hub's refusal, in its words.
+    let result = call(json!({ "peer": 1, "share": 8, "photo": "ab12" }));
+    assert_eq!(result["isError"], true);
+    assert!(result["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("not let agents"));
 }
 
 #[test]

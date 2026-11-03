@@ -285,3 +285,86 @@ fn a_share_starts_closed_to_agents() {
     .unwrap();
     assert!(!store.get_share(id).unwrap().unwrap().agents);
 }
+
+/// An agent sees a peer's photo only when both switches the owner already
+/// turns agree — agents let in, pictures carried — and then only its
+/// preview, recorded on the owner's side as the agent's.
+#[tokio::test]
+async fn an_agent_sees_a_photo_only_when_agents_and_pictures_are_both_on() {
+    let owner = hub("Owner").await;
+    let crew = hub("Crew").await;
+    let store = owner.store.as_ref();
+    let (a, truck) = photo(&owner, 10, "Belleville", 1, "A red bucket truck by a pole");
+    let (hidden, vaulted) = photo(&owner, 40, "Belleville", 2, "A red truck in a vault");
+    let job = store.create_album(&NewAlbum::manual("Job 42")).unwrap();
+    for id in [a, hidden] {
+        store.add_photo_to_album(job, id, None).unwrap();
+    }
+    let v = store.create_vault("Private").unwrap();
+    store.put_in_vault(hidden, Some(v)).unwrap();
+
+    let invite = owner
+        .hub
+        .invite(std::time::Duration::from_secs(60))
+        .unwrap();
+    let owner_seen = crew.hub.accept_invite(&invite).await.unwrap();
+    let crew_seen = store.peer_by_endpoint(&crew.hub.id()).unwrap().unwrap();
+    let share = |content, agents| {
+        grant(
+            store,
+            Grant {
+                name: None,
+                scope: Scope::album(job),
+                landing: None,
+                peer: crew_seen.id,
+                role: Role::View,
+                content,
+                memory: MemoryLevel::Facts,
+                agents,
+            },
+        )
+        .unwrap()
+    };
+    let pictures_only = share(ContentLevel::Full, false);
+    let journal = share(ContentLevel::None, true);
+    let both = share(ContentLevel::Full, true);
+
+    // Pictures for people, not for agents.
+    assert_eq!(
+        refused(
+            crew.hub
+                .remote_look(&owner_seen, pictures_only.0, &truck)
+                .await
+        ),
+        "the owner has not let agents search this share"
+    );
+    // Agents, but no pictures to give them.
+    assert_eq!(
+        refused(crew.hub.remote_look(&owner_seen, journal.0, &truck).await),
+        "this share carries no pictures for agents to look at"
+    );
+    // Both: the preview — not the original, though the share carries it.
+    let (mime, bytes) = crew
+        .hub
+        .remote_look(&owner_seen, both.0, &truck)
+        .await
+        .unwrap();
+    assert_eq!(mime, "image/jpeg");
+    let preview = image::load_from_memory(&bytes).unwrap();
+    assert!(preview.width() <= 256 && preview.height() <= 256);
+    // A vaulted photo is as unreachable to an agent as to a person.
+    assert!(crew
+        .hub
+        .remote_look(&owner_seen, both.0, &vaulted)
+        .await
+        .is_err());
+
+    // Recorded under the crew, as the agent's.
+    let audit = store.peer_audit(crew_seen.id, 50).unwrap();
+    let looked: Vec<_> = audit.iter().filter(|e| e.request == "look").collect();
+    assert_eq!(looked.iter().filter(|e| e.allowed).count(), 1);
+    assert!(looked
+        .iter()
+        .any(|e| e.allowed && e.detail.starts_with("an agent looked at")));
+    assert_eq!(looked.iter().filter(|e| !e.allowed).count(), 3);
+}
