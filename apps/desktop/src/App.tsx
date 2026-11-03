@@ -39,6 +39,7 @@ import { Graph } from './components/Graph';
 import { Circles } from './components/Circles';
 import { You } from './components/You';
 import { Faces } from './components/Faces';
+import { PersonFaces } from './components/PersonFaces';
 
 type View =
   | { kind: 'timeline' }
@@ -289,13 +290,35 @@ export default function App() {
   }, []);
 
 
+  /**
+   * A name someone else already has, waiting on the owner: the same person
+   * (merge them) or two people of one name. Asked, never guessed — either
+   * guess files someone wrongly, and a share by person follows the files.
+   */
+  const [nameClash, setNameClash] = useState<{
+    person: Person;
+    name: string;
+    other: { cluster_id: number; name: string | null; photos: number | null };
+  } | null>(null);
+
   const renamePerson = useCallback(
-    (person: Person, name: string): void => {
+    (person: Person, name: string, merge?: boolean): void => {
       api
-        .namePerson(person.cluster_id, name)
-        .then(() => {
+        .namePerson(person.cluster_id, name, merge)
+        .then((r) => {
+          if (r.status === 'same_name' && r.other) {
+            setNameClash({ person, name, other: r.other });
+            return;
+          }
+          setNameClash(null);
           loadPeople();
-          setView({ kind: 'person', person: { ...person, display_name: name } });
+          if (r.status === 'merged' && r.into !== undefined) {
+            setScan({ active: false, text: `${person.display_name ?? `Person ${person.cluster_id}`} is now part of ${name}` });
+            window.setTimeout(() => setScan(null), 6000);
+            go(href({ kind: 'person', id: r.into }));
+          } else {
+            setView({ kind: 'person', person: { ...person, display_name: name } });
+          }
         })
         .catch(() => undefined);
     },
@@ -872,11 +895,45 @@ export default function App() {
             >
               <input
                 name="name"
+                key={view.person.cluster_id}
                 defaultValue={view.person.display_name ?? ''}
                 placeholder="Name this person…"
               />
               <button type="submit">Save</button>
             </form>
+          ) : null}
+          {view.kind === 'person' && nameClash && nameClash.person.cluster_id === view.person.cluster_id ? (
+            <div className="name-clash">
+              <p>
+                You already have someone called <strong>{nameClash.other.name ?? nameClash.name}</strong>
+                {nameClash.other.photos
+                  ? ` (${nameClash.other.photos} ${nameClash.other.photos === 1 ? 'photo' : 'photos'})`
+                  : ''}
+                . Is this the same
+                person?
+              </p>
+              <button type="button" onClick={() => renamePerson(nameClash.person, nameClash.name, true)}>
+                Same person — merge them
+              </button>{' '}
+              <button type="button" onClick={() => renamePerson(nameClash.person, nameClash.name, false)}>
+                Two different people
+              </button>{' '}
+              <button type="button" onClick={() => setNameClash(null)}>
+                Cancel
+              </button>
+            </div>
+          ) : null}
+          {view.kind === 'person' ? (
+            <PersonFaces
+              key={view.person.cluster_id}
+              cluster={view.person.cluster_id}
+              name={view.person.display_name}
+              onSelect={select}
+              onChanged={() => {
+                loadPeople();
+                openPersonById(view.person.cluster_id);
+              }}
+            />
           ) : null}
           {view.kind === 'together' ? (
             <p className="event-summary">

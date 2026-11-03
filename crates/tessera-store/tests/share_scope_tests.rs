@@ -348,3 +348,253 @@ fn a_share_keeps_its_name_scope_and_landing() {
     };
     assert!(l.store.create_share(&nobody).is_err());
 }
+
+// --- People in a scope (§9.2, Design Law 7) ---------------------------------
+
+use tessera_core::{FaceId, FaceStore, NewFace};
+
+/// Faces for `photo`, one per cluster given — embeddings are irrelevant
+/// here, so each face's vector is its cluster number.
+fn faces(store: &SqliteStore, photo: PhotoId, clusters: &[i64]) -> Vec<FaceId> {
+    let new: Vec<NewFace> = clusters
+        .iter()
+        .map(|c| NewFace {
+            bbox: "[0,0,40,40]".into(),
+            embedding: vec![*c as f32],
+        })
+        .collect();
+    store.put_faces(photo, 1, &new).unwrap();
+    let mut out = Vec::new();
+    for (f, c) in store.faces_for(photo).unwrap().into_iter().zip(clusters) {
+        store.assign_cluster(f.id, *c).unwrap();
+        out.push(f.id);
+    }
+    out
+}
+
+fn person(key: &str) -> Selection {
+    Selection {
+        person: Some(key.into()),
+        ..sel()
+    }
+}
+
+fn key_of(store: &SqliteStore, cluster: i64) -> String {
+    store
+        .named_people()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.cluster_id == cluster)
+        .expect("named")
+        .key
+}
+
+struct People {
+    store: SqliteStore,
+    job: tessera_core::AlbumId,
+    /// Mom (cluster 1), confirmed. In the album.
+    mom_confirmed: PhotoId,
+    /// Mom, not yet confirmed; also the stranger (cluster 3). In the album.
+    mom_unconfirmed: PhotoId,
+    /// The kid (cluster 2), confirmed. In the album.
+    kid: PhotoId,
+    /// Nobody: scanned, no faces. In the album.
+    empty: PhotoId,
+    /// Never scanned for faces. In the album.
+    unscanned: PhotoId,
+    mom: String,
+    kid_key: String,
+}
+
+fn people() -> People {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let job = store.create_album(&NewAlbum::manual("Job 42")).unwrap();
+    let mom_confirmed = photo(&store, 1, "/p/1.jpg", Some(MAY_1));
+    let mom_unconfirmed = photo(&store, 2, "/p/2.jpg", Some(MAY_1 + DAY));
+    let kid = photo(&store, 3, "/p/3.jpg", Some(MAY_1 + 2 * DAY));
+    let empty = photo(&store, 4, "/p/4.jpg", Some(MAY_1 + 3 * DAY));
+    let unscanned = photo(&store, 5, "/p/5.jpg", Some(MAY_1 + 4 * DAY));
+    for id in [mom_confirmed, mom_unconfirmed, kid, empty, unscanned] {
+        store.add_photo_to_album(job, id, None).unwrap();
+    }
+    let confirmed = faces(&store, mom_confirmed, &[1]);
+    faces(&store, mom_unconfirmed, &[1, 3]);
+    let kid_face = faces(&store, kid, &[2]);
+    store.put_faces(empty, 1, &[]).unwrap();
+    store.name_person(1, "Mom").unwrap();
+    store.name_person(2, "Kit").unwrap();
+    store.confirm_faces(1, Some(&confirmed)).unwrap();
+    store.confirm_faces(2, Some(&kid_face)).unwrap();
+    let mom = key_of(&store, 1);
+    let kid_key = key_of(&store, 2);
+    People {
+        store,
+        job,
+        mom_confirmed,
+        mom_unconfirmed,
+        kid,
+        empty,
+        unscanned,
+        mom,
+        kid_key,
+    }
+}
+
+#[test]
+fn taking_a_person_in_takes_only_what_the_owner_confirmed() {
+    let lib = people();
+    let store = &lib.store;
+    let mom = scope(vec![person(&lib.mom)], vec![]);
+    assert_eq!(
+        ids(store.scope_photos(&mom).unwrap()),
+        vec![lib.mom_confirmed]
+    );
+    assert!(!store.in_scope(&mom, lib.mom_unconfirmed).unwrap());
+
+    // The owner's explicit choice: the library's matches too.
+    let matched = scope(
+        vec![Selection {
+            unconfirmed: true,
+            ..person(&lib.mom)
+        }],
+        vec![],
+    );
+    assert_eq!(
+        ids(store.scope_photos(&matched).unwrap()),
+        vec![lib.mom_confirmed, lib.mom_unconfirmed]
+    );
+    assert_eq!(mom.with_unconfirmed().key(), matched.key());
+    assert_ne!(mom.key(), matched.key(), "different photos, different keys");
+
+    // Confirming brings it in; a person combines with other conditions.
+    let waiting: Vec<FaceId> = store
+        .person_faces(1)
+        .unwrap()
+        .into_iter()
+        .filter(|f| !f.confirmed)
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(store.confirm_faces(1, None).unwrap(), waiting);
+    assert_eq!(store.scope_photos(&mom).unwrap().len(), 2);
+    let mom_on_the_2nd = scope(
+        vec![Selection {
+            taken_from: Some(MAY_1 + DAY),
+            ..person(&lib.mom)
+        }],
+        vec![],
+    );
+    assert_eq!(
+        ids(store.scope_photos(&mom_on_the_2nd).unwrap()),
+        vec![lib.mom_unconfirmed]
+    );
+}
+
+#[test]
+fn leaving_a_person_out_fails_closed() {
+    let lib = people();
+    let store = &lib.store;
+    // The album, but not the kid: the kid's photo goes, and so does the one
+    // the face pass has not looked at yet. Mom, the stranger and the empty
+    // frame stay.
+    let no_kid = scope(vec![Selection::album(lib.job)], vec![person(&lib.kid_key)]);
+    assert_eq!(
+        ids(store.scope_photos(&no_kid).unwrap()),
+        vec![lib.mom_confirmed, lib.mom_unconfirmed, lib.empty]
+    );
+    assert!(!store.in_scope(&no_kid, lib.unscanned).unwrap());
+    // Once looked at and found empty, it may go.
+    store.put_faces(lib.unscanned, 1, &[]).unwrap();
+    assert!(store.in_scope(&no_kid, lib.unscanned).unwrap());
+
+    // Leaving out counts matches the owner has not confirmed: Mom's
+    // unconfirmed photo is left out of "the album, not Mom".
+    let no_mom = scope(vec![Selection::album(lib.job)], vec![person(&lib.mom)]);
+    assert_eq!(
+        ids(store.scope_photos(&no_mom).unwrap()),
+        vec![lib.kid, lib.empty, lib.unscanned]
+    );
+    assert_eq!(
+        no_mom.without_people_left_out().key(),
+        scope(vec![Selection::album(lib.job)], vec![]).key()
+    );
+}
+
+#[test]
+fn when_the_faces_go_a_person_share_takes_nobody_in_and_leaves_everything_out() {
+    let lib = people();
+    let store = &lib.store;
+    let mom = scope(vec![person(&lib.mom)], vec![]);
+    let no_kid = scope(vec![Selection::album(lib.job)], vec![person(&lib.kid_key)]);
+    assert!(!store.scope_photos(&mom).unwrap().is_empty());
+    assert!(store.scope_person(&lib.mom).unwrap().is_some());
+
+    store.forget_faces().unwrap();
+    assert!(store.scope_person(&lib.mom).unwrap().is_none());
+    assert!(store.scope_photos(&mom).unwrap().is_empty());
+    assert!(
+        store.scope_photos(&no_kid).unwrap().is_empty(),
+        "nothing can say who is in what, so nothing goes"
+    );
+
+    // Faces on again, and the same cluster numbers handed out again — to
+    // different people. The old keys never come back, so the shares cannot
+    // come to show a stranger.
+    faces(store, lib.kid, &[1]);
+    store.name_person(1, "Someone else").unwrap();
+    store.confirm_faces(1, None).unwrap();
+    assert_ne!(key_of(store, 1), lib.mom);
+    assert!(store.scope_photos(&mom).unwrap().is_empty());
+}
+
+#[test]
+fn merging_people_carries_their_keys_and_can_be_undone() {
+    let lib = people();
+    let store = &lib.store;
+    // Cluster 3 is really Mom, seen from the side; it gets named alike.
+    store.name_person(3, "Mom").unwrap();
+    let side_key = key_of(store, 3);
+    assert_eq!(store.person_named(" mom ", 3).unwrap(), Some(1));
+    let side_share = scope(vec![person(&side_key)], vec![]);
+
+    let merged = store.merge_people(3, 1).unwrap();
+    assert_eq!(merged.faces.len(), 1);
+    assert_eq!(merged.keys, vec![side_key.clone()]);
+    assert!(store
+        .list_people()
+        .unwrap()
+        .iter()
+        .all(|p| p.cluster_id != 3));
+    // Both keys now name Mom, so a share made of either holds her.
+    assert_eq!(
+        store.scope_person(&side_key).unwrap().unwrap().cluster_id,
+        1
+    );
+    assert_eq!(
+        ids(store.scope_photos(&side_share).unwrap()),
+        vec![lib.mom_confirmed]
+    );
+
+    store.unmerge_people(&merged, 1, 3).unwrap();
+    assert_eq!(
+        store.scope_person(&side_key).unwrap().unwrap().cluster_id,
+        3
+    );
+    assert_eq!(store.person_faces(3).unwrap().len(), 1);
+}
+
+#[test]
+fn not_them_takes_a_face_out_of_a_person() {
+    let lib = people();
+    let store = &lib.store;
+    let mom = scope(vec![person(&lib.mom)], vec![]);
+    let face = store.faces_for(lib.mom_confirmed).unwrap()[0].id;
+    let moved_to = store.move_face(face, None, false).unwrap();
+    assert!(moved_to > 3, "a new cluster of its own");
+    assert!(store.scope_photos(&mom).unwrap().is_empty());
+    // And back, as undo puts it.
+    store.move_face(face, Some(1), true).unwrap();
+    assert_eq!(
+        ids(store.scope_photos(&mom).unwrap()),
+        vec![lib.mom_confirmed]
+    );
+}

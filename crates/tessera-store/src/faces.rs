@@ -6,11 +6,22 @@ use std::collections::HashMap;
 
 use tessera_core::{
     CirclePerson, CircleTie, Circles, Error, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId,
-    FaceStore, FacesForgotten, NewFace, PhotoId, Result, Timestamp, YearCount,
+    FaceStore, FacesForgotten, Merged, NamedPerson, NewFace, PhotoId, Result, Timestamp, YearCount,
 };
 
 use crate::sqlite::SqliteStore;
 use crate::vectors::{bytes_to_vec, vec_to_bytes};
+
+/// A `face` row: id, photo_id, bbox, cluster_id, confirmed.
+fn face_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Face> {
+    Ok(Face {
+        id: FaceId(r.get(0)?),
+        photo_id: PhotoId(r.get(1)?),
+        bbox: r.get(2)?,
+        cluster_id: r.get(3)?,
+        confirmed: r.get::<_, i64>(4)? != 0,
+    })
+}
 
 const CONSENT_VERSION: &str = "faces_consent_version";
 const CONSENT_AT: &str = "faces_consent_at";
@@ -63,30 +74,15 @@ impl FaceStore for SqliteStore {
         let conn = self.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT id, bbox, cluster_id FROM face
+                "SELECT id, photo_id, bbox, cluster_id, confirmed FROM face
                  WHERE photo_id = ?1 ORDER BY id",
             )
             .map_err(Error::storage)?;
         let rows = stmt
-            .query_map([photo.0], |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, Option<i64>>(2)?,
-                ))
-            })
+            .query_map([photo.0], face_row)
             .map_err(Error::storage)?;
-        let mut out = Vec::new();
-        for r in rows {
-            let (id, bbox, cluster_id) = r.map_err(Error::storage)?;
-            out.push(Face {
-                id: FaceId(id),
-                photo_id: photo,
-                bbox,
-                cluster_id,
-            });
-        }
-        Ok(out)
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(Error::storage)
     }
 
     fn photos_needing_faces(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>> {
@@ -343,13 +339,235 @@ impl FaceStore for SqliteStore {
     }
 
     fn name_person(&self, cluster: i64, name: &str) -> Result<()> {
-        let conn = self.lock();
-        conn.execute(
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        tx.execute(
             "INSERT OR REPLACE INTO person (cluster_id, display_name) VALUES (?1, ?2)",
             params![cluster, name],
         )
         .map_err(Error::storage)?;
+        // A key the first time it is named, kept from then on.
+        tx.execute(
+            "INSERT INTO person_key (key, cluster_id)
+             SELECT lower(hex(randomblob(16))), ?1
+             WHERE NOT EXISTS (SELECT 1 FROM person_key WHERE cluster_id = ?1)",
+            [cluster],
+        )
+        .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
         Ok(())
+    }
+
+    fn person_named(&self, name: &str, except: i64) -> Result<Option<i64>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT cluster_id FROM person
+             WHERE trim(display_name) = trim(?1) COLLATE NOCASE AND cluster_id != ?2
+               AND EXISTS (SELECT 1 FROM face f WHERE f.cluster_id = person.cluster_id)
+             ORDER BY cluster_id LIMIT 1",
+            params![name, except],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(Error::storage)
+    }
+
+    fn merge_people(&self, from: i64, into: i64) -> Result<Merged> {
+        if from == into {
+            return Ok(Merged::default());
+        }
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let faces: Vec<i64> = {
+            let mut stmt = tx
+                .prepare("SELECT id FROM face WHERE cluster_id = ?1 ORDER BY id")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([from], |r| r.get(0))
+                .map_err(Error::storage)?;
+            rows.collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+        let keys: Vec<String> = {
+            let mut stmt = tx
+                .prepare("SELECT key FROM person_key WHERE cluster_id = ?1 ORDER BY rowid")
+                .map_err(Error::storage)?;
+            let rows = stmt
+                .query_map([from], |r| r.get(0))
+                .map_err(Error::storage)?;
+            rows.collect::<rusqlite::Result<_>>()
+                .map_err(Error::storage)?
+        };
+        tx.execute(
+            "UPDATE face SET cluster_id = ?2 WHERE cluster_id = ?1",
+            params![from, into],
+        )
+        .map_err(Error::storage)?;
+        tx.execute(
+            "UPDATE person_key SET cluster_id = ?2 WHERE cluster_id = ?1",
+            params![from, into],
+        )
+        .map_err(Error::storage)?;
+        tx.execute("DELETE FROM person WHERE cluster_id = ?1", [from])
+            .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(Merged { faces, keys })
+    }
+
+    fn unmerge_people(&self, merged: &Merged, from_cluster: i64, to: i64) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        for face in &merged.faces {
+            tx.execute(
+                "UPDATE face SET cluster_id = ?3 WHERE id = ?1 AND cluster_id = ?2",
+                params![face, from_cluster, to],
+            )
+            .map_err(Error::storage)?;
+        }
+        for key in &merged.keys {
+            tx.execute(
+                "UPDATE person_key SET cluster_id = ?3 WHERE key = ?1 AND cluster_id = ?2",
+                params![key, from_cluster, to],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn person_faces(&self, cluster: i64) -> Result<Vec<Face>> {
+        let visible = self.visible("p");
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT f.id, f.photo_id, f.bbox, f.cluster_id, f.confirmed
+                 FROM face f JOIN photo p ON p.id = f.photo_id
+                 WHERE f.cluster_id = ?1 AND p.status = 'active' AND {visible}
+                 ORDER BY f.confirmed, p.taken_at DESC, f.id"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([cluster], face_row)
+            .map_err(Error::storage)?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(Error::storage)
+    }
+
+    fn get_face(&self, face: FaceId) -> Result<Option<Face>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT id, photo_id, bbox, cluster_id, confirmed FROM face WHERE id = ?1",
+            [face.0],
+            face_row,
+        )
+        .optional()
+        .map_err(Error::storage)
+    }
+
+    fn confirm_faces(&self, cluster: i64, faces: Option<&[FaceId]>) -> Result<Vec<FaceId>> {
+        let candidates: Vec<FaceId> = self
+            .person_faces(cluster)?
+            .into_iter()
+            .filter(|f| !f.confirmed)
+            .filter(|f| faces.map_or(true, |ids| ids.contains(&f.id)))
+            .map(|f| f.id)
+            .collect();
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        for f in &candidates {
+            tx.execute(
+                "UPDATE face SET confirmed = 1 WHERE id = ?1 AND cluster_id = ?2",
+                params![f.0, cluster],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(candidates)
+    }
+
+    fn unconfirm_faces(&self, faces: &[FaceId]) -> Result<()> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        for f in faces {
+            tx.execute("UPDATE face SET confirmed = 0 WHERE id = ?1", [f.0])
+                .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn move_face(&self, face: FaceId, to: Option<i64>, confirmed: bool) -> Result<i64> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let cluster = match to {
+            Some(c) => c,
+            None => tx
+                .query_row(
+                    "SELECT COALESCE(MAX(cluster_id), 0) + 1 FROM face",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(Error::storage)?,
+        };
+        let changed = tx
+            .execute(
+                "UPDATE face SET cluster_id = ?2, confirmed = ?3 WHERE id = ?1",
+                params![face.0, cluster, confirmed],
+            )
+            .map_err(Error::storage)?;
+        if changed == 0 {
+            return Err(Error::not_found("face", face.0));
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(cluster)
+    }
+
+    fn named_people(&self) -> Result<Vec<NamedPerson>> {
+        let visible = self.visible("ph");
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT (SELECT k.key FROM person_key k WHERE k.cluster_id = pe.cluster_id
+                          ORDER BY k.rowid LIMIT 1),
+                        pe.cluster_id, pe.display_name,
+                        COUNT(DISTINCT ph.id),
+                        COUNT(DISTINCT CASE WHEN f.confirmed = 1 THEN ph.id END)
+                 FROM person pe
+                 JOIN face f ON f.cluster_id = pe.cluster_id
+                 JOIN photo ph ON ph.id = f.photo_id AND ph.status = 'active' AND {visible}
+                 GROUP BY pe.cluster_id
+                 ORDER BY 4 DESC, pe.display_name"
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for r in rows {
+            let (key, cluster_id, name, photos, confirmed) = r.map_err(Error::storage)?;
+            // Every named cluster has a key; one without would be a bug, and
+            // is left out rather than offered unshareable.
+            if let Some(key) = key {
+                out.push(NamedPerson {
+                    key,
+                    cluster_id,
+                    name,
+                    photos: photos as u64,
+                    confirmed: confirmed as u64,
+                });
+            }
+        }
+        Ok(out)
     }
 
     fn unname_person(&self, cluster: i64) -> Result<()> {
@@ -410,7 +628,11 @@ impl FaceStore for SqliteStore {
             .map_err(Error::storage)? as u64;
         for statement in [
             "DELETE FROM face_scan",
+            // Every key goes: a share that named someone now fails closed.
+            "DELETE FROM person_key",
             "DELETE FROM correction WHERE target LIKE 'person:%'",
+            "DELETE FROM correction WHERE target LIKE 'faces:%'",
+            "DELETE FROM correction WHERE target LIKE 'face:%'",
         ] {
             tx.execute(statement, []).map_err(Error::storage)?;
         }

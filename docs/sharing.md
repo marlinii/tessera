@@ -72,6 +72,9 @@ hold. Selections add up; any exclusion wins over every inclusion.
 | Job 42, and anything tagged *crew* | `+ album 42` `+ tag crew` |
 | Missouri, but not what is tagged *private* | `+ place Missouri` `− tag private` |
 | The Paperwork vault, while it is unlocked | `+ vault Paperwork` |
+| Photos of Mom | `+ person Mom` |
+| Mom in 2024, and the ones not yet confirmed | `+ person Mom, taken 2024, unconfirmed` |
+| Job 42, but not the kids | `+ album 42` `− person Kit` `− person Sam` |
 
 - **A place** matches a town by name, or an area by name or as the end of a
   longer one: `Illinois` takes in `St. Clair County, Illinois`. Case does
@@ -86,9 +89,8 @@ hold. Selections add up; any exclusion wins over every inclusion.
 - **A vault** is reached only by a selection that names it, only while it is
   unlocked, and only live — never through a relay. See `docs/vaults.md`,
   "Sharing a vault".
-- **People-clusters**, which §9.2 also names, are not offered. Choosing
-  photos by who is in them would read the face layer, and nothing in the
-  sharing path does (Design Law 7). That is its own decision.
+- **A person** — see *People*, below. Taking someone in takes only photos
+  the owner confirmed show them; leaving someone out fails closed.
 
 A scope is decided **when the peer asks**, not when the share is granted. A
 photo that comes to match (a new Belleville photo, a tag added) is in the
@@ -101,6 +103,54 @@ words, or one made up from what the scope takes in (album names, places,
 tags, a folder's last part, a span of months). The made-up name never
 mentions what is left out, and never a whole path. Exclusions would say what
 is being kept back, and folders where things live.
+
+### People
+
+Choosing photos by who is in them is the one condition read from the face
+layer (spec §9.2, Design Law 7). The face layer is read **inside the owner's
+hub, when the scope is evaluated**, and nothing from it travels: a peer gets
+photos, never a face, a box, a vector, a person's key, or the owner's name
+for anyone — except the share's own name, which defaults to the person's
+name and which the owner sees and can change before sharing. Checked on the
+wire at the richest memory and fullest content there is
+(`tessera-share/tests/people.rs`).
+
+- **Only someone the owner named**, and only someone the face layer still
+  knows. A share names a person by a random **key**, never a cluster
+  number: cluster numbers are handed out again after faces are turned off
+  or detected again, and a share must never come to point at someone else.
+  A key is made when a cluster is first named and kept through renames and
+  un-naming, for as long as its faces exist.
+- **Taking a person in takes only photos the owner confirmed** — the rule
+  tags follow, for the same reason: a detector's match does not widen what
+  leaves the hub. The person's page shows each face the library filed under
+  them, cut out of its photo so the right face in a crowd is the one being
+  judged, with ✓ and ✗. ✗ ("not them") takes the face out of the person
+  into a cluster of its own. "Yes, all *n* shown" confirms only what is on
+  the screen. The share form says how many more photos **wait** for
+  confirmation, and they go once confirmed — the owner's act, not the
+  pass's. A share may instead say **"also send photos I haven't
+  confirmed"**, the owner's explicit choice; its scope key differs, so a
+  relay never seals one under the other's keys.
+- **Leaving a person out fails closed.** It leaves out any photo the
+  library matched to them, confirmed or not, **and every photo the face pass
+  has not looked at yet** — a new photo in the album does not leave before
+  it has been checked. The form says how many photos that holds back.
+- **When the faces go, the people go.** Turning faces off, or detecting
+  them again (a new detector, a new decoder), deletes every key. A share
+  that took someone in then holds none of their photos; one that left
+  someone out holds **nothing at all**, because nothing can say who is in
+  what. Neither comes back by itself when faces are turned on again — the
+  old keys are gone for good — and the Sharing screen says so on each share.
+  The Faces screen counts both kinds before the owner turns faces off.
+- **Naming two clusters alike asks.** "Is this the same person?" — merge
+  (faces and keys move, so a share of either holds both) or two people of
+  one name. Never guessed: either guess files someone wrongly, and a share
+  follows the files. Merges, confirmations and "not them" are corrections,
+  undone from the Corrections screen by putting the faces back.
+- **Cost.** At 50,000 photos, a person's share takes 6 ms to evaluate and
+  "the library, less one person" 85 ms (`perf_tests::person_scopes_at_50k`).
+  Written first as a per-photo `EXISTS`, the same queries took 23 s each.
 
 **Contributions land in an album.** A share that takes contributions needs
 one, and it must be an album the scope takes in, or what a peer adds would
@@ -386,11 +436,12 @@ import.
 - **Rotation does not reseal what is already there.** Photos sealed under an
   old epoch stay under it; a revoked peer that kept those keys and colludes
   with the relay could read photos it had access to anyway.
-- **People in a scope.** Choosing photos by person reads the face layer,
-  which the sharing path never does (Design Law 7). The detector is real
-  now (YuNet + SFace, backlog #39); choosing by person for a share is
-  still a decision, because it would let a share's scope be computed from
-  biometric data.
+- **People survive a re-detection only by being named again.** A new
+  detector or decoder renumbers every cluster, so names, confirmations and
+  keys are cleared, and every share by person stops (see *People*).
+  Carrying them across by photo overlap is not built.
+- **People in spaces.** A space is one album; a space "of Mom" is not
+  offered.
 - **A scope cannot be edited.** Stop sharing and share again. Editing in
   place would need to say what the peer loses, and rotate keys when it does.
 - **Counting a big scope costs a little.** About 0.1 s for a share of
@@ -412,7 +463,7 @@ import.
   best by the appearance score — sharpness, exposure, colour — not by
   who is in them or what they show. Childhood reels and
   anniversary retrospectives (§10.5) need people, which spaces do not carry
-  (see *People in a scope*).
+  (see *People*).
 - **On loopback, a restarted hub is found by a new invite.** On the
   internet a hub is dialled by its key and discovery finds where it is
   now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub

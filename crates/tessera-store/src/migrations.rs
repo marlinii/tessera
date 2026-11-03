@@ -90,6 +90,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0027_pending_removals.sql"),
     // v28 — which photos the owner has opened, for "forgotten gems" (§10.4).
     include_str!("sql/0028_photo_views.sql"),
+    // v29 — people in a share's scope: confirmed faces and stable person
+    //       keys (§9.2, Design Law 7).
+    include_str!("sql/0029_people_in_scope.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

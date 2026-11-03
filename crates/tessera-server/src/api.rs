@@ -123,6 +123,7 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::share_api::routes())
         .merge(crate::stories::routes())
         .merge(crate::faces::routes())
+        .merge(crate::people::routes())
         .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
         .layer(CorsLayer::permissive().expose_headers(tower_http::cors::Any))
         .with_state(state)
@@ -1045,6 +1046,11 @@ async fn people_together(
 #[derive(Deserialize)]
 struct NamePerson {
     name: String,
+    /// When someone else already has this name: `true`, they are the same
+    /// person — merge; `false`, two people of one name. Absent, the owner
+    /// is asked, because guessing either way files someone wrongly.
+    #[serde(default)]
+    merge: Option<bool>,
 }
 
 /// One-tap labeling: the anonymous cluster gets a name (local-only). The
@@ -1054,24 +1060,73 @@ async fn name_person(
     Path(id): Path<i64>,
     Json(req): Json<NamePerson>,
 ) -> Result<Json<Value>, ApiError> {
+    let name = req.name.trim().to_string();
+    if name.is_empty() {
+        return Err(ApiError::BadRequest("a name cannot be empty".into()));
+    }
     let store = st.store.clone();
-    blocking(move || {
-        let before = store
-            .list_people()?
-            .into_iter()
-            .find(|p| p.cluster_id == id)
-            .and_then(|p| p.display_name);
-        store.name_person(id, &req.name)?;
-        store.record_correction(
-            &format!("person:{id}"),
-            before.map(|n| json!({ "name": n }).to_string()).as_deref(),
-            Some(&json!({ "name": req.name }).to_string()),
-            Some("owner"),
-        )?;
-        Ok(())
+    let out = blocking(move || {
+        let people = store.list_people()?;
+        let Some(this) = people.iter().find(|p| p.cluster_id == id) else {
+            return Ok(None);
+        };
+        let before = this.display_name.clone();
+        let other = store.person_named(&name, id)?;
+        match (other, req.merge) {
+            // Someone already has this name, and nobody has said whether
+            // that is the same person. Ask; change nothing.
+            (Some(other), None) => {
+                let theirs = people.iter().find(|p| p.cluster_id == other);
+                Ok(Some(json!({
+                    "status": "same_name",
+                    "other": {
+                        "cluster_id": other,
+                        "name": theirs.and_then(|p| p.display_name.clone()),
+                        "photos": theirs.map(|p| p.photos),
+                    },
+                })))
+            }
+            // The same person: fold this one into them. A share that named
+            // either now names both; the record keeps what moved.
+            (Some(other), Some(true)) => {
+                let merged = store.merge_people(id, other)?;
+                store.record_correction(
+                    &format!("person:{id}"),
+                    before.map(|n| json!({ "name": n }).to_string()).as_deref(),
+                    Some(
+                        &json!({
+                            "name": name,
+                            "merged_into": other,
+                            "faces": merged.faces,
+                            "keys": merged.keys,
+                        })
+                        .to_string(),
+                    ),
+                    Some("owner"),
+                )?;
+                Ok(Some(json!({ "status": "merged", "into": other })))
+            }
+            // Two people, one name — or nobody else has it.
+            _ => {
+                store.name_person(id, &name)?;
+                store.record_correction(
+                    &format!("person:{id}"),
+                    before.map(|n| json!({ "name": n }).to_string()).as_deref(),
+                    Some(&json!({ "name": name }).to_string()),
+                    Some("owner"),
+                )?;
+                Ok(Some(json!({ "status": "ok" })))
+            }
+        }
     })
     .await?;
-    Ok(Json(json!({ "status": "ok" })))
+    match out {
+        None => Err(ApiError::NotFound(format!("person {id}"))),
+        Some(v) => {
+            st.relay.nudge();
+            Ok(Json(v))
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1202,16 +1257,73 @@ async fn undo_correction(
         // corrections table, so undoing it has to put the label right too.
         // Everything else the owner can say is derived by the fold below and
         // returns on its own.
-        let cluster = store
+        let naming = store
             .corrections_for("person:")?
             .into_iter()
-            .find(|c| c.id == id)
+            .find(|c| c.id == id);
+        let cluster = naming
+            .as_ref()
             .and_then(|c| c.target.strip_prefix("person:")?.parse::<i64>().ok());
+        // The face layer's other corrections — confirming faces, and "not
+        // them" — are undone by putting the faces back as they were.
+        let confirming = store
+            .corrections_for("faces:")?
+            .into_iter()
+            .find(|c| c.id == id);
+        let rejecting = store
+            .corrections_for("face:")?
+            .into_iter()
+            .find(|c| c.id == id);
         if !store.delete_correction(id)? {
             return Ok((false, Default::default()));
         }
         if let Some(cluster) = cluster {
+            // A merge: the faces and keys that moved go back first, so the
+            // name settles on a cluster that has its faces again.
+            let after: Value = naming
+                .as_ref()
+                .and_then(|c| serde_json::from_str(c.after_json.as_deref()?).ok())
+                .unwrap_or(Value::Null);
+            if let Some(into) = after["merged_into"].as_i64() {
+                let merged: tessera_core::Merged =
+                    serde_json::from_value(after.clone()).unwrap_or_default();
+                store.unmerge_people(&merged, into, cluster)?;
+            }
             settle_person_name(store.as_ref(), cluster)?;
+        }
+        if let Some(c) = confirming {
+            let after: Value = c
+                .after_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str(j).ok())
+                .unwrap_or(Value::Null);
+            let faces: Vec<tessera_core::FaceId> = after["confirmed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_i64)
+                .map(tessera_core::FaceId)
+                .collect();
+            store.unconfirm_faces(&faces)?;
+        }
+        if let Some(c) = rejecting {
+            let before: Value = c
+                .before_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str(j).ok())
+                .unwrap_or(Value::Null);
+            let face = c
+                .target
+                .strip_prefix("face:")
+                .and_then(|f| f.parse::<i64>().ok());
+            if let (Some(face), Some(back)) = (face, before["cluster"].as_i64()) {
+                let confirmed = before["confirmed"].as_bool().unwrap_or(false);
+                // The face may be gone since — detected again, or faces
+                // turned off; then there is nothing to put back.
+                if store.get_face(tessera_core::FaceId(face))?.is_some() {
+                    store.move_face(tessera_core::FaceId(face), Some(back), confirmed)?;
+                }
+            }
         }
         Ok((true, RollupEngine::new(store.as_ref()).run()?))
     })
@@ -1219,6 +1331,9 @@ async fn undo_correction(
     if !gone {
         return Err(ApiError::NotFound("correction".to_string()));
     }
+    // Undoing a confirmation or a merge can change what a share by person
+    // holds.
+    st.relay.nudge();
     let _ = st.events.send(ServerEvent::BrainUpdated {
         entities: report.entities,
         events: report.events,

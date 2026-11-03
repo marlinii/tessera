@@ -29,6 +29,9 @@ import type {
   Circles,
   YouStats,
   FacesStatus,
+  NamedPerson,
+  PeopleNote,
+  PersonFace,
   PhotoDetails,
   PhotoSummary,
   Rollup,
@@ -215,8 +218,28 @@ export const api = {
   facesOff: (): Promise<FacesStatus> => sendJson('DELETE', '/api/faces'),
   together: (a: number, b: number): Promise<{ photo_ids: number[] }> =>
     getJson(`/api/people/${a}/with/${b}`),
-  namePerson: (id: number, name: string): Promise<{ status: string }> =>
-    postJson(`/api/people/${id}/name`, { name }),
+  /**
+   * Name a person. When someone else already has the name, nothing changes
+   * and the answer is `same_name` — unless `merge` says whether they are
+   * the same person (`true`: fold this one into them) or not.
+   */
+  namePerson: (
+    id: number,
+    name: string,
+    merge?: boolean,
+  ): Promise<{
+    status: 'ok' | 'merged' | 'same_name';
+    into?: number;
+    other?: { cluster_id: number; name: string | null; photos: number | null };
+  }> => sendJson('POST', `/api/people/${id}/name`, merge === undefined ? { name } : { name, merge }),
+  personFaces: (id: number): Promise<{ faces: PersonFace[]; confirmed: number; unconfirmed: number }> =>
+    getJson(`/api/people/${id}/faces`),
+  /** "It is them": these faces, or every one still waiting. */
+  confirmFaces: (id: number, faces?: number[]): Promise<{ confirmed: number }> =>
+    sendJson('POST', `/api/people/${id}/confirm`, faces ? { faces } : {}),
+  notThem: (face: number): Promise<{ cluster: number }> => sendJson('POST', `/api/faces/${face}/not-them`),
+  faceCropUrl: (face: number): string => `${BASE}/api/faces/${face}/crop`,
+  sharePeople: (): Promise<{ people: NamedPerson[] }> => getJson('/api/share/people'),
 
   // The owner's control surface over connected agents (spec §8, §8.7).
   mcpTools: (): Promise<{ tools: ToolInfo[] }> => getJson('/api/mcp/tools'),
@@ -293,7 +316,7 @@ export const api = {
     sendJson('PUT', `/api/share/shares/${share}/agents`, { allowed }),
   previewShare: (
     scope: Scope,
-  ): Promise<{ photos: number; sealed: number; sample: number[]; name: string }> =>
+  ): Promise<{ photos: number; sealed: number; sample: number[]; name: string; people: PeopleNote | null }> =>
     sendJson('POST', '/api/share/preview', { scope }),
   tags: (limit = 300): Promise<{ tags: { tag: string; photos: number }[] }> =>
     getJson(`/api/tags?limit=${limit}`),

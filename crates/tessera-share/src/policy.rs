@@ -25,7 +25,11 @@
 //!    out or which folders it reads.
 //! 4. **How much of each.** The content dial decides which pixels, the
 //!    memory dial which facts. Face and person data is never sent at any
-//!    level (Design Law 7): nothing here reads the face layer at all.
+//!    level (Design Law 7). The one thing the face layer tells a share is
+//!    *which* photos show a person its scope names — evaluated in storage,
+//!    on this hub — and the name of that person, for the owner's screen.
+//!    Taking a person in takes only photos the owner confirmed; leaving one
+//!    out fails closed (see `Selection`).
 //! 5. **What they may add.** Only a contributing role may send a photo in,
 //!    and it lands in the share's landing album, marked with who sent it.
 //! 6. **Whether their agents may ask.** A peer's agent searches a share
@@ -799,6 +803,21 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
             return Err(tessera_core::Error::not_found("vault", vault.0));
         }
     }
+    // A person is shared only by the owner's own word: someone they have
+    // named, still known to the face layer. Not a number, not a guess.
+    for key in scope.people() {
+        match store.scope_person(key)? {
+            None => {
+                return Err(invalid(
+                    "that person is no longer known — faces were turned off or detected again",
+                ))
+            }
+            Some(p) if p.name.is_none() => {
+                return Err(invalid("name this person before choosing photos by them"))
+            }
+            Some(_) => {}
+        }
+    }
     let landing = match grant.landing {
         Some(a) if !scope.albums().any(|b| b == a) => {
             return Err(invalid(
@@ -944,6 +963,16 @@ pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Str
         }
         if let Some(p) = &sel.place {
             words.push(p.clone());
+        }
+        if let Some(key) = &sel.person {
+            // The owner's name for them — which the peer will see, as the
+            // share's name, unless the owner writes another.
+            words.push(
+                store
+                    .scope_person(key)?
+                    .and_then(|p| p.name)
+                    .unwrap_or_else(|| "Someone".into()),
+            );
         }
         if let Some(t) = &sel.tag {
             words.push(format!("#{t}"));

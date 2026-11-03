@@ -699,10 +699,59 @@ the peer tools. The Sharing screen's switch reads "their agents may
 search and look". Checked hub to hub (`tests/agents.rs`) and daemon to
 daemon over MCP (`share_api_tests`).
 
+### 41. Nothing could share "every photo of Mom" — done
+Spec §9.2's people in a scope, the owner's call after #39. `Selection`
+gains `person` (a key) and `unconfirmed`; the store evaluates it, and it is
+the one condition read from the face layer. **Taking in** takes photos
+with a *confirmed* face of the person (`face.confirmed`, migration 0029),
+or any match when the owner chose `unconfirmed`. **Leaving out** takes out
+any match, every photo with no `face_scan`, and — when the key is gone —
+everything. People are named by `person_key` (random, per cluster, kept
+through renames; moved on merge; deleted with the faces), so a share can
+never come to name someone else after re-detection reuses cluster numbers.
+`ShareStore::scope_person` is the sharing path's only other read: a name
+for the owner's screen and the default share name. Grants refuse a person
+who is unknown or unnamed.
+
+Owner's side: `FaceStore::{person_named, merge_people, unmerge_people,
+person_faces, get_face, confirm_faces, unconfirm_faces, move_face,
+named_people}`; routes `GET /api/people/:id/faces`, `POST
+/api/people/:id/confirm`, `POST /api/faces/:face/not-them`, `GET
+/api/faces/:face/crop` (the face cut from the original, through the
+decoder the pass used), `GET /api/share/people`; naming answers
+`same_name` and waits for `merge: true|false`. Corrections `faces:`,
+`face:` and merging `person:` are undone by putting faces and keys back.
+Share preview and overview carry `people {people, waiting, held_back}`;
+`GET /api/faces` counts person shares, and the Faces screen warns. UI:
+"a person" condition in the share form (named people, "n of m
+confirmed", "also send photos I haven't confirmed"), face review on the
+person page (crops also before naming, so a crowd says who is meant),
+merge question, warnings on shares naming someone gone. Consent text now
+names sharing as a purpose — which, being a new version, asks again.
+
+Checked: store (`share_scope_tests`, 5 new), hub to hub with the wire
+inspected for keys, boxes, clusters and faces at full content and rich
+memory (`tessera-share/tests/people.rs`), daemon (`api_tests`), and two
+release daemons with real faces on the White House photos — names,
+UI confirms, a UI merge of two Biden clusters, a share of Barack Obama
+built in the form (4 confirmed sent, the fifth held), "the library except
+Michelle" (8 of 10, her unconfirmed matches held back), faces off (both
+shares to 0; owner warned on the Sharing screen), faces on again and
+Obama renamed and confirmed (both stay at 0).
+
+Found on the way: the person-scope SQL as a correlated `EXISTS` took 23 s
+at 50,000 photos — now set membership, 6 ms / 85 ms. And the photo grid
+called every photo of a person, event, album, "together" or agent
+result "could not be read": those lists arrive as bare ids, and the grid
+took a missing size for an unreadable file. It now waits for a size the
+library *recorded* as missing.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet — people in a scope.
+  lists what does not yet. Of Phase 4's milestone list, rediscovery's
+  "rescued from screenshots" and agent-proactive surfacing (§10.4) are
+  not built.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

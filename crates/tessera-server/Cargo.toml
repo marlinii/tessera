@@ -8,6 +8,7 @@ authors.workspace = true
 description = "The Tessera daemon: an axum HTTP API + live SSE event stream over the local library. Zero AI dependencies."
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 tessera-core = { path = "../tessera-core" }
 tessera-store = { path = "../tessera-store" }
 tessera-index = { path = "../tessera-index" }
@@ -27,7 +28,7 @@ serde_json = { workspace = true }
 tower = { version = "0.5", features = ["util"] }
 iroh = "1.2"
 tempfile = "3"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
 [features]
 # Enable the real CLIP embedder (pulls candle via tessera-ai). Off by default:

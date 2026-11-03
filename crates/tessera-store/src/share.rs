@@ -6,8 +6,8 @@ use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
     AlbumId, ContentLevel, Error, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId,
     PendingRemoval, Photo, PhotoId, RelayBlob, RelayCollection, RelayEpoch, RelayHolder,
-    RelayManifest, RelayStore, Result, Role, Scope, Selection, Share, ShareId, ShareStore, Space,
-    SpaceId, Timestamp,
+    RelayManifest, RelayStore, Result, Role, Scope, ScopePerson, Selection, Share, ShareId,
+    ShareStore, Space, SpaceId, Timestamp,
 };
 
 use crate::sqlite::SqliteStore;
@@ -152,6 +152,46 @@ fn selection_sql(
         args.push(Value::Text(prefix.clone()));
         args.push(Value::Text(prefix));
         conds.push("substr(p.file_path, 1, length(?)) = ?".to_string());
+    }
+    if let Some(key) = &sel.person {
+        // The one condition read from the face layer (Design Law 7), and
+        // read here only: which photos match, never what is in a face.
+        //
+        // Written as membership in one set — this person's photos, found
+        // from their key once — not as a per-photo EXISTS: correlated, the
+        // planner walked from the key to every one of their faces for every
+        // photo in the library, 23 s at fifty thousand photos.
+        let matches = |confirmed_only: bool| {
+            format!(
+                "p.id IN (SELECT f.photo_id FROM person_key k
+                            JOIN face f ON f.cluster_id = k.cluster_id
+                           WHERE k.key = ?{})",
+                if confirmed_only {
+                    " AND f.confirmed = 1"
+                } else {
+                    ""
+                }
+            )
+        };
+        if taking_in {
+            // Only what the owner confirmed, unless they chose the
+            // library's matches for this share. A key that is gone matches
+            // nothing, so the share takes nobody in.
+            args.push(Value::Text(key.clone()));
+            conds.push(matches(!sel.unconfirmed));
+        } else {
+            // Fails closed: any match, confirmed or not; every photo the face
+            // pass has not looked at yet, since it may show them; and, when
+            // the key is gone — faces turned off, or detected again —
+            // everything, because nothing can say who is in what any more.
+            args.push(Value::Text(key.clone()));
+            args.push(Value::Text(key.clone()));
+            conds.push(format!(
+                "({} OR NOT EXISTS (SELECT 1 FROM face_scan s WHERE s.photo_id = p.id)
+                    OR NOT EXISTS (SELECT 1 FROM person_key k WHERE k.key = ?))",
+                matches(false)
+            ));
+        }
     }
     if conds.len() == usize::from(one.is_some()) {
         // Unreachable through a normalised scope; selects nothing if not.
@@ -379,6 +419,25 @@ impl ShareStore for SqliteStore {
                 r.get::<_, i64>(0)
             })?
             .is_empty())
+    }
+
+    fn scope_person(&self, key: &str) -> Result<Option<ScopePerson>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT k.cluster_id, pe.display_name FROM person_key k
+             LEFT JOIN person pe ON pe.cluster_id = k.cluster_id
+             WHERE k.key = ?1",
+            [key],
+            |r| {
+                Ok(ScopePerson {
+                    cluster_id: r.get(0)?,
+                    name: r.get(1)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Error::storage)
     }
 
     fn get_share(&self, id: ShareId) -> Result<Option<Share>> {

@@ -154,6 +154,49 @@ pub(crate) async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
 }
 
 /// This hub, its peers, and everything it has shared.
+/// For a scope that names people, what the owner should be told beside the
+/// count: who each person is now (or that they are no longer known), how
+/// many photos of them wait for the owner to confirm, and how many photos
+/// the people it leaves out hold back — those showing them, and those not
+/// yet checked for faces. `now` is what the scope holds. Nothing for a
+/// scope that names nobody; never for a peer.
+fn people_note(
+    store: &tessera_store::SqliteStore,
+    scope: &Scope,
+    now: usize,
+) -> tessera_core::Result<Value> {
+    if scope.people().next().is_none() {
+        return Ok(Value::Null);
+    }
+    let mut people = Vec::new();
+    for key in scope.people() {
+        let person = store.scope_person(key)?;
+        people.push(json!({
+            "key": key,
+            "known": person.is_some(),
+            "name": person.and_then(|p| p.name),
+        }));
+    }
+    let count = |s: &Scope| -> tessera_core::Result<usize> {
+        Ok(tessera_share::policy::holds_and_sealed(store, s)?.0.len())
+    };
+    let waiting = if scope
+        .include
+        .iter()
+        .any(|s| s.person.is_some() && !s.unconfirmed)
+    {
+        count(&scope.with_unconfirmed())?.saturating_sub(now)
+    } else {
+        0
+    };
+    let held_back = if scope.exclude.iter().any(|s| s.person.is_some()) {
+        count(&scope.without_people_left_out())?.saturating_sub(now)
+    } else {
+        0
+    };
+    Ok(json!({ "people": people, "waiting": waiting, "held_back": held_back }))
+}
+
 async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
     let (peers, shares, spaces, relay) = blocking(move || {
@@ -163,15 +206,16 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             // nothing, whatever its scope would select.
             // And how many more go out while the vaults it names are open,
             // so a share of a sealed vault reads as sealed, not empty.
-            let photos = match s.revoked_at {
+            let (photos, people) = match s.revoked_at {
                 None => {
                     let (now, sealed) =
                         tessera_share::policy::holds_and_sealed(store.as_ref(), &s.scope)?;
-                    Some((now.len(), sealed))
+                    let people = people_note(store.as_ref(), &s.scope, now.len())?;
+                    (Some((now.len(), sealed)), people)
                 }
-                Some(_) => None,
+                Some(_) => (None, Value::Null),
             };
-            shares.push((s, photos));
+            shares.push((s, photos, people));
         }
         let mut spaces = Vec::new();
         for space in store.list_spaces()? {
@@ -199,8 +243,8 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         .map(|(space, name, photos, added_by)| {
             let members: Vec<Value> = shares
                 .iter()
-                .filter(|(s, _)| s.space == Some(space.id) && s.revoked_at.is_none())
-                .map(|(s, _)| json!({ "share": s.id.0, "peer": s.peer.0, "role": s.role }))
+                .filter(|(s, _, _)| s.space == Some(space.id) && s.revoked_at.is_none())
+                .map(|(s, _, _)| json!({ "share": s.id.0, "peer": s.peer.0, "role": s.role }))
                 .collect();
             let mut v = serde_json::to_value(&space).unwrap_or(Value::Null);
             v["name"] = json!(name);
@@ -216,10 +260,11 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         .collect();
     let shares: Vec<Value> = shares
         .into_iter()
-        .map(|(s, photos)| {
+        .map(|(s, photos, people)| {
             let mut v = serde_json::to_value(&s).unwrap_or(Value::Null);
             v["photos"] = json!(photos.map(|p| p.0));
             v["sealed"] = json!(photos.map(|p| p.1));
+            v["people"] = people;
             v
         })
         .collect();
@@ -384,16 +429,21 @@ async fn preview(
 ) -> ApiResult<Json<Value>> {
     let scope = req.scope.normalised().map_err(ShareApiError::Bad)?;
     let store = st.store.clone();
-    let (photos, sealed, name) = blocking(move || {
+    let (photos, sealed, name, people) = blocking(move || {
         let (photos, sealed) = tessera_share::policy::holds_and_sealed(store.as_ref(), &scope)?;
         let name = tessera_share::policy::default_name(store.as_ref(), &scope)?;
-        Ok((photos, sealed, name))
+        let people = people_note(store.as_ref(), &scope, photos.len())?;
+        Ok((photos, sealed, name, people))
     })
     .await?;
     let sample: Vec<i64> = photos.iter().rev().take(12).map(|p| p.id.0).collect();
-    Ok(Json(
-        json!({ "photos": photos.len(), "sealed": sealed, "sample": sample, "name": name }),
-    ))
+    Ok(Json(json!({
+        "photos": photos.len(),
+        "sealed": sealed,
+        "sample": sample,
+        "name": name,
+        "people": people,
+    })))
 }
 
 async fn revoke(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {

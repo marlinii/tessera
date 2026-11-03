@@ -11,6 +11,7 @@ mod events;
 pub mod faces;
 mod mcp;
 mod passes;
+mod people;
 pub mod providers;
 mod relay_sync;
 mod share_api;
