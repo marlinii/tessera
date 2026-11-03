@@ -128,6 +128,7 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
     let space = open_space(
         store,
         reunion,
+        None,
         ContentLevel::Full,
         MemoryLevel::Facts,
         false,
@@ -351,6 +352,7 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
     open_space(
         store,
         reunion,
+        None,
         ContentLevel::Thumbnails,
         MemoryLevel::None,
         false,
@@ -371,12 +373,21 @@ fn an_album_is_one_open_space_at_a_time_and_agents_follow_the_space() {
     let space = open_space(
         &store,
         album,
+        None,
         ContentLevel::Thumbnails,
         MemoryLevel::Facts,
         false,
     )
     .unwrap();
-    assert!(open_space(&store, album, ContentLevel::Full, MemoryLevel::Rich, true).is_err());
+    assert!(open_space(
+        &store,
+        album,
+        None,
+        ContentLevel::Full,
+        MemoryLevel::Rich,
+        true
+    )
+    .is_err());
 
     let sa = add_member(&store, space, a, Role::Curate).unwrap();
     let sb = add_member(&store, space, b, Role::View).unwrap();
@@ -401,7 +412,15 @@ fn an_album_is_one_open_space_at_a_time_and_agents_follow_the_space() {
             owner_identity: None,
         })
         .unwrap();
-    assert!(open_space(&store, smart, ContentLevel::Full, MemoryLevel::Facts, false).is_err());
+    assert!(open_space(
+        &store,
+        smart,
+        None,
+        ContentLevel::Full,
+        MemoryLevel::Facts,
+        false
+    )
+    .is_err());
 }
 
 #[tokio::test]
@@ -432,6 +451,7 @@ async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
     let space = open_space(
         store,
         reunion,
+        None,
         ContentLevel::Full,
         MemoryLevel::Facts,
         false,
@@ -560,4 +580,193 @@ async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
     owner_hub.shutdown().await;
     adder.hub.shutdown().await;
     relay.shutdown().await;
+}
+
+/// Faces in a photo, one per cluster; the face pass has then seen it.
+fn faces(side: &Side, photo: PhotoId, clusters: &[i64]) {
+    use tessera_core::{FaceStore, NewFace};
+    let new: Vec<NewFace> = clusters
+        .iter()
+        .map(|c| NewFace {
+            bbox: format!("[{},4,20,20]", c * 30),
+            embedding: vec![*c as f32, 0.5],
+        })
+        .collect();
+    side.store.put_faces(photo, 1, &new).unwrap();
+    for (f, c) in side
+        .store
+        .faces_for(photo)
+        .unwrap()
+        .into_iter()
+        .zip(clusters)
+    {
+        side.store.assign_cluster(f.id, *c).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_space_of_someone_holds_every_confirmed_photo_of_them_and_what_members_add() {
+    use tessera_core::FaceStore;
+    let owner = hub("Office").await;
+    let cousin = hub("Cousin").await;
+    let sister = hub("Sister").await;
+    let store = owner.store.as_ref();
+
+    // Mom (1) confirmed in two photos and only matched in a third; one
+    // photo of someone else; none of them in any album.
+    let (mom_a, _, mom_a_hash) = photo(&owner, 40, "mom-a.png");
+    let (mom_b, _, mom_b_hash) = photo(&owner, 41, "mom-b.png");
+    let (maybe, _, maybe_hash) = photo(&owner, 42, "maybe-mom.png");
+    let (other, _, other_hash) = photo(&owner, 43, "someone.png");
+    faces(&owner, mom_a, &[1]);
+    faces(&owner, mom_b, &[1, 2]);
+    faces(&owner, maybe, &[1]);
+    faces(&owner, other, &[2]);
+    store.name_person(1, "Mom").unwrap();
+    let confirmed: Vec<_> = [mom_a, mom_b]
+        .iter()
+        .map(|p| {
+            store
+                .faces_for(*p)
+                .unwrap()
+                .into_iter()
+                .find(|f| f.cluster_id == Some(1))
+                .unwrap()
+                .id
+        })
+        .collect();
+    store.confirm_faces(1, Some(&confirmed)).unwrap();
+    let mom = store.named_people().unwrap()[0].key.clone();
+
+    // Someone unnamed or unknown cannot be a space's person.
+    let reel = store.create_album(&NewAlbum::manual("Mom")).unwrap();
+    assert!(open_space(
+        store,
+        reel,
+        Some("not-a-key"),
+        ContentLevel::Full,
+        MemoryLevel::Facts,
+        false
+    )
+    .is_err());
+    let space = open_space(
+        store,
+        reel,
+        Some(&mom),
+        ContentLevel::Full,
+        MemoryLevel::Facts,
+        false,
+    )
+    .unwrap();
+    let (owner_by_cousin, cousin_seen) = pair(&owner, &cousin).await;
+    let (owner_by_sister, sister_seen) = pair(&owner, &sister).await;
+    let to_cousin = add_member(store, space, cousin_seen.id, Role::Contribute).unwrap();
+    let to_sister = add_member(store, space, sister_seen.id, Role::Curate).unwrap();
+
+    // --- Every member sees her confirmed photos; not the match nobody
+    //     confirmed, not the photo of someone else.
+    let hers = sorted(vec![mom_a_hash.clone(), mom_b_hash.clone()]);
+    assert_eq!(
+        gallery(&cousin, &owner_by_cousin, to_cousin.0).await.0,
+        hers
+    );
+    let listed = cousin.hub.remote_shares(&owner_by_cousin).await.unwrap();
+    assert_eq!(listed[0].name.as_deref(), Some("Mom"));
+    assert!(listed[0].space);
+
+    // --- What a member adds joins them: everyone's photos of her.
+    let (_, swing_bytes, swing_hash) = photo(&cousin, 50, "mom-at-the-swing.png");
+    cousin
+        .hub
+        .contribute(
+            &owner_by_cousin,
+            to_cousin.0,
+            "mom-at-the-swing.png",
+            &swing_bytes,
+        )
+        .await
+        .unwrap();
+    let with_swing = sorted(vec![
+        mom_a_hash.clone(),
+        mom_b_hash.clone(),
+        swing_hash.clone(),
+    ]);
+    assert_eq!(
+        gallery(&sister, &owner_by_sister, to_sister.0).await.0,
+        with_swing
+    );
+
+    // --- Confirming the match brings it in; for every member at once.
+    let maybe_face = store.faces_for(maybe).unwrap()[0].id;
+    store.confirm_faces(1, Some(&[maybe_face])).unwrap();
+    let all_four = sorted(vec![
+        mom_a_hash.clone(),
+        mom_b_hash.clone(),
+        maybe_hash.clone(),
+        swing_hash.clone(),
+    ]);
+    assert_eq!(
+        gallery(&cousin, &owner_by_cousin, to_cousin.0).await.0,
+        all_four
+    );
+
+    // --- A contributor may take out only what they added: a photo here
+    //     because it shows her is not theirs.
+    assert_eq!(
+        refused(
+            cousin
+                .hub
+                .remove(&owner_by_cousin, to_cousin.0, &mom_b_hash)
+                .await
+        ),
+        ONLY_YOUR_OWN
+    );
+    // A curator may — and it leaves the space for everyone, though it is
+    // in no album: out of the space, never out of the library.
+    sister
+        .hub
+        .remove(&owner_by_sister, to_sister.0, &mom_b_hash)
+        .await
+        .unwrap();
+    let without_b = sorted(vec![
+        mom_a_hash.clone(),
+        maybe_hash.clone(),
+        swing_hash.clone(),
+    ]);
+    assert_eq!(
+        gallery(&cousin, &owner_by_cousin, to_cousin.0).await.0,
+        without_b
+    );
+    assert!(store.get_photo(mom_b).unwrap().is_some());
+    assert_eq!(
+        refused(
+            cousin
+                .hub
+                .fetch(&owner_by_cousin, to_cousin.0, &mom_b_hash, Size::Full)
+                .await
+        ),
+        "no such photo"
+    );
+
+    // --- Put into the space's album again, it is back.
+    store.add_photo_to_album(reel, mom_b, None).unwrap();
+    assert_eq!(
+        gallery(&cousin, &owner_by_cousin, to_cousin.0).await.0,
+        all_four
+    );
+
+    // --- Nothing of the face layer reaches a member: the scope, the key
+    //     and the person stay on the owner's side.
+    let listed = cousin.hub.remote_shares(&owner_by_cousin).await.unwrap();
+    let wire = serde_json::to_string(&listed).unwrap();
+    assert!(!wire.contains(&mom), "the person's key does not travel");
+    assert!(!wire.contains(&other_hash));
+
+    // --- Faces turned off: the space holds its album, and no longer anyone
+    //     the library cannot name.
+    store.forget_faces().unwrap();
+    assert_eq!(
+        gallery(&cousin, &owner_by_cousin, to_cousin.0).await.0,
+        sorted(vec![mom_b_hash.clone(), swing_hash.clone()])
+    );
 }

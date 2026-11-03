@@ -286,6 +286,21 @@ place:
 - **One open space per album**, and only an album photos are put in by
   hand — a smart album's members are decided by its rule, not by anyone
   adding to it.
+- **A space of someone.** A space may be *of* a person the owner named —
+  a reel of Grandpa from everyone's photos, a parent's anniversary. Its
+  gallery is then its album **and** every photo the owner has confirmed
+  shows them, by the rules of *People* above: only confirmed photos, one
+  confirmed later joins for every member at once, nothing of the face
+  layer travels, and the person is named by their key, so the space keeps
+  them through renames and re-detection and loses them when faces are
+  turned off (it then holds its album). The space is called whatever the
+  owner names it; a new one defaults to the person's name. What members add
+  lands in the album as ever. A photo there because it shows the person is
+  in no album, so taking it out is noted against the space
+  (`space_taken_out`, migration 0031) and leaves it for every member — a
+  contributor still only takes out what they added; putting it into the
+  album again brings it back. The person is fixed when the space is made,
+  like its dials.
 
 On the Sharing screen spaces have their own card: make one, add a paired
 peer with a role, change a role, look through the photos and take one out,
@@ -457,8 +472,6 @@ import.
   than before — a decoder that starts honouring a rotation it ignored —
   matches nothing, and its faces stay *earlier* with their people, boxes in
   the old frame.
-- **People in spaces.** A space is one album; a space "of Mom" is not
-  offered.
 - **A scope cannot be edited.** Stop sharing and share again. Editing in
   place would need to say what the peer loses, and rotate keys when it does.
 - **Counting a big scope costs a little.** About 0.1 s for a share of
@@ -478,9 +491,9 @@ import.
   fixed when it is made, like a share's scope.
 - **Stories are told from facts, not looked at.** The best photos are the
   best by the appearance score — sharpness, exposure, colour — not by
-  who is in them or what they show. Childhood reels and
-  anniversary retrospectives (§10.5) need people, which spaces do not carry
-  (see *People*).
+  who is in them or what they show. A space of someone tells their
+  story from everyone's photos of them, but a story never says who else is
+  in a photo: names stay on the owner's side.
 - **On loopback, a restarted hub is found by a new invite.** On the
   internet a hub is dialled by its key and discovery finds where it is
   now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub

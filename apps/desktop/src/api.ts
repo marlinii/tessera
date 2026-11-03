@@ -360,10 +360,18 @@ export const api = {
   createSpace: (space: {
     album?: number;
     name?: string;
+    /** A space of someone: their sharing key. */
+    person?: string;
     content: ContentLevel;
     memory: MemoryLevel;
     agents: boolean;
   }): Promise<{ space: number; album: number }> => sendJson('POST', '/api/share/spaces', space),
+  /** What a space's members see: its album, and the photos of whom it is of. */
+  spacePhotos: (space: number): Promise<{ photo_ids: number[] }> =>
+    sendJson('GET', `/api/share/spaces/${space}/photos`),
+  /** Take a photo out of a space (never out of the library). */
+  spaceTakeOut: (space: number, photo: number): Promise<unknown> =>
+    sendJson('DELETE', `/api/share/spaces/${space}/photos/${photo}`),
   closeSpace: (space: number): Promise<unknown> =>
     sendJson('DELETE', `/api/share/spaces/${space}`),
   setSpaceAgents: (space: number, allowed: boolean): Promise<unknown> =>

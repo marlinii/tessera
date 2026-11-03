@@ -96,6 +96,9 @@ const MIGRATIONS: &[&str] = &[
     // v30 — the frame each face scan looked at, so people are carried
     //       across a re-detection by where their faces are (§6 Pass 2).
     include_str!("sql/0030_faces_carry_over.sql"),
+    // v31 — a space of someone: the person it is of, and what was taken
+    //       out of it (§9.4, §10.5).
+    include_str!("sql/0031_people_in_spaces.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

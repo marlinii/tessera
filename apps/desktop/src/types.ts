@@ -635,6 +635,13 @@ export interface OwnedSpace {
   members: SpaceMember[];
   /** Photo id → the peer who added it; photos not here are the owner's. */
   added_by: Record<string, number>;
+  /**
+   * Whom it is of, by sharing key, when it is a space of someone: it then
+   * also holds every photo confirmed to show them.
+   */
+  person: string | null;
+  /** What its person means right now; null for a space of no one. */
+  people: PeopleNote | null;
 }
 
 /** What one turn of the relay loop did (see `relay_sync.rs`). */

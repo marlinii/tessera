@@ -670,11 +670,30 @@ pub(crate) fn remove<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> 
     if !share.role.may_remove() && store.contributed_by(found.id)? != Some(share.peer) {
         return Ok(Reply::refused(ONLY_YOUR_OWN));
     }
-    store.remove_photo_from_album(album, found.id)?;
+    take_out_of_space(store, share.space, album, found.id)?;
     Ok(Reply::ok(
         json!({ "photo": photo }),
         format!("took {} out", &photo[..12.min(photo.len())]),
     ))
+}
+
+/// Take a photo out of a space: out of its album, and — in a space of
+/// someone, where it may be there because it shows them — noted as taken
+/// out. Never out of the owner's library.
+pub fn take_out_of_space<S: ShareLibrary>(
+    store: &S,
+    space: Option<SpaceId>,
+    album: AlbumId,
+    photo: tessera_core::PhotoId,
+) -> CoreResult<()> {
+    store.remove_photo_from_album(album, photo)?;
+    if let Some(space) = space.and_then(|s| store.get_space(s).transpose()) {
+        let space = space?;
+        if space.person.is_some() {
+            store.take_out_of_space(space.id, photo)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn contribute<S: ShareLibrary>(
@@ -783,6 +802,9 @@ pub struct Grant {
 pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
     let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
     let scope = grant.scope.normalised().map_err(|m| invalid(&m))?;
+    if scope.names_a_space() {
+        return Err(invalid("what was taken out of a space is the space's own"));
+    }
     for album in scope
         .include
         .iter()
@@ -803,20 +825,8 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
             return Err(tessera_core::Error::not_found("vault", vault.0));
         }
     }
-    // A person is shared only by the owner's own word: someone they have
-    // named, still known to the face layer. Not a number, not a guess.
     for key in scope.people() {
-        match store.scope_person(key)? {
-            None => {
-                return Err(invalid(
-                    "that person is no longer known — faces were turned off since they were chosen",
-                ))
-            }
-            Some(p) if p.name.is_none() => {
-                return Err(invalid("name this person before choosing photos by them"))
-            }
-            Some(_) => {}
-        }
+        shareable_person(store, key)?;
     }
     let landing = match grant.landing {
         Some(a) if !scope.albums().any(|b| b == a) => {
@@ -857,11 +867,29 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
     })
 }
 
-/// Make one of the owner's albums into a space (spec §9.4). Members are
-/// added one by one with [`add_member`].
+/// A person is shared only by the owner's own word: someone they have
+/// named, still known to the face layer. Not a number, not a guess.
+fn shareable_person<S: ShareLibrary>(store: &S, key: &str) -> CoreResult<()> {
+    let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
+    match store.scope_person(key)? {
+        None => Err(invalid(
+            "that person is no longer known — faces were turned off since they were chosen",
+        )),
+        Some(p) if p.name.is_none() => {
+            Err(invalid("name this person before choosing photos by them"))
+        }
+        Some(_) => Ok(()),
+    }
+}
+
+/// Make one of the owner's albums into a space (spec §9.4) — of someone,
+/// when `person` names them: then the space also holds every photo the
+/// owner has confirmed shows them. Members are added one by one with
+/// [`add_member`].
 pub fn open_space<S: ShareLibrary>(
     store: &S,
     album: AlbumId,
+    person: Option<&str>,
     content: ContentLevel,
     memory: MemoryLevel,
     agents: bool,
@@ -874,7 +902,14 @@ pub fn open_space<S: ShareLibrary>(
             "a space is an album photos are put in by hand".into(),
         ));
     }
-    store.create_space(album, content, memory, agents)
+    let person = person
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(str::to_lowercase);
+    if let Some(key) = &person {
+        shareable_person(store, key)?;
+    }
+    store.create_space(album, person.as_deref(), content, memory, agents)
 }
 
 /// Add a peer to a space, with a role: `View` for a share, `Contribute`
@@ -905,7 +940,7 @@ pub fn add_member<S: ShareLibrary>(
         .map_or_else(|| "A space".into(), |a| a.name);
     store.create_share(&NewShare {
         name,
-        scope: Scope::album(space.album),
+        scope: space.scope(),
         landing: Some(space.album),
         peer,
         role,

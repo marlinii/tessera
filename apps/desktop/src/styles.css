@@ -2429,3 +2429,8 @@ button.danger {
   font-weight: normal;
   margin: 4px 0 0;
 }
+
+.space-of-note {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+}

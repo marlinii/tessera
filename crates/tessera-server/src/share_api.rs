@@ -54,6 +54,11 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/spaces/:id", delete(close_space))
         .route("/api/share/spaces/:id/agents", put(set_space_agents))
         .route("/api/share/spaces/:id/members", post(add_member))
+        .route("/api/share/spaces/:id/photos", get(space_photos))
+        .route(
+            "/api/share/spaces/:id/photos/:photo",
+            axum::routing::delete(space_take_out),
+        )
         .route("/api/share/peers/:id/remote", get(remote_shares))
         .route("/api/share/peers/:id/remote/:share", get(remote_list))
         .route(
@@ -220,10 +225,8 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         let mut spaces = Vec::new();
         for space in store.list_spaces()? {
             let album = store.get_album(space.album)?;
-            let (now, _) = tessera_share::policy::holds_and_sealed(
-                store.as_ref(),
-                &Scope::album(space.album),
-            )?;
+            let scope = space.scope();
+            let (now, _) = tessera_share::policy::holds_and_sealed(store.as_ref(), &scope)?;
             // Which of its photos members added, and who: the rest are
             // the owner's.
             let mut added_by = serde_json::Map::new();
@@ -232,7 +235,8 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                     added_by.insert(photo.0.to_string(), json!(peer.0));
                 }
             }
-            spaces.push((space, album.map(|a| a.name), now.len(), added_by));
+            let people = people_note(store.as_ref(), &scope, now.len())?;
+            spaces.push((space, album.map(|a| a.name), now.len(), added_by, people));
         }
         Ok((store.list_peers()?, shares, spaces, store.relay_addr()?))
     })
@@ -240,7 +244,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     // A space's members are its live shares; each is also in `shares`.
     let spaces: Vec<Value> = spaces
         .into_iter()
-        .map(|(space, name, photos, added_by)| {
+        .map(|(space, name, photos, added_by, people)| {
             let members: Vec<Value> = shares
                 .iter()
                 .filter(|(s, _, _)| s.space == Some(space.id) && s.revoked_at.is_none())
@@ -251,6 +255,9 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             v["photos"] = json!(photos);
             v["members"] = json!(members);
             v["added_by"] = Value::Object(added_by);
+            v["people"] = people;
+            // Whom it is of stays on this side, like every scope: the key
+            // is for the owner's screen to name them by.
             v
         })
         .collect();
@@ -500,6 +507,10 @@ struct NewSpace {
     /// The album to make a space of; or `name`, for a new, empty one.
     album: Option<i64>,
     name: Option<String>,
+    /// Whom it is of, by sharing key: the space then also holds every
+    /// photo the owner has confirmed shows them.
+    #[serde(default)]
+    person: Option<String>,
     content: ContentLevel,
     memory: MemoryLevel,
     #[serde(default)]
@@ -531,6 +542,7 @@ async fn create_space(
         let space = tessera_share::policy::open_space(
             store.as_ref(),
             album,
+            req.person.as_deref(),
             req.content,
             req.memory,
             req.agents,
@@ -539,6 +551,52 @@ async fn create_space(
     })
     .await?;
     Ok(Json(json!({ "space": space.0, "album": album.0 })))
+}
+
+fn open_space_of(
+    store: &tessera_store::SqliteStore,
+    id: i64,
+) -> tessera_core::Result<tessera_core::Space> {
+    store
+        .get_space(SpaceId(id))?
+        .filter(|s| s.closed_at.is_none())
+        .ok_or_else(|| tessera_core::Error::not_found("open space", id))
+}
+
+/// What a space's members see, for its owner: the album, and in a space of
+/// someone the photos confirmed to show them, less what was taken out — and
+/// nothing a vault or the sensitive tier holds back from every share.
+async fn space_photos(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    let ids = blocking(move || {
+        let space = open_space_of(store.as_ref(), id)?;
+        let (now, _) = tessera_share::policy::holds_and_sealed(store.as_ref(), &space.scope())?;
+        Ok(now.into_iter().map(|p| p.id.0).collect::<Vec<_>>())
+    })
+    .await?;
+    Ok(Json(json!({ "photo_ids": ids })))
+}
+
+/// The owner takes a photo out of a space: out of its album, and out of the
+/// space when it is there because it shows the person the space is of.
+/// The photo stays in the library.
+async fn space_take_out(
+    State(st): State<AppState>,
+    Path((id, photo)): Path<(i64, i64)>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    blocking(move || {
+        let space = open_space_of(store.as_ref(), id)?;
+        tessera_share::policy::take_out_of_space(
+            store.as_ref(),
+            Some(space.id),
+            space.album,
+            PhotoId(photo),
+        )
+    })
+    .await?;
+    st.relay.nudge();
+    Ok(Json(json!({ "status": "taken out" })))
 }
 
 /// Close a space: every member loses it at once. The album stays.

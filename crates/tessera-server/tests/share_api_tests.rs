@@ -928,3 +928,131 @@ async fn a_space_is_told_as_one_story_by_its_owner_and_by_its_members() {
     let (status, _) = call(&owner, "GET", "/api/share/spaces/999/story", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_space_of_someone_through_the_api() {
+    use tessera_core::{FaceStore, NewFace, PhotoStore};
+    let owner = daemon("Office").await;
+    let cousin = daemon("Cousin").await;
+    let (_, invite) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    call(
+        &cousin,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": invite["invite"] })),
+    )
+    .await;
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let peer = overview["peers"][0]["id"].as_i64().unwrap();
+
+    // Grandpa (cluster 1) in two photos, one confirmed.
+    let store = owner.state.store.as_ref();
+    let (sure, maybe) = (
+        photo(&owner, 10, "sure.png"),
+        photo(&owner, 11, "maybe.png"),
+    );
+    for p in [sure, maybe] {
+        store
+            .put_faces(
+                p,
+                1,
+                &[NewFace {
+                    bbox: "[2,2,10,10]".into(),
+                    embedding: vec![1.0, 0.0],
+                }],
+            )
+            .unwrap();
+        let f = store.faces_for(p).unwrap()[0].id;
+        store.assign_cluster(f, 1).unwrap();
+    }
+    call(
+        &owner,
+        "POST",
+        "/api/people/1/name",
+        Some(json!({ "name": "Grandpa" })),
+    )
+    .await;
+    let sure_face = store.faces_for(sure).unwrap()[0].id.0;
+    call(
+        &owner,
+        "POST",
+        "/api/people/1/confirm",
+        Some(json!({ "faces": [sure_face] })),
+    )
+    .await;
+    let (_, people) = call(&owner, "GET", "/api/share/people", None).await;
+    let key = people["people"][0]["key"].as_str().unwrap().to_string();
+
+    // A space of him, in a new album named for him.
+    let (status, made) = call(
+        &owner,
+        "POST",
+        "/api/share/spaces",
+        Some(
+            json!({ "name": "Grandpa", "person": key, "content": "thumbnails", "memory": "none" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let space = made["space"].as_i64().unwrap();
+    let (status, joined) = call(
+        &owner,
+        "POST",
+        &format!("/api/share/spaces/{space}/members"),
+        Some(json!({ "peer": peer, "role": "view" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{joined}");
+
+    // The owner's card: whom it is of, the photo he is confirmed in, and
+    // the one waiting for the owner.
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let card = &overview["spaces"][0];
+    assert_eq!(card["person"], json!(key));
+    assert_eq!(card["photos"], 1);
+    assert_eq!(card["people"]["waiting"], 1);
+    let (_, photos) = call(
+        &owner,
+        "GET",
+        &format!("/api/share/spaces/{space}/photos"),
+        None,
+    )
+    .await;
+    assert_eq!(photos["photo_ids"], json!([sure.0]));
+
+    // The owner takes it out: out of the space, though it was in no album.
+    let (status, _) = call(
+        &owner,
+        "DELETE",
+        &format!("/api/share/spaces/{space}/photos/{}", sure.0),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, photos) = call(
+        &owner,
+        "GET",
+        &format!("/api/share/spaces/{space}/photos"),
+        None,
+    )
+    .await;
+    assert_eq!(photos["photo_ids"], json!([]));
+    assert!(
+        store.get_photo(sure).unwrap().is_some(),
+        "still in the library"
+    );
+
+    // A plain share cannot borrow what a space took out.
+    let (status, refused) = call(
+        &owner,
+        "POST",
+        "/api/share/shares",
+        Some(json!({
+            "peer": peer,
+            "scope": { "include": [{ "person": key }], "exclude": [{ "taken_out_of": space }] },
+            "role": "view", "content": "thumbnails", "memory": "none"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+}
