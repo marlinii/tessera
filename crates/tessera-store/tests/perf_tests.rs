@@ -101,3 +101,49 @@ fn query_latency_at_50k() {
         "on this day too slow: {otd_full_t:?}"
     );
 }
+
+#[test]
+#[ignore = "perf smoke; run with --ignored"]
+fn you_dashboard_at_50k() {
+    use tessera_core::{ExifEntry, InsightStore, Location};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let n: u32 = 50_000;
+    let towns = ["Peoria", "Pekin", "Morton", "Lisbon", "Chicago", "Tokyo"];
+    let phones = ["iPhone 8", "iPhone 11", "iPhone 13", "Pixel 7"];
+    for i in 0..n {
+        let mut p = NewPhoto::new(hash_of(i), format!("/lib/IMG_{i}.jpg"), "image/jpeg");
+        // Ten years, about one photo every 1.75 hours.
+        p.taken_at = Some(Timestamp(1_420_000_000_000 + i64::from(i) * 6_300_000));
+        let id = store.insert_photo(&p).unwrap();
+        let t = (i % 6) as usize;
+        store
+            .set_location(
+                id,
+                &Location {
+                    lat: Some(40.0 + t as f64 + f64::from(i % 7) * 0.1),
+                    lon: Some(-89.0 + t as f64 * 3.0),
+                    place_name: Some(towns[t].into()),
+                    country: Some("US".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        store
+            .add_exif(
+                id,
+                &[
+                    ExifEntry::new("Make", "\"Apple\""),
+                    ExifEntry::new("Model", format!("\"{}\"", phones[(i / 12_500) as usize])),
+                ],
+            )
+            .unwrap();
+    }
+    let t = Instant::now();
+    let you = store.you_stats(10).unwrap();
+    let took = t.elapsed();
+    assert_eq!(you.photos, u64::from(n));
+    assert_eq!(you.devices.len(), 4);
+    assert!(you.months.len() >= 120);
+    println!("you dashboard at 50k: {took:?}");
+    assert!(took.as_millis() < 1500, "you dashboard too slow: {took:?}");
+}

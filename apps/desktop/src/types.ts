@@ -303,6 +303,31 @@ export interface Circles {
   ties: CircleTie[];
 }
 
+/** The "you" dashboard (spec §10.6). Times are unix millis. */
+export interface YouStats {
+  photos: number;
+  dated: number;
+  placed: number;
+  first: number | null;
+  last: number | null;
+  months: { month: string; photos: number }[];
+  places: {
+    place: string;
+    admin_area: string | null;
+    country: string | null;
+    photos: number;
+    days: number;
+    first: number | null;
+    last: number | null;
+    lat: number | null;
+    lon: number | null;
+  }[];
+  countries: { country: string; photos: number }[];
+  devices: { make: string | null; name: string; photos: number; first: number | null; last: number | null }[];
+  travel: { lat: number; lon: number; photos: number }[];
+  people: Person[];
+}
+
 /** An event plus its rollup and member photos. */
 export interface BrainEventDetails {
   event: BrainEvent;
