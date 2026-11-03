@@ -601,6 +601,28 @@ in the saved page. Unscored stories behave as before. Checked against two
 hubs: owner and member chose the same cover from the library's scores
 and the share's.
 
+### 37. Nothing showed who is in the owner's life, and with whom — done
+Spec §10.3, "the circles". The face layer knew each person's photos and
+nothing put them side by side. `FaceStore::circles(limit, min_photos)`
+counts each person's photos and each pair's shared photos per capture
+year (two grouped queries; active photos outside a locked vault; undated
+photos count toward totals and no year), and `photos_together(a, b)` is
+the gallery behind a tie. Routes `GET /api/circles` (default 40 people
+with ≥ 2 photos) and `GET /api/people/:a/with/:b`. The Circles view
+(`/circles`, linked under People) lays people out once from all years —
+a small deterministic force layout in which ties of under 8 % of the
+strongest are drawn but do not pull, so groups separate instead of
+collapsing into one ball — and the scrubber changes sizes and lines,
+never positions: each year drawn on one scale, people absent that year
+left as faint dots, a play button to walk through. A circle opens the
+person; a line, or a row of "most often together", opens `/together/a/b`.
+Owner-only: the face layer is never shared or offered to an agent, and
+there is no MCP tool for it. Checked on a seeded library of 474 photos
+across 2016–2025: the family, the crew (from 2019) and old friends
+settled into their own corners, and the scrubber showed the crew arrive
+and a grandparent fade. Not built: federated circles across hubs
+(Phase 5), and the detector behind it is still a stand-in.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

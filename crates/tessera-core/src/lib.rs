@@ -42,7 +42,10 @@ pub use config::Config;
 pub use decode::{DecodeFailure, DecodeStore};
 pub use edit::{Derivation, EditStore};
 pub use error::{Error, Result};
-pub use face::{Face, FaceCluster, FaceEmbedding, FaceId, FaceStore, NewFace};
+pub use face::{
+    CirclePerson, CircleTie, Circles, Face, FaceCluster, FaceEmbedding, FaceId, FaceStore, NewFace,
+    YearCount,
+};
 pub use hash::{ContentHash, Phash};
 pub use job::{Job, JobId, JobState, JobStore};
 pub use model::{

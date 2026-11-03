@@ -100,3 +100,68 @@ fn photos_in_a_vault_never_enter_the_face_layer() {
     store.unlock_vault(away).unwrap();
     assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![open]);
 }
+
+/// Milliseconds at the start of `year` (UTC), close enough for a test.
+fn in_year(year: i64) -> i64 {
+    (year - 1970) * 365 * 86_400_000 + 200 * 86_400_000
+}
+
+#[test]
+fn circles_count_people_and_ties_year_by_year() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    // Alice (1) and Bob (2) together in 2019 and 2021; Alice and Cara (3)
+    // together in 2021; Cara alone, undated; Dev (4) in one photo only.
+    let shots: &[(u8, Option<i64>, &[i64])] = &[
+        (1, Some(2019), &[1, 2]),
+        (2, Some(2021), &[1, 2, 3]),
+        (3, Some(2021), &[1]),
+        (4, None, &[3]),
+        (5, Some(2020), &[4]),
+    ];
+    for (seed, year, people) in shots {
+        let mut p = NewPhoto::new(
+            ContentHash::from_bytes([*seed; 32]),
+            format!("/x/{seed}.jpg"),
+            "image/jpeg",
+        );
+        p.taken_at = year.map(|y| Timestamp(in_year(y)));
+        let id = store.insert_photo(&p).unwrap();
+        let faces: Vec<NewFace> = people
+            .iter()
+            .map(|n| face(&format!("[{n},0,10,10]"), &[*n as f32]))
+            .collect();
+        store.put_faces(id, 1, &faces).unwrap();
+    }
+    for f in store.all_face_embeddings().unwrap() {
+        store.assign_cluster(f.id, f.embedding[0] as i64).unwrap();
+    }
+    store.name_person(1, "Alice").unwrap();
+
+    let circles = store.circles(10, 2).unwrap();
+    let ids: Vec<i64> = circles.people.iter().map(|p| p.cluster_id).collect();
+    assert_eq!(ids, vec![1, 2, 3], "Dev's one photo is below the floor");
+    let alice = &circles.people[0];
+    assert_eq!(alice.display_name.as_deref(), Some("Alice"));
+    assert_eq!(alice.photos, 3);
+    let years: Vec<(i32, u64)> = alice.years.iter().map(|y| (y.year, y.photos)).collect();
+    assert_eq!(years, vec![(2019, 1), (2021, 2)]);
+    // The undated photo counts toward Cara and toward no year.
+    let cara = &circles.people[2];
+    assert_eq!(cara.photos, 2);
+    assert_eq!(cara.years.len(), 1);
+
+    let ties: Vec<(i64, i64, u64)> = circles.ties.iter().map(|t| (t.a, t.b, t.photos)).collect();
+    assert_eq!(ties, vec![(1, 2, 2), (1, 3, 1), (2, 3, 1)]);
+    let years: Vec<i32> = circles.ties[0].years.iter().map(|y| y.year).collect();
+    assert_eq!(years, vec![2019, 2021]);
+
+    // The edge opens to the photos of the two together, newest first.
+    assert_eq!(store.photos_together(1, 2).unwrap().len(), 2);
+    assert_eq!(store.photos_together(2, 1).unwrap().len(), 2);
+    assert!(store.photos_together(2, 4).unwrap().is_empty());
+
+    // A limit keeps the most-photographed and only their ties.
+    let two = store.circles(2, 1).unwrap();
+    assert_eq!(two.people.len(), 2);
+    assert_eq!(two.ties.len(), 1);
+}

@@ -65,6 +65,52 @@ pub struct FaceCluster {
     pub photos: u64,
 }
 
+/// The circles (spec §10.3): who is photographed, and who with whom, year by
+/// year. Built only from the owner's own face layer and only ever shown to
+/// the owner — it is never shared, synced, or offered to an agent.
+#[derive(Clone, PartialEq, Debug, Default, Serialize)]
+pub struct Circles {
+    /// People, most-photographed first.
+    pub people: Vec<CirclePerson>,
+    /// Pairs seen in the same photo, most shared photos first.
+    pub ties: Vec<CircleTie>,
+}
+
+/// One person in the circles.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct CirclePerson {
+    /// The cluster's id.
+    pub cluster_id: i64,
+    /// The user-given label, once named.
+    pub display_name: Option<String>,
+    /// Distinct photos they are in, dated or not.
+    pub photos: u64,
+    /// Dated photos per capture year, oldest year first.
+    pub years: Vec<YearCount>,
+}
+
+/// Two people seen in the same photos.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct CircleTie {
+    /// The lower cluster id.
+    pub a: i64,
+    /// The higher cluster id.
+    pub b: i64,
+    /// Distinct photos with both of them, dated or not.
+    pub photos: u64,
+    /// Dated shared photos per capture year, oldest year first.
+    pub years: Vec<YearCount>,
+}
+
+/// A count of photos in one capture year.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub struct YearCount {
+    /// The capture year (UTC).
+    pub year: i32,
+    /// Photos that year.
+    pub photos: u64,
+}
+
 /// Storage for faces, clusters, and person labels. Scans are versioned per
 /// photo (like OCR): an empty scan still completes, and bumping the pass
 /// version re-runs detection with no re-ingest.
@@ -98,6 +144,14 @@ pub trait FaceStore {
 
     /// A cluster's distinct non-vaulted photos, newest capture first.
     fn person_photos(&self, cluster: i64) -> Result<Vec<PhotoId>>;
+
+    /// The circles: the `limit` most-photographed people that appear in at
+    /// least `min_photos` photos, and every tie among them. Active photos
+    /// outside the vault only, like the rest of this layer.
+    fn circles(&self, limit: usize, min_photos: u64) -> Result<Circles>;
+
+    /// Photos with both people in them, newest capture first.
+    fn photos_together(&self, a: i64, b: i64) -> Result<Vec<PhotoId>>;
 
     /// Label a cluster (one-tap naming; upserts the `person` row).
     fn name_person(&self, cluster: i64, name: &str) -> Result<()>;

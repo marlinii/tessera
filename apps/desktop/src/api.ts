@@ -26,6 +26,7 @@ import type {
   GrantInfo,
   Overview,
   Person,
+  Circles,
   PhotoDetails,
   PhotoSummary,
   Rollup,
@@ -204,6 +205,9 @@ export const api = {
   people: (): Promise<{ people: Person[] }> => getJson('/api/people'),
   person: (id: number): Promise<{ person: Person; photo_ids: number[] }> =>
     getJson(`/api/people/${id}`),
+  circles: (): Promise<Circles> => getJson('/api/circles'),
+  together: (a: number, b: number): Promise<{ photo_ids: number[] }> =>
+    getJson(`/api/people/${a}/with/${b}`),
   namePerson: (id: number, name: string): Promise<{ status: string }> =>
     postJson(`/api/people/${id}/name`, { name }),
 

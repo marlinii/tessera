@@ -276,6 +276,33 @@ export interface Person {
   photos: number;
 }
 
+/** Photos in one capture year. */
+export interface YearCount {
+  year: number;
+  photos: number;
+}
+
+/** A person in the circles (spec §10.3). */
+export interface CirclePerson {
+  cluster_id: number;
+  display_name: string | null;
+  photos: number;
+  years: YearCount[];
+}
+
+/** Two people seen in the same photos; `a` is the lower cluster id. */
+export interface CircleTie {
+  a: number;
+  b: number;
+  photos: number;
+  years: YearCount[];
+}
+
+export interface Circles {
+  people: CirclePerson[];
+  ties: CircleTie[];
+}
+
 /** An event plus its rollup and member photos. */
 export interface BrainEventDetails {
   event: BrainEvent;

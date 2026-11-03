@@ -893,6 +893,30 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     assert_eq!(j["person"]["display_name"], "Al");
     assert_eq!(j["photo_ids"].as_array().unwrap().len(), 2);
 
+    // The circles: Al and Bo share one photo. Bo is in only that one, so
+    // the default floor of two leaves them out.
+    let get = |uri: String| {
+        let router = router.clone();
+        async move {
+            body_json(
+                router
+                    .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+    let j = get("/api/circles".into()).await;
+    assert_eq!(j["people"].as_array().unwrap().len(), 1);
+    assert!(j["ties"].as_array().unwrap().is_empty());
+    let j = get("/api/circles?min_photos=1".into()).await;
+    assert_eq!(j["people"][0]["display_name"], "Al");
+    assert_eq!(j["ties"][0]["photos"], 1);
+    let bo = people[1]["cluster_id"].as_i64().unwrap();
+    let j = get(format!("/api/people/{al}/with/{bo}")).await;
+    assert_eq!(j["photo_ids"].as_array().unwrap().len(), 1);
+
     // Renamed twice more, then taken back out of order. The label is always
     // the last name still on record — never the `before` of whatever was
     // undone — and with none left the person is anonymous again.

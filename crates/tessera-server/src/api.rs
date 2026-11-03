@@ -98,6 +98,8 @@ pub fn app(state: AppState) -> Router {
         .route("/api/people", get(list_people))
         .route("/api/people/:id", get(get_person))
         .route("/api/people/:id/name", post(name_person))
+        .route("/api/people/:a/with/:b", get(people_together))
+        .route("/api/circles", get(circles))
         .route(
             "/mcp",
             post(crate::mcp::post)
@@ -987,6 +989,38 @@ async fn get_person(
             "photo_ids": photos.into_iter().map(|p| p.0).collect::<Vec<_>>(),
         }))),
     }
+}
+
+#[derive(Deserialize)]
+struct CirclesQuery {
+    limit: Option<usize>,
+    min_photos: Option<u64>,
+}
+
+/// The circles (spec §10.3): people, who appears with whom, and both year by
+/// year for the time scrubber. The owner's own screen only — like the rest of
+/// the face layer, nothing here is shared or offered to an agent.
+async fn circles(
+    State(st): State<AppState>,
+    Query(query): Query<CirclesQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let limit = query.limit.unwrap_or(40).clamp(1, 200);
+    let min_photos = query.min_photos.unwrap_or(2);
+    let circles = blocking(move || store.circles(limit, min_photos)).await?;
+    Ok(Json(json!(circles)))
+}
+
+/// Clicking a tie: the photos with both people in them.
+async fn people_together(
+    State(st): State<AppState>,
+    Path((a, b)): Path<(i64, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let photos = blocking(move || store.photos_together(a, b)).await?;
+    Ok(Json(json!({
+        "photo_ids": photos.into_iter().map(|p| p.0).collect::<Vec<_>>(),
+    })))
 }
 
 #[derive(Deserialize)]
