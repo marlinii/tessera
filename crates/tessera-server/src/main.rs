@@ -139,6 +139,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"));
 
+    // The real face detector, when this build has one. It is only *able* to
+    // run here: nothing loads until the owner has agreed to the consent text
+    // in the app (Design Law 7), and then on every start while they have.
+    #[cfg(feature = "faces")]
+    let state = state.with_face_loader(std::sync::Arc::new(|| {
+        let detector: std::sync::Arc<dyn tessera_ai::FaceDetector + Send + Sync> =
+            std::sync::Arc::new(tessera_ai::YunetSfaceDetector::load()?);
+        Ok(detector)
+    }));
+
     // When the decoder changes, everything derived from pixels was computed
     // from the wrong pixels — a format it could not read before, or photos it
     // was reading sideways. Redo the derived layers; originals and anything a
@@ -164,6 +174,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Who is doing the work, and whether any of it is a stand-in. Said before
     // the first pass runs, because "0 photos have text" means two completely
     // different things depending on the answer.
+    tessera_server::faces::resume(&state);
     tessera_server::providers::report(&state);
     tessera_server::providers::adopt(&state);
 

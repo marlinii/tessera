@@ -5,12 +5,15 @@ use rusqlite::params;
 use std::collections::HashMap;
 
 use tessera_core::{
-    CirclePerson, CircleTie, Circles, Error, Face, FaceCluster, FaceEmbedding, FaceId, FaceStore,
-    NewFace, PhotoId, Result, Timestamp, YearCount,
+    CirclePerson, CircleTie, Circles, Error, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId,
+    FaceStore, FacesForgotten, NewFace, PhotoId, Result, Timestamp, YearCount,
 };
 
 use crate::sqlite::SqliteStore;
 use crate::vectors::{bytes_to_vec, vec_to_bytes};
+
+const CONSENT_VERSION: &str = "faces_consent_version";
+const CONSENT_AT: &str = "faces_consent_at";
 
 impl FaceStore for SqliteStore {
     /// The same question as the query above, asked for a number. The
@@ -354,6 +357,69 @@ impl FaceStore for SqliteStore {
         conn.execute("DELETE FROM person WHERE cluster_id = ?1", [cluster])
             .map_err(Error::storage)?;
         Ok(())
+    }
+
+    fn face_consent(&self) -> Result<Option<FaceConsent>> {
+        use rusqlite::OptionalExtension;
+        let conn = self.lock();
+        let get = |key: &str| -> Result<Option<String>> {
+            conn.query_row(
+                "SELECT value FROM library_meta WHERE key = ?1",
+                [key],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(Error::storage)
+        };
+        let (Some(version), Some(at)) = (get(CONSENT_VERSION)?, get(CONSENT_AT)?) else {
+            return Ok(None);
+        };
+        Ok(Some(FaceConsent {
+            version,
+            at: Timestamp(at.parse().unwrap_or(0)),
+        }))
+    }
+
+    fn record_face_consent(&self, version: &str) -> Result<FaceConsent> {
+        let at = Timestamp::now();
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        for (key, value) in [
+            (CONSENT_VERSION, version.to_string()),
+            (CONSENT_AT, at.0.to_string()),
+        ] {
+            tx.execute(
+                "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, ?2)",
+                params![key, value],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(FaceConsent {
+            version: version.to_string(),
+            at,
+        })
+    }
+
+    fn forget_faces(&self) -> Result<FacesForgotten> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let faces = tx.execute("DELETE FROM face", []).map_err(Error::storage)? as u64;
+        let names = tx
+            .execute("DELETE FROM person", [])
+            .map_err(Error::storage)? as u64;
+        for statement in [
+            "DELETE FROM face_scan",
+            "DELETE FROM correction WHERE target LIKE 'person:%'",
+        ] {
+            tx.execute(statement, []).map_err(Error::storage)?;
+        }
+        for key in [CONSENT_VERSION, CONSENT_AT, "provider:faces"] {
+            tx.execute("DELETE FROM library_meta WHERE key = ?1", [key])
+                .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(FacesForgotten { faces, names })
     }
 
     fn face_count(&self) -> Result<u64> {

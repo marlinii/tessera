@@ -165,3 +165,50 @@ fn circles_count_people_and_ties_year_by_year() {
     assert_eq!(two.people.len(), 2);
     assert_eq!(two.ties.len(), 1);
 }
+
+#[test]
+fn withdrawing_consent_destroys_every_face_and_name() {
+    use tessera_core::BrainStore;
+    let store = SqliteStore::open_in_memory().unwrap();
+    assert!(store.face_consent().unwrap().is_none());
+    let consent = store.record_face_consent("2026-11-draft").unwrap();
+    assert_eq!(store.face_consent().unwrap(), Some(consent));
+
+    let p = store
+        .insert_photo(&photo_at(1, "/x/a.jpg", 1_000, None))
+        .unwrap();
+    store
+        .put_faces(
+            p,
+            1,
+            &[face("[0,0,10,10]", &[1.0]), face("[20,0,10,10]", &[0.0])],
+        )
+        .unwrap();
+    for f in store.all_face_embeddings().unwrap() {
+        store.assign_cluster(f.id, 1).unwrap();
+    }
+    store.name_person(1, "Alice").unwrap();
+    store
+        .record_correction("person:1", None, Some(r#"{"name":"Alice"}"#), Some("owner"))
+        .unwrap();
+    store
+        .record_correction(
+            "pole 12",
+            None,
+            Some(r#"{"label":"pole 13"}"#),
+            Some("owner"),
+        )
+        .unwrap();
+
+    let gone = store.forget_faces().unwrap();
+    assert_eq!((gone.faces, gone.names), (2, 1));
+    assert_eq!(store.face_count().unwrap(), 0);
+    assert!(store.list_people().unwrap().is_empty());
+    assert!(store.face_consent().unwrap().is_none());
+    assert!(store.corrections_for("person:").unwrap().is_empty());
+    // The photo, and corrections that are not about faces, stay.
+    assert_eq!(store.count().unwrap(), 1);
+    assert_eq!(store.corrections_for("pole").unwrap().len(), 1);
+    // And the pass would scan the photo again from nothing.
+    assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![p]);
+}

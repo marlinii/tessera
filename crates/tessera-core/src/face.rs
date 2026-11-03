@@ -65,6 +65,26 @@ pub struct FaceCluster {
     pub photos: u64,
 }
 
+/// The owner's recorded agreement to the face pass (Design Law 7, and the
+/// Illinois Biometric Information Privacy Act): which wording they agreed to,
+/// and when. Without one the pass does not run.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct FaceConsent {
+    /// The version of the consent text agreed to.
+    pub version: String,
+    /// When.
+    pub at: crate::model::Timestamp,
+}
+
+/// What withdrawing consent destroyed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct FacesForgotten {
+    /// Face records — boxes and identity vectors.
+    pub faces: u64,
+    /// Names given to people.
+    pub names: u64,
+}
+
 /// The circles (spec §10.3): who is photographed, and who with whom, year by
 /// year. Built only from the owner's own face layer and only ever shown to
 /// the owner — it is never shared, synced, or offered to an agent.
@@ -165,4 +185,17 @@ pub trait FaceStore {
 
     /// Total stored faces.
     fn face_count(&self) -> Result<u64>;
+
+    /// The owner's consent to the face pass, if they have given it.
+    fn face_consent(&self) -> Result<Option<FaceConsent>>;
+
+    /// Record consent to the face pass under consent text `version`.
+    fn record_face_consent(&self, version: &str) -> Result<FaceConsent>;
+
+    /// Withdraw consent and destroy everything the face pass made: every face
+    /// and identity vector, every scan marker, every name given to a person
+    /// and the corrections that gave them, and the record of which detector
+    /// ran. Photos are untouched. One transaction — it happens entirely or
+    /// not at all.
+    fn forget_faces(&self) -> Result<FacesForgotten>;
 }

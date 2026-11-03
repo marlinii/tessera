@@ -18,7 +18,15 @@ fn tables(pass: Pass) -> &'static [&'static str] {
             "DELETE FROM object_scan",
         ],
         Pass::Appearance => &["DELETE FROM appearance", "DELETE FROM photo_color"],
-        Pass::Faces => &["DELETE FROM face", "DELETE FROM face_scan"],
+        // A name belongs to a cluster, and a new detector numbers its
+        // clusters afresh: kept, the names would land on whoever now holds
+        // those numbers.
+        Pass::Faces => &[
+            "DELETE FROM face",
+            "DELETE FROM face_scan",
+            "DELETE FROM person",
+            "DELETE FROM correction WHERE target LIKE 'person:%'",
+        ],
     }
 }
 

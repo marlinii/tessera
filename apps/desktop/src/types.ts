@@ -276,6 +276,24 @@ export interface Person {
   photos: number;
 }
 
+/** Whether faces are on, and the consent text that turns them on. */
+export interface FacesStatus {
+  /** This build can detect faces at all. */
+  available: boolean;
+  on: boolean;
+  provider: string | null;
+  stand_in: boolean | null;
+  consent: { version: string; at: number } | null;
+  /** The consent on record covers the text as it reads now. */
+  consent_current: boolean;
+  text: string;
+  version: string;
+  faces: number;
+  people: number;
+  /** Present after turning faces off: what was destroyed. */
+  deleted?: { faces: number; names: number };
+}
+
 /** Photos in one capture year. */
 export interface YearCount {
   year: number;

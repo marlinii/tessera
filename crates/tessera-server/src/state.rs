@@ -17,6 +17,11 @@ use crate::workshop::Workshop;
 
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
+/// Makes the real face detector — loading, and on first use downloading,
+/// its models. Called when the owner consents, and at start when they have.
+pub type FaceLoader =
+    Arc<dyn Fn() -> tessera_core::Result<Arc<dyn FaceDetector + Send + Sync>> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct AppState {
     /// The library store. Blocking DB calls are offloaded via `spawn_blocking`.
@@ -57,9 +62,18 @@ pub struct AppState {
     /// screenshot/document classification). Weight-free pixel statistics by
     /// default, so unlike the other providers it needs no feature flag.
     pub appearance: Arc<dyn AppearanceAnalyzer + Send + Sync>,
-    /// The face detector — **`None` unless the owner opted in** (Design Law
-    /// 7: faces are off by default). When absent, the face pass never runs.
-    pub faces: Option<Arc<dyn FaceDetector + Send + Sync>>,
+    /// The face detector — **`None` unless the owner consented** (Design
+    /// Law 7: faces are off by default). When absent, the face pass never
+    /// runs. Behind a lock because consent is given and withdrawn while the
+    /// daemon runs; read it through [`AppState::face_detector`].
+    pub faces: Arc<std::sync::RwLock<Option<Arc<dyn FaceDetector + Send + Sync>>>>,
+    /// How this build makes a real detector, when it can (the `faces`
+    /// feature). `None` means consent can be recorded but nothing would run.
+    pub face_loader: Option<FaceLoader>,
+    /// Held by the face pass while it runs a batch, and by withdrawal while
+    /// it deletes — so no batch already under way writes a face back after
+    /// the owner said stop.
+    pub face_pass: Arc<std::sync::Mutex<()>>,
     /// This library's presence on the network (spec §9.3), once started.
     /// Empty when sharing could not start — no network, say — which leaves
     /// everything else working and the sharing endpoints saying why.
@@ -102,7 +116,9 @@ impl AppState {
             objects,
             appearance: Arc::new(PixelAnalyzer::new()),
             enrichment: Arc::new(std::sync::Mutex::new(None)),
-            faces: None,
+            faces: Arc::default(),
+            face_loader: None,
+            face_pass: Arc::default(),
             hub: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
         }
@@ -178,8 +194,24 @@ impl AppState {
 
     /// Opt in to the face pass by supplying a detector (Design Law 7: this is
     /// the only way faces turn on).
-    pub fn with_faces(mut self, detector: Arc<dyn FaceDetector + Send + Sync>) -> Self {
-        self.faces = Some(detector);
+    pub fn with_faces(self, detector: Arc<dyn FaceDetector + Send + Sync>) -> Self {
+        self.set_face_detector(Some(detector));
         self
+    }
+
+    /// Say how a real detector is made, so consent can turn faces on.
+    pub fn with_face_loader(mut self, loader: FaceLoader) -> Self {
+        self.face_loader = Some(loader);
+        self
+    }
+
+    /// The face detector, when faces are on.
+    pub fn face_detector(&self) -> Option<Arc<dyn FaceDetector + Send + Sync>> {
+        self.faces.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Turn faces on (with a detector) or off (`None`).
+    pub fn set_face_detector(&self, detector: Option<Arc<dyn FaceDetector + Send + Sync>>) {
+        *self.faces.write().unwrap_or_else(|e| e.into_inner()) = detector;
     }
 }

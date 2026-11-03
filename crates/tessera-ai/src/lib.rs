@@ -33,6 +33,12 @@ pub mod moondream;
 #[cfg(feature = "ocr")]
 pub mod ocrs_reader;
 
+#[cfg(feature = "faces")]
+pub mod yunet_sface;
+
+#[cfg(any(feature = "faces", test))]
+mod onnx_patch;
+
 pub use appearance::{
     AppearanceAnalyzer, AppearanceIndex, AppearanceReport, PhotoSignals, PixelAnalyzer,
 };
@@ -54,6 +60,9 @@ pub use moondream::MoondreamCaptioner;
 
 #[cfg(feature = "ocr")]
 pub use ocrs_reader::OcrsReader;
+
+#[cfg(feature = "faces")]
+pub use yunet_sface::YunetSfaceDetector;
 
 /// Whether a provider or model name belongs to a stand-in rather than a real
 /// model.

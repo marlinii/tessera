@@ -24,6 +24,8 @@ export type Route =
   | { kind: 'circles' }
   // The "you" dashboard (spec §10.6).
   | { kind: 'you' }
+  // Turning faces on and off, and the consent that governs it (Design Law 7).
+  | { kind: 'faces' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -70,6 +72,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'circles' };
       case 'you':
         return { kind: 'you' };
+      case 'faces':
+        return { kind: 'faces' };
       case 'together': {
         const a = id(tail);
         const b = id(third);
