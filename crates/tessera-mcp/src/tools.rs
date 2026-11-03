@@ -46,6 +46,7 @@ pub fn default_granted(tool: &str) -> bool {
             | "get_highlights"
             | "get_on_this_day"
             | "get_forgotten_gems"
+            | "get_suggestions"
             | "find_entity"
             | "get_entity"
             | "find_similar"
@@ -66,9 +67,8 @@ pub fn category(tool: &str) -> &'static str {
         // Their own category: they are the only tools whose words leave
         // this machine, to be read by someone else.
         t if crate::peers::is_peer_tool(t) => "peers",
-        "record_correction" | "create_album" | "set_sensitivity" | "vault_photo" | "tag_photos" => {
-            "write"
-        }
+        "record_correction" | "create_album" | "set_sensitivity" | "vault_photo" | "tag_photos"
+        | "answer_suggestion" => "write",
         t if crate::present::is_presentation_tool(t) => "presentation",
         _ => "read",
     }
@@ -222,6 +222,28 @@ fn data_and_write_definitions() -> Value {
             },
         },
         {
+            "name": "get_suggestions",
+            "description": "Sets of photos the library thinks are worth gathering into an album, each with a sentence to offer it in: two people the owner named, in photos together none of which has been opened; someone named who has not been photographed for years; a trip or gathering never looked at. Few by design, and only of photos taken over a year ago, never opened in Tessera, never sensitive. For bringing one up unasked, gently — say the sentence, and make the album (answer_suggestion) only if the owner says yes. Suggestions about people come only when the owner has granted this agent the faces tools.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "limit": { "type": "integer", "description": "Max suggestions (default 3)." },
+                },
+            },
+        },
+        {
+            "name": "answer_suggestion",
+            "description": "WRITE — answer a suggestion from get_suggestions with the owner's word: yes makes an album of its photos, named for it; no puts it away, never to be offered again. Either is a correction the owner can undo. Only on the owner's say-so. Denied unless the owner granted it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "key": { "type": "string", "description": "The suggestion's key." },
+                    "yes": { "type": "boolean", "description": "true makes the album; false puts it away." },
+                },
+                "required": ["key", "yes"],
+            },
+        },
+        {
             "name": "get_person_clusters",
             "description": "Anonymous (or owner-labeled) person clusters from the opt-in face pass. Off unless the owner enabled faces and granted this tool.",
             "inputSchema": { "type": "object", "properties": {} },
@@ -349,6 +371,8 @@ pub fn call<S: crate::Library>(
         "get_highlights" => get_highlights(store, &sight()?, args),
         "get_on_this_day" => get_on_this_day(store, &sight()?, args),
         "get_forgotten_gems" => get_forgotten_gems(store, &sight()?, args),
+        "get_suggestions" => get_suggestions(store, agent, &sight()?, args),
+        "answer_suggestion" => answer_suggestion(store, agent, args),
         "find_entity" => find_entity(store, &sight()?, args),
         "get_entity" => get_entity(store, &sight()?, args),
         "find_similar" => find_similar(store, &sight()?, args),
@@ -613,6 +637,72 @@ fn get_forgotten_gems<S: PhotoStore + AppearanceStore>(
         photos.push(summary);
     }
     Ok(json!({ "photos": photos }))
+}
+
+/// Whether this agent may be told about people: only when the owner granted
+/// it the face tools (Design Law 7).
+fn sees_people<S: PolicyStore>(store: &S, agent: &str) -> Result<bool, ToolError> {
+    Ok(store.grant_for(agent, "get_person")? == Some(true)
+        || store.grant_for(agent, "get_person_clusters")? == Some(true))
+}
+
+fn get_suggestions<S: crate::Library>(
+    store: &S,
+    agent: &str,
+    sight: &Sight,
+    args: &Value,
+) -> ToolResult {
+    let limit = usize_arg(args, "limit", 3).min(10);
+    let people = sees_people(store, agent)?;
+    let mut out = Vec::new();
+    for s in
+        tessera_core::suggest::suggestions(store, tessera_core::Timestamp::now(), people, limit)?
+    {
+        // A few to show; every id, to open the rest.
+        let mut shown = Vec::new();
+        for id in s.photos.iter().take(6) {
+            if let Some(photo) = sight.photo(store, *id)? {
+                shown.push(photo_summary(store, photo)?);
+            }
+        }
+        out.push(json!({
+            "key": s.key,
+            "kind": s.kind,
+            "title": s.title,
+            "sentence": s.sentence,
+            "from": s.from.0,
+            "to": s.to.0,
+            "count": s.photos.len(),
+            "photo_ids": s.photos.iter().map(|p| p.0).collect::<Vec<_>>(),
+            "photos": shown,
+        }));
+    }
+    Ok(json!({ "suggestions": out }))
+}
+
+fn answer_suggestion<S: crate::Library>(store: &S, agent: &str, args: &Value) -> ToolResult {
+    let key = str_arg(args, "key")?;
+    let yes = args
+        .get("yes")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| ToolError::Failed("missing \"yes\": true or false".into()))?;
+    let people = sees_people(store, agent)?;
+    match tessera_core::suggest::answer(
+        store,
+        key,
+        yes,
+        tessera_core::Timestamp::now(),
+        people,
+        agent,
+    )? {
+        None => Err(ToolError::Failed(format!(
+            "nothing by {key} is suggested now — it may have been answered already"
+        ))),
+        Some(tessera_core::suggest::Answered::Album(album)) => {
+            Ok(json!({ "album": album.0, "made": true }))
+        }
+        Some(tessera_core::suggest::Answered::Declined) => Ok(json!({ "declined": true })),
+    }
 }
 
 /// The start of the same day a year earlier — 28 February for a 29th.

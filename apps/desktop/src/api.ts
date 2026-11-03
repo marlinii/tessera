@@ -37,6 +37,7 @@ import type {
   SourceFolder,
   Story,
   StoryKind,
+  Suggestion,
   TimelinePage,
   ToolInfo,
   UnreadableFile,
@@ -127,6 +128,11 @@ export const api = {
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
   forgottenGems: (date: string): Promise<{ gems: Gem[] }> =>
     getJson(`/api/forgotten-gems?date=${date}`),
+  /** What the library thinks is worth gathering into an album (spec §10.4). */
+  suggestions: (): Promise<{ suggestions: Suggestion[] }> => getJson('/api/suggestions'),
+  /** Yes makes the album; no puts the suggestion away. */
+  answerSuggestion: (key: string, yes: boolean): Promise<{ album?: number }> =>
+    sendJson('POST', '/api/suggestions/answer', { key, yes }),
   /** Screenshots holding a photograph still to decide (spec §10.4). */
   rescued: (): Promise<{ items: Rescuable[]; total: number }> => getJson('/api/rescued'),
   /** The photograph alone, cut from its screenshot. */

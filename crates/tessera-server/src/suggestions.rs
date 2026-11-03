@@ -1,0 +1,59 @@
+//! Surfacing on the owner's screen (spec §10.4): what the library thinks
+//! is worth gathering, and the owner's one-tap answer. The face layer is
+//! the owner's own, so their screen reads it; an agent's does only when
+//! the owner granted it people (see `tessera-mcp`).
+
+use axum::extract::State;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tessera_core::suggest::{answer, suggestions, Answered};
+use tessera_core::Timestamp;
+
+use crate::share_api::{blocking, ApiResult, ShareApiError};
+use crate::state::AppState;
+
+/// How many are offered at once: a quiet touchpoint, not a feed.
+const SHOWN: usize = 3;
+
+pub(crate) fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/api/suggestions", get(list))
+        .route("/api/suggestions/answer", post(reply))
+}
+
+async fn list(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    let found =
+        blocking(move || suggestions(store.as_ref(), Timestamp::now(), true, SHOWN)).await?;
+    Ok(Json(json!({ "suggestions": found })))
+}
+
+#[derive(Deserialize)]
+struct Reply {
+    key: String,
+    /// Yes, make the album; or no.
+    yes: bool,
+}
+
+async fn reply(State(st): State<AppState>, Json(req): Json<Reply>) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    let key = req.key.clone();
+    let done = blocking(move || {
+        answer(
+            store.as_ref(),
+            &key,
+            req.yes,
+            Timestamp::now(),
+            true,
+            "owner",
+        )
+    })
+    .await?;
+    match done {
+        None => Err(ShareApiError::NotFound(format!("suggestion {}", req.key))),
+        Some(Answered::Album(album)) => Ok(Json(json!({ "album": album.0 }))),
+        Some(Answered::Declined) => Ok(Json(json!({ "status": "declined" }))),
+    }
+}

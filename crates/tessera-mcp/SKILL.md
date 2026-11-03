@@ -114,6 +114,27 @@ If `preview_edit` says there is no editing surface, you are on a connection
 without one. Report that plainly instead of describing an image you did not
 make.
 
+## Bringing something up unasked
+
+**`get_suggestions(limit)`** is the library noticing a set of photos worth
+gathering, with the sentence to offer it in — two people the owner named
+in photos together that none of them has opened, someone not photographed
+for years, a trip never looked at. It is there so you can raise one
+without being asked: at the start of a conversation about the owner's
+photos, or when one fits what they're talking about. Rules:
+
+- **One at a time, in its own words.** Say the sentence; don't stack
+  suggestions or make a feed of them.
+- **Offer, don't do.** Make the album only when the owner says yes, with
+  **`answer_suggestion(key, yes=true)`** (a write, when granted). If they
+  say no, answer `yes=false`, and it is never offered again; if they don't
+  answer, leave it — it waits.
+- **People are the owner's to share with you.** Suggestions about people
+  come only once the owner has granted you the face tools. Don't ask why
+  there are none, and never guess who is in a photo.
+
+Few suggestions, or none, is the library being careful, not broken.
+
 ## Norms
 
 - **Answer from summaries when a summary answers.** Fetching hundreds of

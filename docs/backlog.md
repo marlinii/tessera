@@ -881,6 +881,52 @@ byline avatar — and a JPEG of the chat: the four with a photograph
 offered, cut within 3 px of where Chrome drew it; the text and the
 article not; "Keep it" in the app gave a 708 × 472 photo.
 
+### 45. Nothing brought a forgotten set of photos up unasked — done
+Spec §10.4's agent-proactive surfacing ("9 photos of you and your
+grandfather you haven't opened since 2019 — album?"), under §6's proposal
+discipline: precision over delight, one tap to take or turn down, both
+corrections. `tessera-core::suggest` (pure logic over the stores, so the
+AI-free MCP server can use it too): **faded** — someone the owner named,
+not photographed for two years, eight or more photos none opened here;
+**together** — two named people not photographed *together* for two years,
+six or more such photos (a tie that has faded — the couple photographed
+every week is a life going on, and was the first thing offered before this
+rule); **occasion** — a trip, gathering or milestone (never work), eight
+or more photos and nine in ten never opened. Only photos taken over a year
+ago, active, outside every vault, not sensitive; a set half in albums
+already is gathered. Faded people first, then faded ties, then
+occasions, the longest forgotten first. `SuggestStore` (new) reads what
+the face layer and brain do not: unopened photos, photos in a time range,
+which are in albums, and deletes an album a suggestion made once nothing
+holds it.
+
+An answer is a correction `suggestion:{key}`, keyed by the set (people by
+sharing key, an occasion by its start), so a "no" is never offered again;
+"yes" makes a manual album named for it. Undoing a yes takes its photos
+back out and deletes the album unless something else is in it or holds it.
+Owner: `GET /api/suggestions` (three at a time), `POST
+/api/suggestions/answer {key, yes}`, the "Worth gathering" card at the top
+of Highlights. Agents: `get_suggestions` (a read, granted by default) —
+suggestions read from the face layer only for an agent the owner granted
+the face tools — and `answer_suggestion` (a write, off until granted,
+attributed to the agent). SKILL.md says how to raise one: one at a time,
+in its own words, and act only on the owner's yes.
+
+Found on the way: an occasion's photo range ran 3 ms a time at 50,000
+photos because the planner walked the status index; `+status` keeps it on
+the capture-time index — all suggestions 0.75 s → 164 ms
+(`perf_tests::suggestions_at_50k`).
+
+Checked: store (`suggest_tests`: what is offered and in what order, a tie
+still being photographed and a person photographed this year not offered,
+opened, sensitive and gathered photos, yes/no/undo, an album added to since
+kept on undo), the API (`suggestion_tests`), MCP (`mcp_tests`: people
+withheld until granted, the answer denied until granted and attributed),
+and a release daemon on the seeded ten-year library: the three people who
+fade from it offered, "Make the album" made it, and over MCP an agent got
+nothing about people until granted, then the faded tie "Dana & Grandpa
+Lou".
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

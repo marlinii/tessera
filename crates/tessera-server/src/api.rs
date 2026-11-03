@@ -125,6 +125,7 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::faces::routes())
         .merge(crate::people::routes())
         .merge(crate::rescue::routes())
+        .merge(crate::suggestions::routes())
         .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
         .layer(CorsLayer::permissive().expose_headers(tower_http::cors::Any))
         .with_state(state)
@@ -1280,6 +1281,11 @@ async fn undo_correction(
             .corrections_for("rescue:")?
             .into_iter()
             .find(|c| c.id == id);
+        // A suggestion answered yes: its photos leave the album it made.
+        let suggested = store
+            .corrections_for(tessera_core::suggest::ANSWER)?
+            .into_iter()
+            .find(|c| c.id == id);
         if !store.delete_correction(id)? {
             return Ok((false, Default::default()));
         }
@@ -1333,6 +1339,9 @@ async fn undo_correction(
         }
         if let Some(c) = rescuing {
             crate::rescue::undo(store.as_ref(), &c.target, c.after_json.as_deref())?;
+        }
+        if let Some(c) = suggested {
+            tessera_core::suggest::undo(store.as_ref(), c.after_json.as_deref())?;
         }
         Ok((true, RollupEngine::new(store.as_ref()).run()?))
     })

@@ -792,3 +792,19 @@ export interface Rescuable {
   within: [number, number, number, number];
   taken_at: number | null;
 }
+
+/** A set of photos the library thinks is worth gathering (spec §10.4). */
+export interface Suggestion {
+  /** What an answer is recorded against. */
+  key: string;
+  kind: 'together' | 'faded' | 'occasion';
+  /** The album it would make. */
+  title: string;
+  sentence: string;
+  /** Oldest first. */
+  photos: number[];
+  from: number;
+  to: number;
+  /** Read from the face layer. */
+  from_faces: boolean;
+}
