@@ -25,7 +25,10 @@ fn tables(pass: Pass) -> &'static [&'static str] {
             "DELETE FROM face",
             "DELETE FROM face_scan",
             "DELETE FROM person",
+            "DELETE FROM person_key",
             "DELETE FROM correction WHERE target LIKE 'person:%'",
+            "DELETE FROM correction WHERE target LIKE 'faces:%'",
+            "DELETE FROM correction WHERE target LIKE 'face:%'",
         ],
     }
 }

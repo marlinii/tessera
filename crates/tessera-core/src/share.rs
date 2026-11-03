@@ -134,9 +134,24 @@ impl Role {
 /// must hold (spec §9.2). "Belleville in May 2024" is one selection; "the
 /// Job 42 album, and anything tagged *crew*" is two.
 ///
-/// People-clusters, which §9.2 also names, are not here: choosing photos by
-/// who is in them reads the face layer, and nothing in the sharing path
-/// does (Design Law 7). That is its own decision, made when it is needed.
+/// **People** (§9.2's people-clusters) choose photos by who is in them, and
+/// so are the one condition read from the face layer — inside the owner's
+/// hub, when the scope is evaluated, and nowhere else. What leaves is the
+/// photos; no face, box, vector or name goes with them (Design Law 7).
+/// The rules are those of tags, for the same reason: what the detector
+/// thinks does not widen what leaves.
+///
+/// - *Taking in* by person takes only photos the owner has **confirmed**
+///   show them — unless the selection says `unconfirmed`, the owner's
+///   explicit choice to send the library's matches without asking.
+/// - *Leaving out* by person leaves out any photo the library matched to
+///   them, confirmed or not, **and every photo not yet checked for faces**:
+///   a new photo in the album must not leave before the face pass has seen
+///   it.
+/// - A person is named by a random key, never a cluster number, because
+///   cluster numbers are reused when faces are re-detected or turned off.
+///   When the key no longer exists the selection fails closed: taking in,
+///   it takes nothing; leaving out, it leaves out everything.
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Selection {
     /// In this album.
@@ -166,6 +181,14 @@ pub struct Selection {
     /// Somewhere under this folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Showing this person: the person's sharing key (see above), from the
+    /// owner's face layer. Never leaves the hub, like the rest of a scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
+    /// With `person`, taking in: also photos the library matched to them
+    /// that the owner has not confirmed. Off unless the owner chose it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unconfirmed: bool,
 }
 
 impl Selection {
@@ -195,6 +218,7 @@ impl Selection {
                 trimmed.to_string()
             }
         });
+        let person = text(&self.person).map(|p| p.to_lowercase());
         let out = Selection {
             album: self.album,
             vault: self.vault,
@@ -203,6 +227,9 @@ impl Selection {
             taken_to: self.taken_to,
             tag: text(&self.tag).map(|t| t.to_lowercase()),
             folder,
+            // Only means anything beside a person.
+            unconfirmed: self.unconfirmed && person.is_some(),
+            person,
         };
         if out == Selection::default() {
             return Err("a selection has to name something".into());
@@ -244,6 +271,12 @@ impl Selection {
         }
         if let Some(f) = &self.folder {
             parts.push(format!("folder={}", esc(f)));
+        }
+        if let Some(p) = &self.person {
+            parts.push(format!("person={}", esc(p)));
+            if self.unconfirmed {
+                parts.push("unconfirmed".into());
+            }
         }
         parts.join(";")
     }
@@ -308,6 +341,44 @@ impl Scope {
     pub fn albums(&self) -> impl Iterator<Item = AlbumId> + '_ {
         self.include.iter().filter_map(|s| s.album)
     }
+
+    /// Every person it names, taking in or leaving out.
+    pub fn people(&self) -> impl Iterator<Item = &str> + '_ {
+        self.include
+            .iter()
+            .chain(&self.exclude)
+            .filter_map(|s| s.person.as_deref())
+    }
+
+    /// The same scope with every person it takes in widened to the
+    /// library's unconfirmed matches — what it would hold if the owner
+    /// confirmed everything waiting. For the owner's count, never a grant.
+    pub fn with_unconfirmed(&self) -> Self {
+        let mut out = self.clone();
+        for s in &mut out.include {
+            if s.person.is_some() {
+                s.unconfirmed = true;
+            }
+        }
+        out
+    }
+
+    /// The same scope without the people it leaves out — so the owner can
+    /// be told how many photos those rules hold back.
+    pub fn without_people_left_out(&self) -> Self {
+        let mut out = self.clone();
+        out.exclude.retain(|s| s.person.is_none());
+        out
+    }
+}
+
+/// The person a scope names, as the owner's hub knows them now.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct ScopePerson {
+    /// Their cluster in the face layer.
+    pub cluster_id: i64,
+    /// The owner's name for them, when they have one.
+    pub name: Option<String>,
 }
 
 /// A grant of a scope of photos to one peer.
@@ -464,6 +535,12 @@ pub trait ShareStore {
 
     /// Whether a scope selects one photo.
     fn in_scope(&self, scope: &Scope, photo: PhotoId) -> Result<bool>;
+
+    /// The person a scope's key names, if the face layer still knows them:
+    /// which cluster, and the owner's name for it. The one thing the
+    /// sharing path reads from the face layer besides which photos match —
+    /// for the owner's screen and the default share name, never for a peer.
+    fn scope_person(&self, key: &str) -> Result<Option<ScopePerson>>;
 
     /// A share by id, revoked or not.
     fn get_share(&self, id: ShareId) -> Result<Option<Share>>;

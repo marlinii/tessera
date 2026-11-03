@@ -237,7 +237,11 @@ export function PhotoGrid({
                 onClick={() => onSelect(tile.photo.id)}
                 title={tile.photo.file_path ?? String(tile.photo.id)}
               >
-                {tile.photo.width && tile.photo.height ? (
+                {/* Unreadable only when the library says so: no size *recorded*.
+                    A list handed over as bare ids — an album, a person, an
+                    agent's results — has no sizes yet, and its photos are
+                    perfectly readable. */}
+                {tile.photo.width !== null && tile.photo.height !== null ? (
                   <img
                     loading="lazy"
                     src={api.thumbUrl(tile.photo.id)}

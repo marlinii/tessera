@@ -15,7 +15,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tessera_core::{FaceConsent, FaceStore};
+use tessera_core::{FaceConsent, FaceStore, ShareStore};
 
 use crate::share_api::{blocking, ApiResult, ShareApiError};
 use crate::state::AppState;
@@ -67,6 +67,21 @@ pub(crate) fn routes() -> Router<AppState> {
 fn describe(st: &AppState) -> tessera_core::Result<Value> {
     let consent = st.store.face_consent()?;
     let detector = st.face_detector();
+    // Live shares that choose photos by person: turning faces off stops
+    // the ones that take someone in, and empties the ones that leave
+    // someone out — the owner is told before, not after.
+    let mut taking_in = 0;
+    let mut leaving_out = 0;
+    for share in st.store.list_shares()? {
+        if share.revoked_at.is_some() {
+            continue;
+        }
+        if share.scope.exclude.iter().any(|s| s.person.is_some()) {
+            leaving_out += 1;
+        } else if share.scope.include.iter().any(|s| s.person.is_some()) {
+            taking_in += 1;
+        }
+    }
     Ok(json!({
         "available": st.face_loader.is_some(),
         "on": detector.is_some(),
@@ -78,6 +93,7 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
         "version": consent_version(),
         "faces": st.store.face_count()?,
         "people": st.store.list_people()?.len(),
+        "person_shares": { "taking_in": taking_in, "leaving_out": leaving_out },
     }))
 }
 
@@ -144,5 +160,7 @@ async fn turn_off(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         Ok(out)
     })
     .await?;
+    // Shares by person just changed what they hold; the relay should too.
+    st.relay.nudge();
     Ok(Json(out))
 }

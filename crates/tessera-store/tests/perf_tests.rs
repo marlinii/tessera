@@ -147,3 +147,70 @@ fn you_dashboard_at_50k() {
     println!("you dashboard at 50k: {took:?}");
     assert!(took.as_millis() < 1500, "you dashboard too slow: {took:?}");
 }
+
+#[test]
+#[ignore = "perf smoke; run with --ignored"]
+fn person_scopes_at_50k() {
+    use tessera_core::{FaceStore, NewFace, Scope, Selection, ShareStore};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let n: u32 = 50_000;
+    for i in 0..n {
+        let p = NewPhoto::new(hash_of(i), format!("/lib/IMG_{i}.jpg"), "image/jpeg");
+        let id = store.insert_photo(&p).unwrap();
+        // Nine in ten scanned, one face each among twenty people.
+        if i % 10 != 0 {
+            store
+                .put_faces(
+                    id,
+                    1,
+                    &[NewFace {
+                        bbox: "[0,0,40,40]".into(),
+                        embedding: vec![1.0],
+                    }],
+                )
+                .unwrap();
+        }
+    }
+    for f in store.all_face_embeddings().unwrap() {
+        store.assign_cluster(f.id, f.id.0 % 20 + 1).unwrap();
+    }
+    store.name_person(1, "Mom").unwrap();
+    store.confirm_faces(1, None).unwrap();
+    let key = store.named_people().unwrap()[0].key.clone();
+    let mom = Selection {
+        person: Some(key.clone()),
+        ..Selection::default()
+    };
+    let all = Selection {
+        folder: Some("/lib".into()),
+        ..Selection::default()
+    };
+
+    let t = Instant::now();
+    let taken = store
+        .scope_photos(&Scope {
+            include: vec![mom.clone()],
+            exclude: vec![],
+        })
+        .unwrap();
+    let take_t = t.elapsed();
+    let t = Instant::now();
+    let left = store
+        .scope_photos(&Scope {
+            include: vec![all],
+            exclude: vec![mom],
+        })
+        .unwrap();
+    let leave_t = t.elapsed();
+    // A twentieth of the scanned photos are Mom's; the unscanned tenth is
+    // held back by the exclusion.
+    assert_eq!(taken.len(), 2_250);
+    assert_eq!(left.len(), 50_000 - 5_000 - 2_250);
+    println!("person scopes at 50k: taking Mom in {take_t:?}, the library less Mom {leave_t:?}");
+    // Was 23 s each, written as a per-photo EXISTS.
+    assert!(take_t.as_millis() < 200, "taking a person in: {take_t:?}");
+    assert!(
+        leave_t.as_millis() < 1000,
+        "leaving a person out: {leave_t:?}"
+    );
+}

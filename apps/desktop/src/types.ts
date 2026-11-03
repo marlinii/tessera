@@ -290,6 +290,8 @@ export interface FacesStatus {
   version: string;
   faces: number;
   people: number;
+  /** Live shares that choose photos by person. */
+  person_shares: { taking_in: number; leaving_out: number };
   /** Present after turning faces off: what was destroyed. */
   deleted?: { faces: number; names: number };
 }
@@ -532,6 +534,41 @@ export interface Selection {
   tag?: string;
   /** Somewhere under this folder. */
   folder?: string;
+  /**
+   * Showing this person, by their sharing key. Taking in, only photos you
+   * confirmed show them — unless `unconfirmed`. Leaving out, any match, and
+   * any photo not yet checked for faces.
+   */
+  person?: string;
+  /** With `person`, taking in: also the library's unconfirmed matches. */
+  unconfirmed?: boolean;
+}
+
+/** A person you have named, as the share form offers them. */
+export interface NamedPerson {
+  key: string;
+  cluster_id: number;
+  name: string;
+  photos: number;
+  confirmed: number;
+}
+
+/** What the owner is told about the people a scope names. */
+export interface PeopleNote {
+  people: { key: string; known: boolean; name: string | null }[];
+  /** Photos of them waiting for you to confirm. */
+  waiting: number;
+  /** Photos the people it leaves out hold back — showing them, or not yet checked. */
+  held_back: number;
+}
+
+/** One face the library filed under someone. */
+export interface PersonFace {
+  id: number;
+  photo_id: number;
+  bbox: string;
+  cluster_id: number | null;
+  confirmed: boolean;
 }
 
 /** What a share holds: any `include`, less any `exclude` (spec §9.2). */
@@ -552,6 +589,8 @@ export interface OutgoingShare {
   photos: number | null;
   /** How many more while the vaults it names are unlocked; null once revoked. */
   sealed: number | null;
+  /** Who the scope names, and what waits on them; null when nobody. */
+  people: PeopleNote | null;
   peer: number;
   role: ShareRole;
   content: ContentLevel;

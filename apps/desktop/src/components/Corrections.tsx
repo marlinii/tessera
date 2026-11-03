@@ -46,7 +46,22 @@ function sentence(c: Correction): { subject: string; said: string } {
     case 'person':
       return {
         subject: text(before.name) ? `“${text(before.name)}”` : `Person ${key}`,
-        said: `is ${text(after.name) ?? '?'}`,
+        said:
+          typeof after.merged_into === 'number'
+            ? `is the same person as ${text(after.name) ?? '?'} (merged)`
+            : `is ${text(after.name) ?? '?'}`,
+      };
+    case 'faces': {
+      const n = Array.isArray(after.confirmed) ? after.confirmed.length : 0;
+      return {
+        subject: `${n} ${n === 1 ? 'face' : 'faces'}`,
+        said: `are ${text(after.name) ?? `person ${key}`} — confirmed`,
+      };
+    }
+    case 'face':
+      return {
+        subject: `A face filed under ${text(before.name) ?? `person ${String(before.cluster ?? '?')}`}`,
+        said: 'is not them',
       };
     default:
       return { subject: c.target, said: c.after_json ?? '' };

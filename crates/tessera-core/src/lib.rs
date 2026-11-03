@@ -45,7 +45,7 @@ pub use edit::{Derivation, EditStore};
 pub use error::{Error, Result};
 pub use face::{
     CirclePerson, CircleTie, Circles, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId,
-    FaceStore, FacesForgotten, NewFace, YearCount,
+    FaceStore, FacesForgotten, Merged, NamedPerson, NewFace, YearCount,
 };
 pub use hash::{ContentHash, Phash};
 pub use insight::{
@@ -62,8 +62,8 @@ pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
 pub use share::{
     ContentLevel, MemoryLevel, NewShare, Peer, PeerAuditEntry, PeerId, PendingRemoval, RelayBlob,
-    RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Scope, Selection,
-    Share, ShareId, ShareStore, Space, SpaceId,
+    RelayCollection, RelayEpoch, RelayHolder, RelayManifest, RelayStore, Role, Scope, ScopePerson,
+    Selection, Share, ShareId, ShareStore, Space, SpaceId,
 };
 pub use source::{SourceFolder, SourceStore};
 pub use store::{AlbumStore, NearDuplicate, PhotoStore};

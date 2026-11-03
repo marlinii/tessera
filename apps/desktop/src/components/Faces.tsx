@@ -139,6 +139,21 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
               This deletes {status.faces.toLocaleString()} face templates and every name you have given a
               person, now and for good. Photos stay.
             </p>
+            {status.person_shares.taking_in > 0 ? (
+              <p className="faces-warn">
+                {status.person_shares.taking_in === 1
+                  ? '1 share sends photos of someone; it will stop sending them.'
+                  : `${status.person_shares.taking_in} shares send photos of someone; they will stop sending them.`}
+              </p>
+            ) : null}
+            {status.person_shares.leaving_out > 0 ? (
+              <p className="faces-warn">
+                {status.person_shares.leaving_out === 1
+                  ? '1 share leaves someone out; it will send nothing at all, since nothing can tell who is in what.'
+                  : `${status.person_shares.leaving_out} shares leave someone out; they will send nothing at all, since nothing can tell who is in what.`}{' '}
+                Share again after turning faces back on.
+              </p>
+            ) : null}
             <button type="button" className="danger" disabled={busy} onClick={turnOff}>
               {busy ? 'Deleting…' : 'Turn off and delete'}
             </button>{' '}

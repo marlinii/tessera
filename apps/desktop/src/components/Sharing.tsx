@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { api } from '../api';
+import { href } from '../route';
+import { Link } from './Link';
 import type {
   Album,
+  NamedPerson,
+  PeopleNote,
   OwnedSpace,
   ContentLevel,
   MemoryLevel,
@@ -431,8 +435,17 @@ function monthName(ms: number): string {
 }
 
 /** One selection in words, for the owner — who may see what it leaves out. */
-function describeSelection(sel: Selection, albums: Album[], vaults: Vault[]): string {
+function describeSelection(
+  sel: Selection,
+  albums: Album[],
+  vaults: Vault[],
+  people: NamedPerson[] = [],
+): string {
   const words: string[] = [];
+  if (sel.person) {
+    const who = people.find((p) => p.key === sel.person)?.name ?? 'someone no longer known';
+    words.push(sel.unconfirmed ? `👤 ${who} (and unconfirmed matches)` : `👤 ${who}`);
+  }
   if (sel.album !== undefined) {
     words.push(albums.find((a) => a.id === sel.album)?.name ?? 'a deleted album');
   }
@@ -452,10 +465,63 @@ function describeSelection(sel: Selection, albums: Album[], vaults: Vault[]): st
   return words.join(' · ');
 }
 
-function describeScope(scope: Scope, albums: Album[], vaults: Vault[]): string {
-  const taken = scope.include.map((s) => describeSelection(s, albums, vaults)).join(' + ');
+function describeScope(scope: Scope, albums: Album[], vaults: Vault[], people: NamedPerson[] = []): string {
+  const taken = scope.include.map((s) => describeSelection(s, albums, vaults, people)).join(' + ');
   if (scope.exclude.length === 0) return taken;
-  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums, vaults)).join(', ')}`;
+  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums, vaults, people)).join(', ')}`;
+}
+
+/** Everyone the owner has named — who a scope can choose photos by. */
+function useNamedPeople(): NamedPerson[] {
+  const [people, setPeople] = useState<NamedPerson[]>([]);
+  useEffect(() => {
+    api
+      .sharePeople()
+      .then((r) => setPeople(r.people))
+      .catch(() => setPeople([]));
+  }, []);
+  return people;
+}
+
+/**
+ * What a scope's people mean right now, in a sentence or two: photos still
+ * to confirm, photos held back, and anyone the face layer no longer knows.
+ */
+function PeopleSay({ note, people }: { note: PeopleNote; people: NamedPerson[] }) {
+  const gone = note.people.filter((p) => !p.known);
+  const waitingFor = note.people
+    .filter((p) => p.known)
+    .map((p) => people.find((n) => n.key === p.key))
+    .filter((p): p is NamedPerson => p !== undefined);
+  return (
+    <>
+      {gone.length > 0 ? (
+        <p className="share-note share-warn">
+          ⚠ This names someone the library no longer knows — faces were turned off or detected again.
+          Taking them in, it sends no photos of them; leaving them out, it sends nothing at all.
+          Share again to choose them anew.
+        </p>
+      ) : null}
+      {note.waiting > 0 ? (
+        <p className="share-note">
+          {plural(note.waiting, 'more photo')} may show{' '}
+          {waitingFor.map((p, i) => (
+            <span key={p.key}>
+              {i > 0 ? ', ' : ''}
+              <Link to={href({ kind: 'person', id: p.cluster_id })}>{p.name}</Link>
+            </span>
+          ))}{' '}
+          — they go only once you confirm them.
+        </p>
+      ) : null}
+      {note.held_back > 0 ? (
+        <p className="share-note">
+          {plural(note.held_back, 'photo')} held back by who it leaves out — they show them, or
+          have not been checked for faces yet.
+        </p>
+      ) : null}
+    </>
+  );
 }
 
 /** A selection as it is being written: every condition optional. */
@@ -467,13 +533,27 @@ interface Draft {
   to: string | null;
   tag: string | null;
   folder: string | null;
+  /** A person's sharing key; '' while none is chosen, null when the condition is off. */
+  person: string | null;
+  unconfirmed: boolean;
 }
 
-const EMPTY: Draft = { album: '', vault: '', place: null, from: null, to: null, tag: null, folder: null };
+const EMPTY: Draft = {
+  album: '',
+  vault: '',
+  place: null,
+  from: null,
+  to: null,
+  tag: null,
+  folder: null,
+  person: null,
+  unconfirmed: false,
+};
 
-type Condition = 'place' | 'dates' | 'tag' | 'folder';
+type Condition = 'person' | 'place' | 'dates' | 'tag' | 'folder';
 
 const CONDITION: Record<Condition, string> = {
+  person: 'a person',
   place: 'a place',
   dates: 'a span of months',
   tag: 'a tag',
@@ -487,6 +567,10 @@ function selectionOf(d: Draft): Selection | null {
   if (d.place?.trim()) sel.place = d.place.trim();
   if (d.tag?.trim()) sel.tag = d.tag.trim();
   if (d.folder?.trim()) sel.folder = d.folder.trim();
+  if (d.person) {
+    sel.person = d.person;
+    if (d.unconfirmed) sel.unconfirmed = true;
+  }
   const from = d.from ? monthStart(d.from) : undefined;
   const to = d.to ? monthStart(d.to, true) : undefined;
   if (from !== undefined) sel.taken_from = from;
@@ -499,6 +583,7 @@ function SelectionRow({
   draft,
   albums,
   vaults,
+  people,
   leavingOut,
   onChange,
   onRemove,
@@ -506,12 +591,14 @@ function SelectionRow({
   draft: Draft;
   albums: Album[];
   vaults: Vault[];
+  people: NamedPerson[];
   leavingOut: boolean;
   onChange: (d: Draft) => void;
   onRemove: (() => void) | null;
 }) {
   const set = (patch: Partial<Draft>): void => onChange({ ...draft, ...patch });
   const shown: Record<Condition, boolean> = {
+    person: draft.person !== null,
     place: draft.place !== null,
     dates: draft.from !== null || draft.to !== null,
     tag: draft.tag !== null,
@@ -523,7 +610,13 @@ function SelectionRow({
       className="scope-x"
       title="Remove this condition"
       onClick={() =>
-        set(c === 'dates' ? { from: null, to: null } : ({ [c]: null } as Partial<Draft>))
+        set(
+        c === 'dates'
+          ? { from: null, to: null }
+          : c === 'person'
+            ? { person: null, unconfirmed: false }
+            : ({ [c]: null } as Partial<Draft>),
+      )
       }
     >
       ×
@@ -561,6 +654,37 @@ function SelectionRow({
           </optgroup>
         ) : null}
       </select>
+      {shown.person ? (
+        <span
+          className="scope-cond"
+          title={
+            leavingOut
+              ? 'Leaves out every photo the library matched to them, confirmed or not — and every photo not yet checked for faces'
+              : 'Only photos you confirmed show them, unless you tick the box'
+          }
+        >
+          showing
+          <select value={draft.person ?? ''} onChange={(e) => set({ person: e.target.value })}>
+            <option value="">someone…</option>
+            {people.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.name} — {leavingOut ? plural(p.photos, 'photo') : `${p.confirmed} of ${p.photos} confirmed`}
+              </option>
+            ))}
+          </select>
+          {!leavingOut && draft.person ? (
+            <label className="scope-unconfirmed">
+              <input
+                type="checkbox"
+                checked={draft.unconfirmed}
+                onChange={(e) => set({ unconfirmed: e.target.checked })}
+              />
+              also send photos I haven’t confirmed
+            </label>
+          ) : null}
+          {remove('person')}
+        </span>
+      ) : null}
       {shown.place ? (
         <span className="scope-cond">
           in
@@ -617,7 +741,8 @@ function SelectionRow({
       >
         <option value="">and…</option>
         {(Object.keys(CONDITION) as Condition[])
-          .filter((c) => !shown[c])
+          // A person can be chosen once someone is named.
+          .filter((c) => !shown[c] && (c !== 'person' || people.length > 0))
           .map((c) => (
             <option key={c} value={c}>
               {CONDITION[c]}
@@ -679,7 +804,13 @@ function NewShare({
   const [memory, setMemory] = useState<MemoryLevel>('none');
   const [agents, setAgents] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const [preview, setPreview] = useState<{ photos: number; sealed: number; name: string } | null>(null);
+  const [preview, setPreview] = useState<{
+    photos: number;
+    sealed: number;
+    name: string;
+    people: PeopleNote | null;
+  } | null>(null);
+  const people = useNamedPeople();
   const [previewFailed, setPreviewFailed] = useState<string | null>(null);
   const suggestions = useScopeSuggestions();
 
@@ -756,6 +887,7 @@ function NewShare({
           draft={d}
           albums={albums}
           vaults={vaults}
+          people={people}
           leavingOut={false}
           onChange={edit(include, setInclude, i)}
           onRemove={include.length > 1 ? () => setInclude(include.filter((_, j) => j !== i)) : null}
@@ -776,6 +908,7 @@ function NewShare({
           draft={d}
           albums={albums}
           vaults={vaults}
+          people={people}
           leavingOut
           onChange={edit(exclude, setExclude, i)}
           onRemove={() => setExclude(exclude.filter((_, j) => j !== i))}
@@ -795,6 +928,17 @@ function NewShare({
                 }.`
               : 'Counting…'}
       </p>
+      {preview?.people ? <PeopleSay note={preview.people} people={people} /> : null}
+      {scope.include.some((s) => s.person !== undefined) ? (
+        <p className="share-note">
+          👤 {peer.name} receives the photos — never the faces or where in each photo they are. They
+          see this share by its name{preview ? `: “${name.trim() || preview.name}”` : ''}
+          {name.trim() ? '' : ', which is your name for them unless you write another'}.
+          {scope.include.some((s) => s.unconfirmed)
+            ? ' You chose to send photos the library matches before you confirm them: a mistaken match goes too.'
+            : ''}
+        </p>
+      ) : null}
       {scope.include.some((s) => s.vault !== undefined) ? (
         <p className="share-note">
           🔒 {peer.name} sees into a vault only while you have it unlocked, and only while Tessera is
@@ -1416,6 +1560,7 @@ function PeerCard({
   vaults: Vault[];
   onChanged: () => void;
 }) {
+  const people = useNamedPeople();
   const [incoming, setIncoming] = useState<RemoteShare[] | null>(null);
   const [reached, setReached] = useState<Reached>({ offline: false });
   const [incomingFailed, setIncomingFailed] = useState<string | null>(null);
@@ -1465,9 +1610,10 @@ function PeerCard({
         <div className="share-row" key={s.id}>
           <span className="share-album">
             {s.name}
-            {describeScope(s.scope, albums, vaults) !== s.name ? (
-              <span className="share-scope">{describeScope(s.scope, albums, vaults)}</span>
+            {describeScope(s.scope, albums, vaults, people) !== s.name ? (
+              <span className="share-scope">{describeScope(s.scope, albums, vaults, people)}</span>
             ) : null}
+            {s.people ? <PeopleSay note={s.people} people={people} /> : null}
           </span>
           <span className="share-dials">
             {s.photos !== null ? `${plural(s.photos, 'photo')} · ` : ''}

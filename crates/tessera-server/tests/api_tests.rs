@@ -8,7 +8,8 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use tessera_core::{
-    CaptionStore, ContentHash, FaceStore, Location, NewPhoto, PhotoStore, Timestamp, VaultStore,
+    CaptionStore, ContentHash, FaceStore, Location, NewPhoto, PhotoStore, ShareStore, Timestamp,
+    VaultStore,
 };
 use tessera_server::{
     app, AppState, Captioner, Embedder, MockCaptioner, MockEmbedder, MockObjectDetector,
@@ -2686,4 +2687,283 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
     // And it stays off: the next pass finds nothing to do.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(store.face_count().unwrap(), 0);
+}
+
+/// The owner's side of sharing by person: naming two clusters alike asks
+/// before merging; confirming and "not them" decide what a share by person
+/// would send; each is a correction, and undoing it puts the faces back.
+#[tokio::test]
+async fn people_are_merged_on_request_confirmed_one_by_one_and_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    // Al twice, Al seen from the side once (the stand-in detector's `al2`,
+    // its own cluster), and Bo beside Al once.
+    for (shade, name) in [
+        (40u8, "a (face-al).png"),
+        (80u8, "b (face-al) (face-bo).png"),
+        (120u8, "c (face-al2).png"),
+    ] {
+        image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([shade, x as u8, y as u8]))
+            .save(dir.path().join(name))
+            .unwrap();
+    }
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let state = AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    )
+    .with_faces(Arc::new(tessera_server::MockFaceDetector::new()));
+    let mut rx = state.events.subscribe();
+    state.start_enrichment();
+    let router = app(state);
+    let send = |method: &str, uri: String, body: Option<serde_json::Value>| {
+        let router = router.clone();
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        async move {
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let ctype = resp
+                .headers()
+                .get("content-type")
+                .map(|v| v.to_str().unwrap().to_string());
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (status, ctype, bytes)
+        }
+    };
+    let json = |r: (StatusCode, Option<String>, axum::body::Bytes)| -> serde_json::Value {
+        assert!(
+            r.0.is_success(),
+            "{} {:?}",
+            r.0,
+            String::from_utf8_lossy(&r.2)
+        );
+        serde_json::from_slice(&r.2).unwrap()
+    };
+
+    send(
+        "POST",
+        "/api/scan".into(),
+        Some(serde_json::json!({ "path": dir.path().to_string_lossy() })),
+    )
+    .await;
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("faces within 10s")
+            .expect("channel open");
+        if let ServerEvent::FacesComplete { faces, .. } = ev {
+            if faces > 0 {
+                break;
+            }
+        }
+    }
+    let people = store.list_people().unwrap();
+    assert_eq!(people.len(), 3);
+    let cluster_of = |photos: u64| {
+        people
+            .iter()
+            .find(|p| p.photos == photos)
+            .unwrap()
+            .cluster_id
+    };
+    let al = cluster_of(2);
+    let side = people
+        .iter()
+        .find(|p| {
+            p.cluster_id != al
+                && store.person_photos(p.cluster_id).unwrap().len() == 1
+                && store
+                    .faces_for(store.person_photos(p.cluster_id).unwrap()[0])
+                    .unwrap()
+                    .len()
+                    == 1
+        })
+        .unwrap()
+        .cluster_id;
+
+    // --- Naming. The second "Al" is asked about, not merged by guess.
+    json(
+        send(
+            "POST",
+            format!("/api/people/{al}/name"),
+            Some(serde_json::json!({ "name": "Al" })),
+        )
+        .await,
+    );
+    json(
+        send(
+            "POST",
+            format!("/api/people/{side}/name"),
+            Some(serde_json::json!({ "name": "Al side" })),
+        )
+        .await,
+    );
+    let side_key = store
+        .named_people()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.cluster_id == side)
+        .unwrap()
+        .key;
+    let asked = json(
+        send(
+            "POST",
+            format!("/api/people/{side}/name"),
+            Some(serde_json::json!({ "name": " al " })),
+        )
+        .await,
+    );
+    assert_eq!(asked["status"], "same_name");
+    assert_eq!(asked["other"]["cluster_id"], al);
+    assert_eq!(store.list_people().unwrap().len(), 3, "nothing changed yet");
+    let merged = json(
+        send(
+            "POST",
+            format!("/api/people/{side}/name"),
+            Some(serde_json::json!({ "name": "Al", "merge": true })),
+        )
+        .await,
+    );
+    assert_eq!(merged["status"], "merged");
+    assert_eq!(store.list_people().unwrap().len(), 2);
+    // A share made of the side's key now holds Al's photos too.
+    assert_eq!(
+        store.scope_person(&side_key).unwrap().unwrap().cluster_id,
+        al
+    );
+
+    // --- The share form offers Al, with a key and nothing confirmed.
+    let offered = json(send("GET", "/api/share/people".into(), None).await);
+    let al_key = offered["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["cluster_id"] == al)
+        .unwrap()["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(offered["people"][0]["confirmed"], 0);
+    let preview = |key: String| {
+        send(
+            "POST",
+            "/api/share/preview".into(),
+            Some(serde_json::json!({ "scope": { "include": [{ "person": key }] } })),
+        )
+    };
+    let p = json(preview(al_key.clone()).await);
+    assert_eq!(
+        (p["photos"].as_u64(), p["people"]["waiting"].as_u64()),
+        (Some(0), Some(3))
+    );
+    assert_eq!(p["name"], "Al");
+
+    // --- Confirming, one face; then "not them" on another.
+    let faces = json(send("GET", format!("/api/people/{al}/faces"), None).await);
+    let ids: Vec<i64> = faces["faces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!((ids.len(), faces["unconfirmed"].as_u64()), (3, Some(3)));
+    let done = json(
+        send(
+            "POST",
+            format!("/api/people/{al}/confirm"),
+            Some(serde_json::json!({ "faces": [ids[0]] })),
+        )
+        .await,
+    );
+    assert_eq!(done["confirmed"], 1);
+    let p = json(preview(al_key.clone()).await);
+    assert_eq!(
+        (p["photos"].as_u64(), p["people"]["waiting"].as_u64()),
+        (Some(1), Some(2))
+    );
+    json(send("POST", format!("/api/faces/{}/not-them", ids[1]), None).await);
+    let p = json(preview(al_key.clone()).await);
+    assert_eq!(
+        (p["photos"].as_u64(), p["people"]["waiting"].as_u64()),
+        (Some(1), Some(1))
+    );
+
+    // --- The face itself, to check by.
+    let (status, ctype, bytes) = send("GET", format!("/api/faces/{}/crop", ids[0]), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ctype.as_deref(), Some("image/jpeg"));
+    assert!(image::load_from_memory(&bytes).is_ok());
+
+    // --- Each was a correction; undone, the faces go back.
+    let corrections = json(send("GET", "/api/corrections".into(), None).await);
+    let find = |prefix: &str| -> i64 {
+        corrections["corrections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            // Newest first: the one just made.
+            .find(|c| c["target"].as_str().unwrap().starts_with(prefix))
+            .unwrap()["id"]
+            .as_i64()
+            .unwrap()
+    };
+    json(
+        send(
+            "DELETE",
+            format!("/api/corrections/{}", find("face:")),
+            None,
+        )
+        .await,
+    );
+    let p = json(preview(al_key.clone()).await);
+    assert_eq!(p["people"]["waiting"], 2, "the face is Al's again");
+    json(
+        send(
+            "DELETE",
+            format!("/api/corrections/{}", find("faces:")),
+            None,
+        )
+        .await,
+    );
+    assert_eq!(json(preview(al_key.clone()).await)["photos"], 0);
+    let merge = corrections["corrections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| {
+            c["after_json"]
+                .as_str()
+                .is_some_and(|a| a.contains("merged_into"))
+        })
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    json(send("DELETE", format!("/api/corrections/{merge}"), None).await);
+    assert_eq!(store.list_people().unwrap().len(), 3, "the merge is undone");
+    assert_eq!(
+        store.scope_person(&side_key).unwrap().unwrap().cluster_id,
+        side
+    );
+    assert_eq!(
+        store
+            .list_people()
+            .unwrap()
+            .iter()
+            .find(|p| p.cluster_id == side)
+            .unwrap()
+            .display_name
+            .as_deref(),
+        Some("Al side"),
+        "and it has the name it had before"
+    );
 }

@@ -2305,3 +2305,109 @@ button.danger {
   border-color: #c2564f;
   color: #f2a29c;
 }
+
+/* Checking who is who (§9.2): a share by person sends only confirmed faces. */
+.person-faces {
+  margin: 0 0 18px;
+}
+
+.person-faces-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 10px;
+  font-size: 13px;
+}
+
+.person-faces-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  max-width: 900px;
+}
+
+.person-face {
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.person-face-img {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: var(--panel-2);
+  cursor: zoom-in;
+}
+
+.person-face-img img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.person-face figcaption {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.person-face figcaption button {
+  border: 0;
+  border-radius: 0;
+  padding: 6px 0;
+  background: transparent;
+  font-size: 15px;
+}
+
+.person-face figcaption button:first-child:hover {
+  background: color-mix(in srgb, var(--accent-2) 25%, transparent);
+}
+
+.person-face figcaption button:last-child:hover {
+  background: color-mix(in srgb, #c2564f 30%, transparent);
+}
+
+.name-clash {
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 0 0 14px;
+  max-width: 640px;
+  font-size: 13px;
+}
+
+.name-clash p {
+  margin: 0 0 8px;
+}
+
+.scope-unconfirmed {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 6px;
+}
+
+.share-warn {
+  color: #f0b35b;
+}
+
+.scope-unconfirmed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.scope-unconfirmed input {
+  width: auto;
+  margin: 0;
+}
+
+.share-album .share-note {
+  font-weight: normal;
+  margin: 4px 0 0;
+}

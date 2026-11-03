@@ -88,7 +88,10 @@ impl DecodeStore for SqliteStore {
             // Re-detected faces are clustered afresh, so a name kept by
             // cluster number would land on a stranger.
             "DELETE FROM person",
+            "DELETE FROM person_key",
             "DELETE FROM correction WHERE target LIKE 'person:%'",
+            "DELETE FROM correction WHERE target LIKE 'faces:%'",
+            "DELETE FROM correction WHERE target LIKE 'face:%'",
             "DELETE FROM decode_failure",
         ] {
             tx.execute(statement, []).map_err(Error::storage)?;

@@ -30,6 +30,10 @@ pub struct Face {
     pub bbox: String,
     /// The anonymous cluster this face belongs to, once clustered.
     pub cluster_id: Option<i64>,
+    /// The owner has said this face is its cluster's person. Only confirmed
+    /// faces take a photo into a share by person, unless the owner chose
+    /// otherwise for that share.
+    pub confirmed: bool,
 }
 
 /// A face to store, produced by the detector.
@@ -63,6 +67,31 @@ pub struct FaceCluster {
     pub faces: u64,
     /// Distinct (non-vaulted) photos the cluster appears in.
     pub photos: u64,
+}
+
+/// A person the owner has named, as the share form offers them.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct NamedPerson {
+    /// The key a share's scope names them by — stable while their faces
+    /// are, unlike the cluster number.
+    pub key: String,
+    /// Their cluster.
+    pub cluster_id: i64,
+    /// The owner's name for them.
+    pub name: String,
+    /// Photos showing them.
+    pub photos: u64,
+    /// Of those, photos where the owner confirmed it is them.
+    pub confirmed: u64,
+}
+
+/// What merging one person into another moved — kept so it can be undone.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, serde::Deserialize)]
+pub struct Merged {
+    /// The faces that moved.
+    pub faces: Vec<i64>,
+    /// The sharing keys that moved with them.
+    pub keys: Vec<String>,
 }
 
 /// The owner's recorded agreement to the face pass (Design Law 7, and the
@@ -173,8 +202,46 @@ pub trait FaceStore {
     /// Photos with both people in them, newest capture first.
     fn photos_together(&self, a: i64, b: i64) -> Result<Vec<PhotoId>>;
 
-    /// Label a cluster (one-tap naming; upserts the `person` row).
+    /// Label a cluster (one-tap naming; upserts the `person` row). A named
+    /// cluster gets a sharing key the first time, which it keeps for as
+    /// long as its faces exist — through renames and un-naming alike.
     fn name_person(&self, cluster: i64, name: &str) -> Result<()>;
+
+    /// The other cluster already carrying `name` (case and surrounding
+    /// space ignored), if one does.
+    fn person_named(&self, name: &str, except: i64) -> Result<Option<i64>>;
+
+    /// Fold `from` into `into`: its faces, and its sharing keys — so a share
+    /// that named either names both — move over, and its name goes. The
+    /// owner said they are one person; what moved is returned for undo.
+    fn merge_people(&self, from: i64, into: i64) -> Result<Merged>;
+
+    /// Undo a merge: the faces and keys that moved go back to `to`, where
+    /// they are still in the cluster they were merged into.
+    fn unmerge_people(&self, merged: &Merged, from_cluster: i64, to: i64) -> Result<()>;
+
+    /// A cluster's faces in photos the owner can see — unconfirmed first,
+    /// then by photo — for checking them one by one.
+    fn person_faces(&self, cluster: i64) -> Result<Vec<Face>>;
+
+    /// One face.
+    fn get_face(&self, face: FaceId) -> Result<Option<Face>>;
+
+    /// Mark faces of `cluster` confirmed: the given ones, or every
+    /// unconfirmed one when `faces` is `None`. Returns those that changed.
+    fn confirm_faces(&self, cluster: i64, faces: Option<&[FaceId]>) -> Result<Vec<FaceId>>;
+
+    /// Take confirmation back from these faces.
+    fn unconfirm_faces(&self, faces: &[FaceId]) -> Result<()>;
+
+    /// Move one face to `to` — or to a new cluster of its own when `None`,
+    /// which is what "not them" means — with `confirmed` as given. Returns
+    /// the cluster it is now in.
+    fn move_face(&self, face: FaceId, to: Option<i64>, confirmed: bool) -> Result<i64>;
+
+    /// Everyone the owner has named, with their sharing key, most
+    /// photographed first.
+    fn named_people(&self) -> Result<Vec<NamedPerson>>;
 
     /// Make a cluster anonymous again. A no-op for one that has no name.
     ///
