@@ -19,6 +19,7 @@ pub mod embedder;
 pub mod face;
 pub mod objects;
 pub mod ocr;
+pub mod rescue;
 pub mod rollup;
 pub mod semantic;
 pub mod story;

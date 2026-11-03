@@ -784,3 +784,11 @@ export interface PeerAuditEntry {
   detail: string;
   created_at: number;
 }
+
+/** A screenshot holding a photograph, still to decide (spec §10.4). */
+export interface Rescuable {
+  screenshot: number;
+  /** Where the photograph is: [x, y, w, h] as fractions of the frame. */
+  within: [number, number, number, number];
+  taken_at: number | null;
+}

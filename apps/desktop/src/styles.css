@@ -2434,3 +2434,32 @@ button.danger {
   flex-basis: 100%;
   margin: 4px 0 0;
 }
+
+.rescue-tile {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+}
+
+.rescue-tile .otd-tile img {
+  height: 160px;
+}
+
+.rescue-acts {
+  display: flex;
+  gap: 4px;
+  padding-top: 4px;
+}
+
+.rescue-acts button {
+  font-size: 11px;
+  padding: 2px 6px;
+}
+
+.rescue-kept {
+  display: block;
+  padding-top: 4px;
+  font-size: 12px;
+  color: var(--accent-2);
+}

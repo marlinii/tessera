@@ -829,12 +829,62 @@ Barack Obama" made in the UI, Grandma added as a collaborator, her hub
 listing the same four photos as his share, one taken out on the owner's
 card and gone from hers.
 
+### 44. Photographs lived and died inside screenshots — done
+Spec §10.4, "rescued from screenshots". A picture someone sent in a chat,
+a frame of a call, a post in a feed: the only copy is often a screenshot,
+filed among receipts and conversations and never seen as a photo. Now the
+appearance pass (version 3) looks inside every screenshot for one
+(`tessera-ai::rescue`, no model): a pixel is *busy* when it differs from
+its right or lower neighbour at all — an interface's fills are exact, in a
+lossless screenshot and in a lossy one's flat blocks, while even a studio
+portrait's backdrop steps a level here and there — and the photograph is
+the largest rectangle busy nearly throughout (≥ 72 %), found from rows
+busy across the screen, tightened by columns and rows, its edge lines
+peeled while less busy than a photograph (a lossy screenshot's ringing, a
+line of text run up to it), and widened across lines only partly flat (a
+window burnt to white is as flat as chrome, but the curtain is beyond it)
+to a line flat all the way across or the frame's edge. It must be a
+photograph's size (≥ 30 % of the width, 10 % of the height, 8 % of the
+screen), not crossed by a flat line (a grid of thumbnails is not one
+photo), and its tones spread: its four commonest colours cover at most
+40 % of it, and it shows ≥ 48 grey levels — so a black-and-white print
+counts, which a colour count would not. Measured on real phone
+screenshots: photographs 0.03–0.08 and 254–256 levels; text 0.57 and up.
+Found in the original, not the thumbnail, whose fills are no longer
+exact; stored as `appearance.photo_within` (migration 0032). Cut at full
+size with each edge moved to the step with chrome outside and photograph
+inside (`rescue::place`): to the pixel losslessly, within a compression
+block in a JPEG.
+
+`RescueStore` (new): what is offered — screenshots with a photograph,
+active, outside every vault, not yet decided, newest first — and what the
+owner made of each (`rescue`). Routes `GET /api/rescued`, `GET
+/api/rescued/:id/preview` — **the photograph alone, never the
+conversation around it**, which is often what tiered the screenshot
+sensitive — `POST /api/rescued/:id` ("Keep it": cut, written to the
+library's own `rescued/`, imported as a photo, dated when the screenshot
+was taken, remembered as rescued from it) and `DELETE` ("Not a photo").
+Both are `rescue:` corrections; undoing a keep puts the kept photo in the
+trash and offers the screenshot again. Highlights shows them beside "On
+this day" and "Forgotten gems".
+
+Checked: `rescue` unit tests (a chat's photo cut to the pixel, a
+conversation alone, a photo viewer between black bars, a burnt-out
+window, a black-and-white print, a grid of thumbnails, an avatar, a JPEG
+screenshot to within a block), the API (`rescue_tests`: offered, preview
+the photo's shape, kept at exactly the photo's size and dated, kept once,
+turned down, both undone), and real phone screenshots made by headless
+Chrome at 1170 × 2532 of five pages — a chat with the Obamas' Green Room
+portrait, a text-only chat, a feed post of Biden's portrait (a smooth
+studio backdrop), a photo viewer of the Oval Office, an article with a
+byline avatar — and a JPEG of the chat: the four with a photograph
+offered, cut within 3 px of where Chrome drew it; the text and the
+article not; "Keep it" in the app gave a 708 × 472 photo.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
   through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet. Of Phase 4's milestone list, rediscovery's
-  "rescued from screenshots" and agent-proactive surfacing (§10.4) are
-  not built.
+  lists what does not yet.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

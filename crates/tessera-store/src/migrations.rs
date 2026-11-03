@@ -99,6 +99,9 @@ const MIGRATIONS: &[&str] = &[
     // v31 — a space of someone: the person it is of, and what was taken
     //       out of it (§9.4, §10.5).
     include_str!("sql/0031_people_in_spaces.sql"),
+    // v32 — the photograph inside a screenshot, and what the owner made of
+    //       it (§10.4).
+    include_str!("sql/0032_rescued_from_screenshots.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.
