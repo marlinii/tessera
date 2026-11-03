@@ -794,6 +794,41 @@ faces regrouped under numbers above 15; Grandma's three shares held the
 same photos to the hash; undoing the "not him" and the confirmation made
 before the re-detection worked after it.
 
+### 43. A space could not be of someone — done
+Spec §9.4 and §10.5's childhood reels and anniversary retrospectives,
+after #41. A space may now be made *of* a person the owner named
+(`POST /api/share/spaces {…, person: key}`; `policy::open_space` takes
+the key and refuses one unknown or unnamed, as a grant does). Its gallery
+is `Space::scope()`: the album, and every photo the owner confirmed shows
+them — the rules of a share by person, so a photo confirmed later joins
+for every member at once, nothing of the face layer travels, the key
+survives renames and re-detection (#42) and is lost with faces turned off,
+when the space holds its album. A photo there because it shows them is in
+no album, so taking it out — a curator's `Remove`, or the owner's new
+`DELETE /api/share/spaces/:id/photos/:photo` — goes through
+`policy::take_out_of_space`, which also notes it in `space_taken_out`
+(migration 0031) and so leaves it for every member; the member's scope
+leaves out `Selection::taken_out_of`, a condition only a space's own
+shares may carry (a grant refuses it, a scope refuses it taken in). Putting
+the photo into the space's album again — the owner, or a member's
+contribution — brings it back. A contributor still takes out only what
+they added. Album-only spaces' scopes, and so their relay collections, are
+unchanged. The owner's card lists what members see
+(`GET /api/share/spaces/:id/photos`, not the album), says whom it is of,
+and how many photos of them wait for confirmation; the owner's space story
+is told from the same scope. The new-space form offers "of <person> (n of
+m photos confirmed)" and names a new space for them.
+
+Checked: hub to hub (`tests/spaces.rs`: confirmed photos only, a
+member's addition beside them, confirming later, a contributor refused and
+a curator allowed to take one out that is in no album, back again by the
+album, nothing of the key on the wire, faces off), the API
+(`share_api_tests`: card, photos, the owner taking out, a grant refused
+`taken_out_of`), and two release daemons with real faces: a space "of
+Barack Obama" made in the UI, Grandma added as a collaborator, her hub
+listing the same four photos as his share, one taken out on the owner's
+card and gone from hers.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

@@ -43,7 +43,7 @@ function memberRole(role: ShareRole): string {
 }
 
 const SPACE_HINT =
-  'A space is one of your albums that several peers see. Everyone in it sees every photo in it — yours, and whatever members add — at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos and take out their own, or add and remove any). Members see each other by the names their hubs paired under, and who added each photo. Removing takes a photo out of the space, never out of your library; a removal asked for while you are offline happens when you are next online.';
+  'A space is one of your albums that several peers see. Everyone in it sees every photo in it — yours, and whatever members add — at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos and take out their own, or add and remove any). Members see each other by the names their hubs paired under, and who added each photo. A space can be of someone you have named — a reel of Grandpa from everyone’s photos: it then also holds every photo you have confirmed shows them. Removing takes a photo out of the space, never out of your library; a removal asked for while you are offline happens when you are next online.';
 
 const CONTENT: Record<ContentLevel, string> = {
   none: 'no pictures',
@@ -1308,9 +1308,11 @@ function SpaceCard({
     setFailed(null);
     call.then(onChanged).catch((e) => setFailed(message(e)));
   };
+  const people = useNamedPeople();
+  const of = space.person ? people.find((p) => p.key === space.person) : undefined;
   const loadPhotos = (): void => {
     api
-      .album(space.album)
+      .spacePhotos(space.id)
       .then((r) => setPhotos(r.photo_ids))
       .catch((e) => setFailed(message(e)));
   };
@@ -1318,7 +1320,15 @@ function SpaceCard({
   return (
     <div className="space-card">
       <div className="peer-head">
-        <span className="peer-name">{name}</span>
+        <span className="peer-name">
+          {name}
+          {of ? (
+            <span className="share-scope">
+              👤 the album, and every photo you confirmed shows{' '}
+              <Link to={href({ kind: 'person', id: of.cluster_id })}>{of.name}</Link>
+            </span>
+          ) : null}
+        </span>
         <span className="share-dials">
           {plural(space.photos, 'photo')} · {CONTENT[space.content]} · {MEMORY[space.memory]}
         </span>
@@ -1350,6 +1360,7 @@ function SpaceCard({
         </button>
       </div>
 
+      {space.people ? <PeopleSay note={space.people} people={people} /> : null}
       {telling ? (
         <SpaceStory
           tell={(k) => api.spaceStory(space.id, k)}
@@ -1360,7 +1371,8 @@ function SpaceCard({
       {photos !== null ? (
         photos.length === 0 ? (
           <p className="share-note">
-            Nothing in it yet. Add photos from any photo’s “Add to album…”, choosing {name}.
+            Nothing in it yet. Add photos from any photo’s “Add to album…”, choosing {name}
+            {of ? <>, or confirm photos of {of.name}</> : null}.
           </p>
         ) : (
           <div className="remote-grid">
@@ -1376,7 +1388,7 @@ function SpaceCard({
                     onClick={() => {
                       setFailed(null);
                       api
-                        .removeFromAlbum(space.album, id)
+                        .spaceTakeOut(space.id, id)
                         .then(() => {
                           loadPhotos();
                           onChanged();
@@ -1443,8 +1455,10 @@ function SpaceCard({
 
 /** Make a space: a new album, or one the owner already has. */
 function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[]; onMade: () => void }) {
+  const people = useNamedPeople();
   const [name, setName] = useState('');
   const [album, setAlbum] = useState<number | ''>('');
+  const [person, setPerson] = useState('');
   const [content, setContent] = useState<ContentLevel>('full');
   const [memory, setMemory] = useState<MemoryLevel>('facts');
   const [agents, setAgents] = useState(false);
@@ -1462,6 +1476,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
         api
           .createSpace({
             ...(album !== '' ? { album } : { name: name.trim() }),
+            ...(person !== '' ? { person } : {}),
             content,
             memory,
             agents,
@@ -1469,6 +1484,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
           .then(() => {
             setName('');
             setAlbum('');
+            setPerson('');
             setAgents(false);
             onMade();
           })
@@ -1490,6 +1506,26 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
           </option>
         ))}
       </select>
+      {people.length > 0 ? (
+        <select
+          value={person}
+          title="A space of someone also holds every photo you have confirmed shows them — and only those."
+          onChange={(e) => {
+            const key = e.target.value;
+            setPerson(key);
+            // A new space of someone is named for them, unless named already.
+            const who = people.find((p) => p.key === key);
+            if (who && album === '' && name.trim() === '') setName(who.name);
+          }}
+        >
+          <option value="">of no one in particular</option>
+          {people.map((p) => (
+            <option key={p.key} value={p.key}>
+              of {p.name} ({p.confirmed} of {plural(p.photos, 'photo')} confirmed)
+            </option>
+          ))}
+        </select>
+      ) : null}
       <select value={content} onChange={(e) => setContent(e.target.value as ContentLevel)}>
         {(['none', 'thumbnails', 'full'] as ContentLevel[]).map((c) => (
           <option key={c} value={c}>
@@ -1511,6 +1547,14 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
       <button type="submit" disabled={!ready}>
         Make space
       </button>
+      {person !== '' ? (
+        <p className="share-note space-of-note">
+          Members see every photo you have confirmed shows{' '}
+          {people.find((p) => p.key === person)?.name ?? 'them'}, beside the album’s and what they add —
+          photos waiting for you to confirm go only once you do. Their face, and your name for them, stay
+          here; the space is called whatever you name it.
+        </p>
+      ) : null}
       {failed ? <span className="share-failed">{failed}</span> : null}
     </form>
   );

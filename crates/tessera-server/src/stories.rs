@@ -19,7 +19,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_ai::story::{self, Picture, Story, StoryKind, StoryPhoto};
 use tessera_core::{
-    AlbumStore, AppearanceStore, CaptionStore, ContentLevel, PhotoStore, Scope, ShareStore, SpaceId,
+    AlbumStore, AppearanceStore, CaptionStore, ContentLevel, PhotoStore, ShareStore, SpaceId,
 };
 use tessera_share::{RemotePhoto, Size};
 
@@ -69,8 +69,7 @@ async fn told_here(
             .map_or_else(|| "A space".to_string(), |a| a.name);
         // What the members see — nothing in a vault, nothing sensitive —
         // since a story of a space is made to be shown to them.
-        let (photos, _) =
-            tessera_share::policy::holds_and_sealed(store.as_ref(), &Scope::album(space.album))?;
+        let (photos, _) = tessera_share::policy::holds_and_sealed(store.as_ref(), &space.scope())?;
         let mut told = Vec::new();
         let mut files = Vec::new();
         for photo in photos {

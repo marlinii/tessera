@@ -189,6 +189,12 @@ pub struct Selection {
     /// that the owner has not confirmed. Off unless the owner chose it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unconfirmed: bool,
+    /// Taken out of this space by its owner or a member. Only ever leaves
+    /// out, and only a space of someone carries it: there a photo can be in
+    /// the space because it shows them, and taking it out of the album
+    /// alone would not take it out of the space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_out_of: Option<SpaceId>,
 }
 
 impl Selection {
@@ -230,6 +236,7 @@ impl Selection {
             // Only means anything beside a person.
             unconfirmed: self.unconfirmed && person.is_some(),
             person,
+            taken_out_of: self.taken_out_of,
         };
         if out == Selection::default() {
             return Err("a selection has to name something".into());
@@ -278,6 +285,9 @@ impl Selection {
                 parts.push("unconfirmed".into());
             }
         }
+        if let Some(s) = self.taken_out_of {
+            parts.push(format!("out={}", s.0));
+        }
         parts.join(";")
     }
 }
@@ -318,6 +328,9 @@ impl Scope {
         if out.include.is_empty() {
             return Err("a share has to take something in".into());
         }
+        if out.include.iter().any(|s| s.taken_out_of.is_some()) {
+            return Err("what was taken out of a space can only be left out".into());
+        }
         Ok(out)
     }
 
@@ -340,6 +353,15 @@ impl Scope {
     /// The albums it takes photos in from.
     pub fn albums(&self) -> impl Iterator<Item = AlbumId> + '_ {
         self.include.iter().filter_map(|s| s.album)
+    }
+
+    /// Whether it leaves out what was taken out of a space — which only a
+    /// space's own members' shares do.
+    pub fn names_a_space(&self) -> bool {
+        self.include
+            .iter()
+            .chain(&self.exclude)
+            .any(|s| s.taken_out_of.is_some())
     }
 
     /// Every person it names, taking in or leaving out.
@@ -454,6 +476,12 @@ pub struct Space {
     pub id: SpaceId,
     /// The album that holds it. Its name is the space's name.
     pub album: AlbumId,
+    /// Whom it is of, when it is a space of someone: the person's sharing
+    /// key. Its gallery is then the album *and* every photo the owner has
+    /// confirmed shows them — a childhood reel, a parent's anniversary —
+    /// less what was taken out of it. Never leaves the hub.
+    #[serde(default)]
+    pub person: Option<String>,
     /// How much of the pixels members get.
     pub content: ContentLevel,
     /// How much of the library's knowledge members get.
@@ -464,6 +492,26 @@ pub struct Space {
     pub created_at: Timestamp,
     /// When the owner closed it, if they did.
     pub closed_at: Option<Timestamp>,
+}
+
+impl Space {
+    /// What every member's share holds: the album; and in a space of
+    /// someone, also the photos the owner confirmed show them, less what
+    /// was taken out of the space.
+    pub fn scope(&self) -> Scope {
+        let mut scope = Scope::album(self.album);
+        if let Some(key) = &self.person {
+            scope.include.push(Selection {
+                person: Some(key.clone()),
+                ..Selection::default()
+            });
+            scope.exclude.push(Selection {
+                taken_out_of: Some(self.id),
+                ..Selection::default()
+            });
+        }
+        scope
+    }
 }
 
 /// A photo this library asked to have taken out of a peer's space while
@@ -564,14 +612,20 @@ pub trait ShareStore {
     /// check.
     fn set_share_role(&self, id: ShareId, role: Role) -> Result<bool>;
 
-    /// Make one of the owner's albums into a space. One space per album.
+    /// Make one of the owner's albums into a space — of someone, when
+    /// `person` names their key. One space per album.
     fn create_space(
         &self,
         album: AlbumId,
+        person: Option<&str>,
         content: ContentLevel,
         memory: MemoryLevel,
         agents: bool,
     ) -> Result<SpaceId>;
+
+    /// Note that a photo was taken out of a space. Putting it into the
+    /// space's album again puts it back.
+    fn take_out_of_space(&self, space: SpaceId, photo: PhotoId) -> Result<()>;
 
     /// A space by id, closed or not.
     fn get_space(&self, id: SpaceId) -> Result<Option<Space>>;

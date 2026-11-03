@@ -16,7 +16,8 @@ const PEER_COLUMNS: &str = "id, endpoint, name, addr_hint, paired_at, relay_hint
 const SHARE_COLUMNS: &str =
     "id, name, scope, landing_album, peer_id, role, content, memory, created_at, revoked_at, agents, \
      space_id";
-const SPACE_COLUMNS: &str = "id, album_id, content, memory, agents, created_at, closed_at";
+const SPACE_COLUMNS: &str =
+    "id, album_id, content, memory, agents, created_at, closed_at, person_key";
 const AUDIT_COLUMNS: &str = "id, peer_id, endpoint, request, share_id, allowed, detail, created_at";
 
 fn map_peer(r: &Row<'_>) -> rusqlite::Result<Peer> {
@@ -74,6 +75,7 @@ fn map_space(r: &Row<'_>) -> rusqlite::Result<Space> {
         agents: r.get(4)?,
         created_at: Timestamp(r.get(5)?),
         closed_at: r.get::<_, Option<i64>>(6)?.map(Timestamp),
+        person: r.get(7)?,
     })
 }
 
@@ -103,6 +105,11 @@ fn selection_sql(
             "EXISTS (SELECT 1 FROM album_photo ap WHERE ap.album_id = ? AND ap.photo_id = p.id)"
                 .to_string(),
         );
+    }
+    if let Some(space) = sel.taken_out_of {
+        args.push(Value::Integer(space.0));
+        conds
+            .push("p.id IN (SELECT t.photo_id FROM space_taken_out t WHERE t.space_id = ?)".into());
     }
     if let Some(vault) = sel.vault {
         args.push(Value::Integer(vault.0));
@@ -506,20 +513,22 @@ impl ShareStore for SqliteStore {
     fn create_space(
         &self,
         album: AlbumId,
+        person: Option<&str>,
         content: ContentLevel,
         memory: MemoryLevel,
         agents: bool,
     ) -> Result<SpaceId> {
         let conn = self.lock();
         conn.execute(
-            "INSERT INTO space (album_id, content, memory, agents, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO space (album_id, content, memory, agents, created_at, person_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 album.0,
                 content.as_str(),
                 memory.as_str(),
                 agents,
-                Timestamp::now().0
+                Timestamp::now().0,
+                person
             ],
         )
         .map_err(|e| match e {
@@ -536,6 +545,17 @@ impl ShareStore for SqliteStore {
             other => Error::storage(other),
         })?;
         Ok(SpaceId(conn.last_insert_rowid()))
+    }
+
+    fn take_out_of_space(&self, space: SpaceId, photo: PhotoId) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO space_taken_out (space_id, photo_id, taken_at)
+             VALUES (?1, ?2, ?3)",
+            params![space.0, photo.0, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
     }
 
     fn get_space(&self, id: SpaceId) -> Result<Option<Space>> {

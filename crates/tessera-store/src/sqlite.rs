@@ -852,14 +852,24 @@ impl AlbumStore for SqliteStore {
         photo: PhotoId,
         added_by: Option<&str>,
     ) -> Result<()> {
-        let conn = self.lock();
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
         // OR IGNORE makes re-adding idempotent; foreign-key violations still error.
-        conn.execute(
+        tx.execute(
             "INSERT OR IGNORE INTO album_photo (album_id, photo_id, added_by, added_at)
              VALUES (?1, ?2, ?3, ?4)",
             params![album.0, photo.0, added_by, Timestamp::now().0],
         )
         .map_err(Error::storage)?;
+        // Put into a space's album, a photo is back in the space, whoever
+        // had taken it out.
+        tx.execute(
+            "DELETE FROM space_taken_out WHERE photo_id = ?1
+               AND space_id IN (SELECT id FROM space WHERE album_id = ?2)",
+            params![photo.0, album.0],
+        )
+        .map_err(Error::storage)?;
+        tx.commit().map_err(Error::storage)?;
         Ok(())
     }
 
