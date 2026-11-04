@@ -291,7 +291,7 @@ pub struct Hub<S> {
     network: Network,
     /// The live relay it carries its connections through, once its own
     /// relay offered one (see [`Hub::carry_through_relay`]).
-    carried: tokio::sync::Mutex<Vec<iroh::RelayUrl>>,
+    carried: tokio::sync::Mutex<Vec<tessera_relay::LiveRelay>>,
 }
 
 impl<S> std::fmt::Debug for Hub<S> {
@@ -349,13 +349,13 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         let mut offered = Vec::new();
         let mut unreachable = None;
         for mailbox in self.own_relays().await? {
-            let Ok(Some(url)) = mailbox.live().await else {
+            let Ok(Some(live)) = mailbox.live().await else {
                 continue;
             };
-            if reachable(&url).await {
-                offered.push(url);
+            if reachable(&live.url).await {
+                offered.push(live);
             } else {
-                unreachable.get_or_insert(url);
+                unreachable.get_or_insert(live.url);
             }
         }
         if offered.is_empty() {
@@ -368,19 +368,16 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         }
         let mut carried = self.carried.lock().await;
         let endpoint = self.router.endpoint();
-        for old in carried.iter().filter(|u| !offered.contains(u)) {
-            endpoint.remove_relay(old).await;
+        for old in carried.iter().filter(|c| !offered.contains(c)) {
+            endpoint.remove_relay(&old.url).await;
         }
-        for url in offered.iter().filter(|u| !carried.contains(u)) {
-            endpoint
-                .insert_relay(
-                    url.clone(),
-                    std::sync::Arc::new(iroh::RelayConfig::new(url.clone(), None)),
-                )
-                .await;
+        // Each also answers "where do you see me?" when it can: what lets
+        // this hub and a peer behind another router meet directly.
+        for live in offered.iter().filter(|o| !carried.contains(o)) {
+            endpoint.insert_relay(live.url.clone(), live.config()).await;
         }
         *carried = offered.clone();
-        Ok(offered.into_iter().next())
+        Ok(offered.into_iter().next().map(|l| l.url))
     }
 
     /// An invite, after telling this hub's relays one is open — so a relay

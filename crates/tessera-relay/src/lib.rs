@@ -133,6 +133,8 @@ pub async fn bind_with(
         Network::Loopback => {
             Endpoint::builder(presets::Minimal)
                 .secret_key(key)
+                .ca_tls_config(pins.ca_tls_config())
+                .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
                 .bind_addr("127.0.0.1:0")
                 .map_err(RelayError::transport)?
                 .bind()
@@ -344,6 +346,36 @@ pub struct RelayConfig {
     /// Ask a home router to forward the live port (UPnP) when this machine
     /// has no public address of its own and no `host` was given.
     pub forward: bool,
+    /// Answer hubs' "where do you see me?" on this UDP port (QUIC address
+    /// discovery): a hub learns the address the internet sees it at, which
+    /// is what lets two hubs behind routers reach each other *directly*
+    /// rather than through this relay. `None` to answer nothing.
+    pub discovery_port: Option<u16>,
+}
+
+/// The UDP port address discovery is answered on unless told otherwise —
+/// iroh's own.
+pub const DISCOVERY_PORT: u16 = 7842;
+
+pub use iroh_relay::RelayQuicConfig;
+
+/// Where a relay carries live connections, as it says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveRelay {
+    /// Its URL.
+    pub url: iroh::RelayUrl,
+    /// The UDP port it answers address discovery on, if it does.
+    pub discovery_port: Option<u16>,
+}
+
+impl LiveRelay {
+    /// How an endpoint should know it.
+    pub fn config(&self) -> std::sync::Arc<iroh::RelayConfig> {
+        std::sync::Arc::new(iroh::RelayConfig::new(
+            self.url.clone(),
+            self.discovery_port.map(RelayQuicConfig::new),
+        ))
+    }
 }
 
 /// The TCP port live connections are carried on unless told otherwise.
@@ -358,6 +390,7 @@ impl Default for RelayConfig {
             live_port: Some(LIVE_PORT),
             host: None,
             forward: true,
+            discovery_port: Some(DISCOVERY_PORT),
         }
     }
 }
@@ -376,9 +409,10 @@ pub const NO_SUCH_QUEUE: &str = "no such queue";
 struct Service {
     mailroom: Mailroom,
     config: RelayConfig,
-    /// Where live connections are carried, once the server runs, and the
-    /// fingerprint of the certificate it serves them with.
-    live: std::sync::OnceLock<(String, String)>,
+    /// Where live connections are carried, once the server runs, the
+    /// fingerprint of the certificate it serves them with, and the port it
+    /// answers address discovery on.
+    live: std::sync::OnceLock<(String, String, Option<u16>)>,
     /// Until when newcomers are carried, while an owner's invite is open.
     open_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// The relay's own key: its mailbox is reached through its live relay
@@ -519,7 +553,9 @@ impl Service {
                 "quota": self.config.quota_bytes,
             }))),
             Request::Live => Ok(ok(match self.live.get() {
-                Some((url, tls)) => json!({ "url": url, "tls": tls }),
+                Some((url, tls, discovery)) => {
+                    json!({ "url": url, "tls": tls, "discovery_port": discovery })
+                }
                 None => json!({ "url": null }),
             })),
             Request::Expect { minutes } => {
@@ -670,6 +706,8 @@ pub struct Relay {
     live: Option<iroh_relay::server::Server>,
     /// The live port forwarded on a home router, while it is.
     forwarded: Option<forward::Forwarded>,
+    /// The address-discovery port forwarded there too.
+    discovery_forwarded: Option<forward::Forwarded>,
     service: Arc<Service>,
 }
 
@@ -698,6 +736,7 @@ impl Relay {
             me: endpoint.id().to_string(),
         });
         let mut forwarded = None;
+        let mut discovery_forwarded = None;
         let live = match config.live_port {
             None => None,
             Some(port) => {
@@ -722,6 +761,16 @@ impl Relay {
                 }
                 let mut server_config = iroh_relay::server::ServerConfig::default();
                 server_config.relay = Some(relay);
+                if let Some(discovery) = config.discovery_port {
+                    let bind: std::net::SocketAddr = if config.network.is_local() {
+                        ([127, 0, 0, 1], 0).into()
+                    } else {
+                        ([0, 0, 0, 0], discovery).into()
+                    };
+                    // Same certificate as the live port: hubs check it the
+                    // same way, by its fingerprint.
+                    server_config.quic = Some(iroh_relay::server::QuicConfig::new(bind));
+                }
                 let server = iroh_relay::server::Server::spawn(server_config)
                     .await
                     .map_err(|e| RelayError::Transport(format!("live relay: {e}")))?;
@@ -752,6 +801,21 @@ impl Relay {
                 // Outside, the router may have chosen another port.
                 let port = forwarded.as_ref().map_or(port, |f| f.port);
                 let url = format!("https://{host}:{port}");
+                let mut discovery = server.quic_addr().map(|a| a.port());
+                if forwarded.is_some() {
+                    // The router is forwarding: it is asked for this one too.
+                    discovery = match discovery {
+                        Some(p) => match forward::forward_udp(p).await {
+                            Some(f) => {
+                                let outside = f.port;
+                                discovery_forwarded = Some(f);
+                                Some(outside)
+                            }
+                            None => None,
+                        },
+                        None => None,
+                    };
+                }
                 // Its own mailbox is carried through it too, so it vouches
                 // for itself.
                 pins.pin(host.trim_start_matches('[').trim_end_matches(']'), &print);
@@ -762,10 +826,16 @@ impl Relay {
                 endpoint
                     .insert_relay(
                         parsed.clone(),
-                        Arc::new(iroh::RelayConfig::new(parsed, None)),
+                        // Not asked "where do you see me?": it would be
+                        // asking itself.
+                        LiveRelay {
+                            url: parsed,
+                            discovery_port: None,
+                        }
+                        .config(),
                     )
                     .await;
-                let _ = service.live.set((url, print));
+                let _ = service.live.set((url, print, discovery));
                 Some(server)
             }
         };
@@ -776,13 +846,14 @@ impl Relay {
             router,
             live,
             forwarded,
+            discovery_forwarded,
             service,
         })
     }
 
     /// Where this relay carries live connections, if it does.
     pub fn live_url(&self) -> Option<String> {
-        self.service.live.get().map(|(url, _)| url.clone())
+        self.service.live.get().map(|(url, _, _)| url.clone())
     }
 
     /// The router's public address and the port it forwards here, when it
@@ -793,7 +864,22 @@ impl Relay {
 
     /// The fingerprint of the certificate it carries them with.
     pub fn live_fingerprint(&self) -> Option<String> {
-        self.service.live.get().map(|(_, print)| print.clone())
+        self.service.live.get().map(|(_, print, _)| print.clone())
+    }
+
+    /// How many times hubs have asked "where do you see me?", and how many
+    /// of them were answered — a hub that does not trust this relay's
+    /// certificate breaks off before it is.
+    pub fn discovery_counts(&self) -> (u64, u64) {
+        self.live.as_ref().map_or((0, 0), |server| {
+            let m = &server.metrics().server;
+            (m.qad_incoming.get(), m.qad_connections.get())
+        })
+    }
+
+    /// The UDP port it answers address discovery on, if it does.
+    pub fn discovery_port(&self) -> Option<u16> {
+        self.service.live.get().and_then(|(_, _, port)| *port)
     }
 
     /// The relay's key, hex.
@@ -813,6 +899,9 @@ impl Relay {
             let _ = live.shutdown().await;
         }
         if let Some(forwarded) = self.forwarded {
+            forwarded.close();
+        }
+        if let Some(forwarded) = self.discovery_forwarded {
             forwarded.close();
         }
     }
@@ -1051,7 +1140,7 @@ impl Mailbox {
     /// certificate's fingerprint is vouched for here and now (see `tls`).
     /// A relay from before that, which does not know the question, answers
     /// `None`.
-    pub async fn live(&self) -> Result<Option<iroh::RelayUrl>, RelayError> {
+    pub async fn live(&self) -> Result<Option<LiveRelay>, RelayError> {
         let reply = match self.call(&Request::Live, &[]).await {
             Ok((reply, _)) => reply,
             Err(RelayError::Refused(_)) => return Ok(None),
@@ -1066,7 +1155,13 @@ impl Mailbox {
         if let (Some(host), Some(print)) = (tls::host_of(&url), reply["tls"].as_str()) {
             self.pins.pin(&host, print);
         }
-        Ok(Some(url))
+        let discovery_port = reply["discovery_port"]
+            .as_u64()
+            .and_then(|p| u16::try_from(p).ok());
+        Ok(Some(LiveRelay {
+            url,
+            discovery_port,
+        }))
     }
 }
 

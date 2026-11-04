@@ -61,9 +61,9 @@ pub fn is_public(ip: IpAddr) -> bool {
     }
 }
 
-fn tcp_client() -> portmapper::Client {
+fn client(protocol: portmapper::Protocol) -> portmapper::Client {
     portmapper::Client::new(portmapper::Config {
-        protocol: portmapper::Protocol::Tcp,
+        protocol,
         ..portmapper::Config::default()
     })
 }
@@ -71,7 +71,7 @@ fn tcp_client() -> portmapper::Client {
 /// Which ways of asking this network's router to forward a port it
 /// answers: UPnP, NAT-PMP, PCP. Asks only — forwards nothing.
 pub async fn router() -> Option<portmapper::ProbeOutput> {
-    tokio::time::timeout(WAIT, tcp_client().probe())
+    tokio::time::timeout(WAIT, client(portmapper::Protocol::Tcp).probe())
         .await
         .ok()?
         .ok()?
@@ -82,7 +82,16 @@ pub async fn router() -> Option<portmapper::ProbeOutput> {
 /// answers, it refuses, or the address it reports is not public — a
 /// forward would then reach no one outside.
 pub async fn forward_tcp(port: u16) -> Option<Forwarded> {
-    let client = tcp_client();
+    forward(port, portmapper::Protocol::Tcp).await
+}
+
+/// The same for UDP `port` — the one hubs ask "where do you see me?" on.
+pub async fn forward_udp(port: u16) -> Option<Forwarded> {
+    forward(port, portmapper::Protocol::Udp).await
+}
+
+async fn forward(port: u16, protocol: portmapper::Protocol) -> Option<Forwarded> {
+    let client = client(protocol);
     client.update_local_port(NonZeroU16::new(port)?);
     client.procure_mapping();
     let mut external = client.watch_external_address();
