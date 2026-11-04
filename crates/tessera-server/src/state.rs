@@ -168,6 +168,19 @@ impl AppState {
             },
         )
         .await?;
+        // Pairing codes are found in the public DHT unless told of another
+        // (a test network, a private one).
+        if let Ok(nodes) = std::env::var("TESSERA_DHT_BOOTSTRAP") {
+            let nodes: Vec<String> = nodes
+                .split(',')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .collect();
+            if !nodes.is_empty() {
+                hub.use_dht(nodes);
+            }
+        }
         let _ = self.hub.set(Arc::new(hub));
         Ok(())
     }

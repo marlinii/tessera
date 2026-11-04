@@ -18,6 +18,7 @@
 //! open core where it can be read.
 #![forbid(unsafe_code)]
 
+pub mod code;
 pub mod hub;
 pub mod invite;
 pub mod policy;

@@ -27,8 +27,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_core::{
-    AlbumId, AlbumStore, ContentLevel, MemoryLevel, NewAlbum, Peer, PeerId, PhotoId, RelayStore,
-    Role, Scope, ShareId, ShareStore, SpaceId, VaultStore,
+    AlbumId, AlbumStore, ContentLevel, FaceStore, MemoryLevel, NewAlbum, Peer, PeerId, PhotoId,
+    RelayStore, Role, Scope, ShareId, ShareStore, SpaceId, VaultStore,
 };
 use tessera_share::{Hub, ShareError, Size};
 use tessera_store::SqliteStore;
@@ -40,10 +40,17 @@ pub(crate) fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/share", get(overview))
         .route("/api/share/invites", post(invite))
+        .route("/api/share/invites/code", post(invite_code))
+        .route("/api/share/qr", post(qr_make))
+        .route("/api/share/qr/read", post(qr_read))
         .route("/api/share/relay", put(set_relay))
         .route("/api/share/relay/sync", post(sync_now))
         .route("/api/share/pair", post(pair))
         .route("/api/share/peers/:id", delete(unpair))
+        .route(
+            "/api/share/peers/:id/person",
+            put(anchor_peer).delete(unanchor_peer),
+        )
         .route("/api/share/peers/:id/audit", get(audit))
         .route("/api/share/shares", post(create_share))
         .route("/api/share/preview", post(preview))
@@ -209,7 +216,7 @@ fn people_note(
 
 async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
-    let (peers, shares, spaces, relay) = blocking(move || {
+    let (peers, shares, spaces, relay, people) = blocking(move || {
         let mut shares = Vec::new();
         for s in store.list_shares()? {
             // How many it holds now, live ones only: a revoked share holds
@@ -243,7 +250,20 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             let people = people_note(store.as_ref(), &scope, now.len())?;
             spaces.push((space, album.map(|a| a.name), now.len(), added_by, people));
         }
-        Ok((store.list_peers()?, shares, spaces, store.relay_addr()?))
+        // Whose each hub is — face-layer data, so only while the owner's
+        // agreement to faces stands (Design Law 7).
+        let people = if tessera_core::faces_permitted(store.as_ref())? {
+            Some((store.peer_anchors()?, store.named_people()?))
+        } else {
+            None
+        };
+        Ok((
+            store.list_peers()?,
+            shares,
+            spaces,
+            store.relay_addr()?,
+            people,
+        ))
     })
     .await?;
     // A space's members are its live shares; each is also in `shares`.
@@ -266,9 +286,25 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             v
         })
         .collect();
-    let peers: Vec<Peer> = peers
+    let peers: Vec<Value> = peers
         .into_iter()
         .filter(|p| !p.endpoint.starts_with("unpaired:"))
+        .map(|p| {
+            let mut v = serde_json::to_value(&p).unwrap_or(Value::Null);
+            if let Some((anchors, named)) = &people {
+                match anchors.iter().find(|a| a.peer == p.id) {
+                    Some(a) => {
+                        v["anchored"] = json!(true);
+                        v["person"] = json!(a.person);
+                    }
+                    None => {
+                        v["anchored"] = json!(false);
+                        v["suggested_person"] = json!(suggested_person(&p.name, named));
+                    }
+                }
+            }
+            v
+        })
         .collect();
     let shares: Vec<Value> = shares
         .into_iter()
@@ -288,6 +324,74 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     Ok(Json(
         json!({ "hub": hub, "peers": peers, "shares": shares, "spaces": spaces, "relay": relay }),
     ))
+}
+
+/// The named person a hub's name says it is, to ask the owner about: their
+/// name exactly, or theirs and then a possession ("Laura's laptop"), and
+/// only when one person fits.
+fn suggested_person(hub: &str, named: &[tessera_core::NamedPerson]) -> Option<Value> {
+    let hub = hub.trim().to_lowercase();
+    let fits: Vec<&tessera_core::NamedPerson> = named
+        .iter()
+        .filter(|n| {
+            let name = n.name.trim().to_lowercase();
+            !name.is_empty()
+                && (hub == name
+                    || hub.starts_with(&format!("{name}'s "))
+                    || hub.starts_with(&format!("{name}\u{2019}s ")))
+        })
+        .collect();
+    match fits.as_slice() {
+        [one] => Some(json!({ "key": one.key, "cluster_id": one.cluster_id, "name": one.name })),
+        _ => None,
+    }
+}
+
+#[derive(Deserialize)]
+struct AnchorRequest {
+    /// The person's key; `null` for "none of the people in my photos".
+    person: Option<String>,
+}
+
+/// Faces must be on, and their agreement current, to say whose a hub is.
+async fn faces_on(st: &AppState) -> ApiResult<()> {
+    let store = st.store.clone();
+    if blocking(move || tessera_core::faces_permitted(store.as_ref())).await? {
+        Ok(())
+    } else {
+        Err(ShareApiError::Bad(
+            "faces are off or paused: whose a hub is belongs to them".into(),
+        ))
+    }
+}
+
+/// Say whose a paired hub is — someone named in the photos, or no one.
+/// Kept here, never sent to that hub or any other, never told to an agent.
+async fn anchor_peer(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<AnchorRequest>,
+) -> ApiResult<Json<Value>> {
+    faces_on(&st).await?;
+    let known = peer(&st, id).await?;
+    let store = st.store.clone();
+    let key = req.person.clone();
+    blocking(move || store.anchor_peer(known.id, key.as_deref()))
+        .await
+        .map_err(|e| match e {
+            ShareApiError::NotFound(_) => ShareApiError::NotFound("nobody named that".into()),
+            other => other,
+        })?;
+    Ok(Json(json!({ "peer": id, "person": req.person })))
+}
+
+/// Forget whose a hub is, so it can be asked again.
+async fn unanchor_peer(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
+    faces_on(&st).await?;
+    let known = peer(&st, id).await?;
+    let store = st.store.clone();
+    blocking(move || store.unanchor_peer(known.id)).await?;
+    Ok(Json(json!({ "peer": id, "person": null })))
 }
 
 #[derive(Deserialize)]
@@ -347,13 +451,95 @@ async fn invite(
 }
 
 #[derive(Deserialize)]
+struct CodeRequest {
+    /// The invite the words hand over: one this hub just made.
+    invite: String,
+    /// Minutes the words stay good — no longer than the invite.
+    minutes: Option<u64>,
+}
+
+/// Four words in place of the invite, for reading aloud: the same invite,
+/// so it still works once, whichever way it is used.
+async fn invite_code(
+    State(st): State<AppState>,
+    Json(req): Json<CodeRequest>,
+) -> ApiResult<Json<Value>> {
+    let minutes = req.minutes.unwrap_or(10).clamp(1, 60);
+    let code = hub(&st)?
+        .offer_code(&req.invite, std::time::Duration::from_secs(minutes * 60))
+        .await?;
+    Ok(Json(json!({ "code": code, "minutes": minutes })))
+}
+
+#[derive(Deserialize)]
 struct PairRequest {
+    /// An invite, or the four words of a pairing code.
     invite: String,
 }
 
 async fn pair(State(st): State<AppState>, Json(req): Json<PairRequest>) -> ApiResult<Json<Value>> {
-    let peer = hub(&st)?.accept_invite(&req.invite).await?;
+    let hub = hub(&st)?;
+    let peer = if tessera_share::code::Code::parse(&req.invite).is_some() {
+        hub.accept_code(&req.invite).await?
+    } else {
+        hub.accept_invite(&req.invite).await?
+    };
     Ok(Json(json!({ "peer": peer })))
+}
+
+#[derive(Deserialize)]
+struct QrRequest {
+    text: String,
+}
+
+/// An invite as a QR code, drawn here: nothing about it leaves the machine.
+async fn qr_make(Json(req): Json<QrRequest>) -> ApiResult<Response> {
+    if req.text.len() > 1024 {
+        return Err(ShareApiError::Bad("too long for a QR code".into()));
+    }
+    let code = qrcode::QrCode::with_error_correction_level(req.text.as_bytes(), qrcode::EcLevel::M)
+        .map_err(|e| ShareApiError::Bad(e.to_string()))?;
+    let svg = code
+        .render::<qrcode::render::svg::Color<'_>>()
+        .min_dimensions(240, 240)
+        .quiet_zone(true)
+        .build();
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        svg,
+    )
+        .into_response())
+}
+
+/// The largest picture read for a QR code, each way.
+const QR_MAX_SIDE: u32 = 4096;
+
+/// The text of the QR code in a picture — a camera frame, or a photo of a
+/// screen — read here, so the picture goes nowhere.
+async fn qr_read(body: axum::body::Bytes) -> ApiResult<Json<Value>> {
+    let text = tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(&body[..]))
+            .with_guessed_format()
+            .map_err(|e| e.to_string())?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(QR_MAX_SIDE);
+        limits.max_image_height = Some(QR_MAX_SIDE);
+        limits.max_alloc = Some(256 * 1024 * 1024);
+        reader.limits(limits);
+        let gray = reader.decode().map_err(|e| e.to_string())?.to_luma8();
+        let mut prepared = rqrr::PreparedImage::prepare(gray);
+        Ok(prepared
+            .detect_grids()
+            .into_iter()
+            .find_map(|grid| grid.decode().ok().map(|(_, text)| text)))
+    })
+    .await
+    .map_err(|e| ShareApiError::Bad(e.to_string()))?
+    .map_err(|e| ShareApiError::Bad(format!("not a picture that can be read: {e}")))?;
+    Ok(Json(json!({ "text": text })))
 }
 
 async fn unpair(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {

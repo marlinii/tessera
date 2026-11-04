@@ -365,6 +365,9 @@ impl ShareStore for SqliteStore {
                 [id.0],
             )
             .map_err(Error::storage)?;
+        // Whose hub it was is face-layer data about a pairing that is over.
+        tx.execute("DELETE FROM peer_person WHERE peer_id = ?1", [id.0])
+            .map_err(Error::storage)?;
         tx.commit().map_err(Error::storage)?;
         Ok(gone > 0)
     }

@@ -533,6 +533,28 @@ export interface Peer {
   paired_at: number;
   /** The relay it said it leaves things on while it is offline. */
   relay_hint: string | null;
+  /**
+   * Whose hub it is, as the owner said — face-layer data, so all three are
+   * absent while faces are off or paused. `anchored` with no `person`: the
+   * owner said it is none of the people in their photos.
+   */
+  anchored?: boolean;
+  person?: AnchoredPerson | null;
+  /** A named person its name says it is, to ask about — never assumed. */
+  suggested_person?: AnchoredPerson | null;
+}
+
+/** A person a paired hub is anchored to. */
+export interface AnchoredPerson {
+  key: string;
+  cluster_id: number;
+  name: string;
+}
+
+/** A paired hub, as the person page lists the ones that are theirs. */
+export interface PairedHub {
+  id: number;
+  name: string;
 }
 
 /**

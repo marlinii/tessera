@@ -1671,6 +1671,82 @@ button.danger {
   font-size: 12px;
 }
 
+.share-invite-forms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.share-invite-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* A QR code is read off white whatever the theme: dark-on-light is what
+   cameras expect. */
+.share-qr {
+  margin: 0;
+  padding: 8px;
+  background: #fff;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.share-qr img {
+  display: block;
+}
+
+.share-qr figcaption {
+  color: #555;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.share-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.share-code-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.share-code-words {
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  word-spacing: 0.3em;
+}
+
+.peer-whose {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 4px 0 8px;
+}
+
+.peer-whose button {
+  margin-left: 2px;
+}
+
+.share-scanner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.share-scanner video {
+  width: 100%;
+  max-width: 360px;
+  border-radius: 8px;
+  background: #000;
+}
+
 .share-row button {
   margin-left: auto;
 }

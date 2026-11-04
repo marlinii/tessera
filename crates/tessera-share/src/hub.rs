@@ -157,6 +157,18 @@ struct Service<S> {
     /// The relay certificates this hub was told to trust (see
     /// `tessera_relay::tls`).
     pins: tessera_relay::tls::Pins,
+    /// Pairing codes given out and not yet used up (see `code`).
+    codes: std::sync::Mutex<Vec<Offered>>,
+}
+
+/// A pairing code given out: the invite it hands over, until when, and the
+/// tries it has left.
+struct Offered {
+    code: crate::code::Code,
+    invite: String,
+    secret: String,
+    until: Instant,
+    tries: u8,
 }
 
 impl<S> std::fmt::Debug for Service<S> {
@@ -206,6 +218,19 @@ impl<S: ShareLibrary + Send + Sync + 'static> Service<S> {
             }
         };
         let known = store.peer_by_endpoint(endpoint)?;
+        // A pairing code's exchange: anyone may try, a few times a code.
+        if let Request::Code { place, msg } = &request {
+            let reply = self.answer_code(place, msg);
+            store.record_peer_audit(
+                known.map(|p| p.id),
+                endpoint,
+                request.name(),
+                None,
+                reply.allowed,
+                &reply.detail,
+            )?;
+            return Ok(reply);
+        }
         let (peer, reply) = match (&request, known) {
             (
                 Request::Pair {
@@ -219,6 +244,10 @@ impl<S: ShareLibrary + Send + Sync + 'static> Service<S> {
                 (Some(peer), reply)
             }
         };
+        // An invite used is a code used up.
+        if let (Some(_), Request::Pair { secret, .. }) = (&peer, &request) {
+            self.lock_codes().retain(|o| &o.secret != secret);
+        }
         // A hub that paired — by a valid invite, or as a peer already —
         // vouches for its own relay, and only that (see `tls::Pin`).
         if let (
@@ -245,6 +274,48 @@ impl<S: ShareLibrary + Send + Sync + 'static> Service<S> {
             &reply.detail,
         )?;
         Ok(reply)
+    }
+}
+
+impl<S> Service<S> {
+    fn lock_codes(&self) -> std::sync::MutexGuard<'_, Vec<Offered>> {
+        self.codes.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One try at a pairing code: SPAKE2 with its words, and the invite
+    /// sealed under the key that gives. A wrong guess gets a key that opens
+    /// nothing, and costs the code a try.
+    fn answer_code(&self, place: &str, msg: &str) -> policy::Reply {
+        let mut codes = self.lock_codes();
+        codes.retain(|o| o.until > Instant::now() && o.tries > 0);
+        let Some(offered) = codes.iter_mut().find(|o| o.code.place() == place) else {
+            return refusal("no pairing code here starts with those words");
+        };
+        offered.tries -= 1;
+        let theirs = match data_encoding::HEXLOWER.decode(msg.as_bytes()) {
+            Ok(m) => m,
+            Err(_) => return refusal("that is not a pairing message"),
+        };
+        let (state, mine) = offered.code.start();
+        let sealed = match state
+            .finish(&theirs)
+            .map_err(|e| ShareError::Invalid(format!("{e:?}")))
+            .and_then(|key| crate::code::seal_invite(&key, &offered.invite))
+        {
+            Ok(s) => s,
+            Err(_) => return refusal("that is not a pairing message"),
+        };
+        let left = offered.tries;
+        policy::Reply {
+            header: json!({
+                "ok": true,
+                "msg": data_encoding::HEXLOWER.encode(&mine),
+                "sealed": data_encoding::HEXLOWER.encode(&sealed),
+            }),
+            body: Vec::new(),
+            detail: format!("a try at a pairing code; {left} left"),
+            allowed: true,
+        }
     }
 }
 
@@ -292,6 +363,10 @@ pub struct Hub<S> {
     /// The live relay it carries its connections through, once its own
     /// relay offered one (see [`Hub::carry_through_relay`]).
     carried: tokio::sync::Mutex<Vec<tessera_relay::LiveRelay>>,
+    /// The DHT, joined when the first pairing code is given or used.
+    rendezvous: tokio::sync::OnceCell<crate::code::Rendezvous>,
+    /// Nodes to join it through instead of the public ones.
+    dht_bootstrap: std::sync::Mutex<Option<Vec<String>>>,
 }
 
 impl<S> std::fmt::Debug for Hub<S> {
@@ -318,6 +393,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             name: config.name,
             key,
             pins,
+            codes: std::sync::Mutex::new(Vec::new()),
         });
         let router = Router::builder(endpoint)
             .accept(ALPN, Handler(service.clone()))
@@ -329,7 +405,112 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             unreachable: std::sync::Mutex::new(HashMap::new()),
             network,
             carried: tokio::sync::Mutex::new(Vec::new()),
+            rendezvous: tokio::sync::OnceCell::new(),
+            dht_bootstrap: std::sync::Mutex::new(None),
         })
+    }
+
+    /// Find each other in a DHT reached through `bootstrap` instead of the
+    /// public one — a test network, or a private one. Before the first
+    /// pairing code.
+    pub fn use_dht(&self, bootstrap: Vec<String>) {
+        *self.dht_bootstrap.lock().unwrap_or_else(|e| e.into_inner()) = Some(bootstrap);
+    }
+
+    async fn rendezvous(&self) -> Result<&crate::code::Rendezvous, ShareError> {
+        self.rendezvous
+            .get_or_try_init(|| async {
+                let bootstrap = self
+                    .dht_bootstrap
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                if bootstrap.is_none() && self.network == Network::Loopback {
+                    return Err(ShareError::Invalid(
+                        "pairing codes need the internet: where to find this hub is left in the DHT"
+                            .into(),
+                    ));
+                }
+                crate::code::Rendezvous::join(bootstrap.as_deref())
+            })
+            .await
+    }
+
+    /// Four words that hand over `invite` — one of this hub's own — to
+    /// whoever says them back, in place of the invite itself (see `code`).
+    /// Good for as long as the invite, and [`code::TRIES`] tries.
+    ///
+    /// [`code::TRIES`]: crate::code::TRIES
+    pub async fn offer_code(&self, invite: &str, ttl: Duration) -> Result<String, ShareError> {
+        let decoded = Invite::decode(invite)?;
+        if decoded.addr.id != self.router.endpoint().id() {
+            return Err(ShareError::Invalid("that invite is not this hub's".into()));
+        }
+        let rendezvous = self.rendezvous().await?;
+        let code = crate::code::Code::generate()?;
+        rendezvous.leave(&code, &self.addr()).await?;
+        let mut codes = self.service.lock_codes();
+        codes.retain(|o| o.until > Instant::now() && o.tries > 0);
+        codes.push(Offered {
+            code: code.clone(),
+            invite: invite.to_string(),
+            secret: hex(&decoded.secret),
+            until: Instant::now() + ttl,
+            tries: crate::code::TRIES,
+        });
+        Ok(code.to_string())
+    }
+
+    /// Pair by the four words another hub gave: find it, agree on a key
+    /// with the words, and redeem the invite it seals under that key.
+    pub async fn accept_code(&self, text: &str) -> Result<Peer, ShareError> {
+        let code = crate::code::Code::parse(text).ok_or_else(|| {
+            ShareError::Invalid("a pairing code is four words from the list".into())
+        })?;
+        let addr = self.rendezvous().await?.find(&code).await?.ok_or_else(|| {
+            ShareError::Refused(
+                "no hub is waiting with that code — check the first two words, or ask for a new one"
+                    .into(),
+            )
+        })?;
+        if addr.id == self.router.endpoint().id() {
+            return Err(ShareError::Invalid("that code is this hub's own".into()));
+        }
+        let (state, mine) = code.start();
+        self.lock_unreachable().remove(&addr.id);
+        let (reply, _) = self
+            .ask(
+                addr.clone(),
+                &Request::Code {
+                    place: code.place(),
+                    msg: data_encoding::HEXLOWER.encode(&mine),
+                },
+                &[],
+            )
+            .await?;
+        let field = |name: &str| {
+            reply[name]
+                .as_str()
+                .and_then(|h| data_encoding::HEXLOWER.decode(h.as_bytes()).ok())
+                .ok_or_else(|| ShareError::Invalid(format!("the other hub sent no {name}")))
+        };
+        let (theirs, sealed) = (field("msg")?, field("sealed")?);
+        let key = state
+            .finish(&theirs)
+            .map_err(|e| ShareError::Invalid(format!("{e:?}")))?;
+        let invite = crate::code::open_invite(&key, &sealed).map_err(|_| {
+            ShareError::Refused(
+                "those are not the words that hub gave — check the last two, or ask for a new code"
+                    .into(),
+            )
+        })?;
+        // The invite must be the hub that answered's own.
+        if Invite::decode(&invite)?.addr.id != addr.id {
+            return Err(ShareError::Invalid(
+                "the other hub sent someone else's invite".into(),
+            ));
+        }
+        self.accept_invite(&invite).await
     }
 
     /// Carry this hub's live connections through its own relay, when that

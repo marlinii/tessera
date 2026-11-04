@@ -50,6 +50,15 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         relay_tls: Option<tessera_relay::tls::Pin>,
     },
+    /// A pairing code's exchange (see `code`): which code, by its first
+    /// words, and the asker's SPAKE2 message. Answered with this hub's, and
+    /// the invite sealed under the key they agree on. Any key may ask.
+    Code {
+        /// The code's first two words.
+        place: String,
+        /// The asker's SPAKE2 message, hex.
+        msg: String,
+    },
     /// The shares granted to the asker.
     Shares,
     /// What one share holds.
@@ -166,6 +175,7 @@ impl Request {
     pub fn name(&self) -> &'static str {
         match self {
             Request::Pair { .. } => "pair",
+            Request::Code { .. } => "pairing code",
             Request::Shares => "shares",
             Request::List { .. } => "list",
             Request::Fetch { .. } => "fetch",

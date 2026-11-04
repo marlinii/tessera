@@ -30,12 +30,16 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 # The login token and its one-time sign-in codes.
 getrandom = "0.3"
 zeroize = "1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rqrr = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 iroh = "1.2"
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+n0-mainline = { version = "0.7", default-features = false }
+qrcode = { version = "0.14", default-features = false }
 
 [features]
 # Enable the real CLIP embedder (pulls candle via tessera-ai). Off by default:

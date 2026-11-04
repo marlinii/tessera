@@ -46,9 +46,9 @@ pub use decode::{DecodeFailure, DecodeStore};
 pub use edit::{Derivation, EditStore};
 pub use error::{Error, Result};
 pub use face::{
-    consent_current, consent_version, faces_permitted, CirclePerson, CircleTie, Circles,
-    EarlierFaces, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId, FaceStore, FacesForgotten,
-    Merged, NamedPerson, NewFace, YearCount, CONSENT_TEXT,
+    consent_current, consent_version, faces_permitted, AnchoredPerson, CirclePerson, CircleTie,
+    Circles, EarlierFaces, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId, FaceStore,
+    FacesForgotten, Merged, NamedPerson, NewFace, PeerAnchor, YearCount, CONSENT_TEXT,
 };
 pub use hash::{ContentHash, Phash};
 pub use insight::{
