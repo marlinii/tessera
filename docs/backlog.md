@@ -1132,6 +1132,23 @@ Found on the way: the screen showed "0 of 2 here" after the relay had
 already delivered both, because nothing looked again — it now does,
 every few seconds, while any are still missing.
 
+### 53. "Decentralized" leaned on one company's servers — done
+
+The owner: *this project is supposed to be inherently decentralized* — so no
+project-hosted relays (the spec's Together tier), and nothing else central
+either. Checking turned up that the internet setting used iroh's `N0`
+preset: Number 0's DNS server to find every hub, Number 0's relays to cross
+routers. Now hubs and relays are found through the BitTorrent Mainline DHT
+and mDNS (`iroh-mainline-address-lookup`, `iroh-mdns-address-lookup`, both
+n0's open crates for iroh 1.x), connect directly, and use an iroh relay
+only when the owner names one (`TESSERA_NAT_RELAYS`). The cost, said in
+`docs/sharing.md`: two hubs behind routers that will not open a port meet
+only through a relay — the owner's mailbox relay, or an iroh relay they
+name. Checked on the internet setting with release builds: paired and
+shared live, the relay reached by key alone, no TCP connection held by
+either daemon. README and the package's README no longer promise project
+relays.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

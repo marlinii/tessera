@@ -233,6 +233,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(hub) = state.hub.get() {
                 eprintln!("sharing as “{}” ({}…)", hub.name(), &hub.id()[..16]);
             }
+            if network == tessera_share::Network::Internet {
+                // Nobody's server in the middle (docs/sharing.md, "No one in
+                // the middle"): say what this hub leans on, and whose it is.
+                match tessera_relay::nat_relays() {
+                    Ok(Some(relays)) => eprintln!(
+                        "  found through the DHT and the local network; across routers through \
+                         the {} relay(s) you named",
+                        relays.len()
+                    ),
+                    _ => eprintln!(
+                        "  found through the DHT and the local network; connections are direct \
+                         (no relays named in TESSERA_NAT_RELAYS)"
+                    ),
+                }
+            }
             // A relay named in the environment wins over the one set in the
             // app, so a packaged install can be pointed at one.
             if let Ok(relay) = std::env::var("TESSERA_RELAY") {

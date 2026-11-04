@@ -93,8 +93,10 @@ indexer on its own (spec §4).
 | `tessera-ai` | CLIP, VLM captions, OCR, tagging, faces, rollups | Pro |
 
 Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
-shared spaces, Studio and federation. Project-hosted relays are the paid part
-of sharing; running your own is free.
+shared spaces, Studio and federation. There are no project-hosted relays, and
+no server of anyone's that Tessera needs: hubs find each other through the
+BitTorrent DHT and the local network, connect directly, and leave shares for
+each other on a relay their owner runs — or a friend's.
 
 ## Principles the code actually enforces
 
