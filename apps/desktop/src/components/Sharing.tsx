@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api } from '../api';
 import { href } from '../route';
@@ -581,6 +581,23 @@ function selectionOf(d: Draft): Selection | null {
   return Object.keys(sel).length > 0 ? sel : null;
 }
 
+/** A selection read back into the form, to change a share in place. */
+function draftOf(sel: Selection): Draft {
+  const month = (ms: number): string => new Date(ms).toISOString().slice(0, 7);
+  return {
+    album: sel.album ?? '',
+    vault: sel.vault ?? '',
+    place: sel.place ?? null,
+    // `taken_to` is the first instant after the last month.
+    from: sel.taken_from !== undefined ? month(sel.taken_from) : null,
+    to: sel.taken_to !== undefined ? month(sel.taken_to - 1) : null,
+    tag: sel.tag ?? null,
+    folder: sel.folder ?? null,
+    person: sel.person ?? null,
+    unconfirmed: sel.unconfirmed ?? false,
+  };
+}
+
 /** One row of the scope: an album and any further conditions, all of which must hold. */
 function SelectionRow({
   draft,
@@ -793,15 +810,22 @@ function NewShare({
   albums,
   vaults,
   onShared,
+  editing,
+  onCancel,
 }: {
   peer: Peer;
   albums: Album[];
   vaults: Vault[];
   onShared: () => void;
+  /** A live share to change in place, rather than a new one. */
+  editing?: OutgoingShare;
+  onCancel?: () => void;
 }) {
-  const [include, setInclude] = useState<Draft[]>([EMPTY]);
-  const [exclude, setExclude] = useState<Draft[]>([]);
-  const [name, setName] = useState('');
+  const [include, setInclude] = useState<Draft[]>(
+    editing ? editing.scope.include.map(draftOf) : [EMPTY],
+  );
+  const [exclude, setExclude] = useState<Draft[]>(editing ? editing.scope.exclude.map(draftOf) : []);
+  const [name, setName] = useState(editing?.name ?? '');
   const [role, setRole] = useState<ShareRole>('view');
   const [content, setContent] = useState<ContentLevel>('thumbnails');
   const [memory, setMemory] = useState<MemoryLevel>('none');
@@ -813,9 +837,10 @@ function NewShare({
     name: string;
     people: PeopleNote | null;
     sensitive_held: number[];
+    change: { before: number; after: number; gained: number; lost: number } | null;
   } | null>(null);
   // Sensitive photos the owner chose to send anyway, one by one (§9.1).
-  const [chosen, setChosen] = useState<number[]>([]);
+  const [chosen, setChosen] = useState<number[]>(editing?.scope.sensitive ?? []);
   const people = useNamedPeople();
   const [previewFailed, setPreviewFailed] = useState<string | null>(null);
   const suggestions = useScopeSuggestions();
@@ -827,7 +852,11 @@ function NewShare({
   // What is chosen is chosen from what the conditions take in: change them,
   // and the choice starts again.
   const selectedKey = JSON.stringify(selected);
-  useEffect(() => setChosen([]), [selectedKey]);
+  const firstKey = useRef(selectedKey);
+  useEffect(() => {
+    // Not on opening a share to change: what it already sends stays chosen.
+    if (selectedKey !== firstKey.current) setChosen([]);
+  }, [selectedKey]);
   const scope: Scope = chosen.length > 0 ? { ...selected, sensitive: chosen } : selected;
   const key = JSON.stringify(scope);
   const empty = scope.include.length === 0;
@@ -845,7 +874,7 @@ function NewShare({
     }
     const timer = window.setTimeout(() => {
       api
-        .previewShare(JSON.parse(key) as Scope)
+        .previewShare(JSON.parse(key) as Scope, editing?.id)
         .then(setPreview)
         .catch((e) => {
           setPreview(null);
@@ -853,7 +882,7 @@ function NewShare({
         });
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [key, empty]);
+  }, [key, empty, editing?.id]);
 
   const landing = scope.include.find((s) => s.album !== undefined)?.album;
   const landingName = albums.find((a) => a.id === landing)?.name;
@@ -867,6 +896,13 @@ function NewShare({
         e.preventDefault();
         if (empty) return;
         setFailed(null);
+        if (editing) {
+          api
+            .editShare(editing.id, { scope, name: name.trim() || undefined })
+            .then(onShared)
+            .catch((err) => setFailed(message(err)));
+          return;
+        }
         api
           .share({ scope, name: name.trim() || undefined, peer: peer.id, role, content, memory, agents })
           .then(() => {
@@ -895,7 +931,7 @@ function NewShare({
         ))}
       </datalist>
 
-      <div className="scope-h">Share</div>
+      <div className="scope-h">{editing ? `Change what “${editing.name}” holds` : 'Share'}</div>
       {include.map((d, i) => (
         <SelectionRow
           key={`in-${i}`}
@@ -1010,32 +1046,51 @@ function NewShare({
               : `${peer.name} sees only this name — not what is left out, nor which folders it reads`
           }
         />
-        <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
-          <option value="view">{ROLE.view}</option>
-          <option value="contribute">{ROLE.contribute}</option>
-        </select>
-        <select value={content} onChange={(e) => setContent(e.target.value as ContentLevel)}>
-          {(['none', 'thumbnails', 'full'] as ContentLevel[]).map((c) => (
-            <option key={c} value={c}>
-              {CONTENT[c]}
-            </option>
-          ))}
-        </select>
-        <select value={memory} onChange={(e) => setMemory(e.target.value as MemoryLevel)}>
-          {(['none', 'facts', 'rich'] as MemoryLevel[]).map((m) => (
-            <option key={m} value={m}>
-              {MEMORY[m]}
-            </option>
-          ))}
-        </select>
-        <label className="share-agents" title={AGENTS_HINT}>
-          <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
-          their agents may search and look
-        </label>
+        {editing ? null : (
+          <>
+            <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
+              <option value="view">{ROLE.view}</option>
+              <option value="contribute">{ROLE.contribute}</option>
+            </select>
+            <select value={content} onChange={(e) => setContent(e.target.value as ContentLevel)}>
+              {(['none', 'thumbnails', 'full'] as ContentLevel[]).map((c) => (
+                <option key={c} value={c}>
+                  {CONTENT[c]}
+                </option>
+              ))}
+            </select>
+            <select value={memory} onChange={(e) => setMemory(e.target.value as MemoryLevel)}>
+              {(['none', 'facts', 'rich'] as MemoryLevel[]).map((m) => (
+                <option key={m} value={m}>
+                  {MEMORY[m]}
+                </option>
+              ))}
+            </select>
+            <label className="share-agents" title={AGENTS_HINT}>
+              <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
+              their agents may search and look
+            </label>
+          </>
+        )}
         <button type="submit" disabled={empty || unnamed || previewFailed !== null}>
-          Share
+          {editing ? 'Save' : 'Share'}
         </button>
+        {editing && onCancel ? (
+          <button type="button" onClick={onCancel}>
+            Keep it as it was
+          </button>
+        ) : null}
       </div>
+      {editing && preview?.change ? (
+        <p className="share-note">
+          {preview.change.gained === 0 && preview.change.lost === 0
+            ? `${peer.name} would see the same ${plural(preview.change.after, 'photo')}.`
+            : `${peer.name} would gain ${plural(preview.change.gained, 'photo')} and lose ${plural(
+                preview.change.lost,
+                'photo',
+              )} — ${preview.change.after} in all. What they already received stays with them.`}
+        </p>
+      ) : null}
       {role === 'contribute' ? (
         <p className="share-note">
           {landingName
@@ -1665,6 +1720,8 @@ function PeerCard({
   const [incomingFailed, setIncomingFailed] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [audit, setAudit] = useState<PeerAuditEntry[] | null>(null);
+  // The live share being changed in place, if one is.
+  const [editing, setEditing] = useState<number | null>(null);
 
   // A space's members are managed with the space, not one by one here.
   const own = shares.filter((s) => s.space === null);
@@ -1706,36 +1763,54 @@ function PeerCard({
         </p>
       ) : null}
       {live.map((s) => (
-        <div className="share-row" key={s.id}>
-          <span className="share-album">
-            {s.name}
-            {describeScope(s.scope, albums, vaults, people) !== s.name ? (
-              <span className="share-scope">{describeScope(s.scope, albums, vaults, people)}</span>
+        <div key={s.id}>
+          <div className="share-row">
+            <span className="share-album">
+              {s.name}
+              {describeScope(s.scope, albums, vaults, people) !== s.name ? (
+                <span className="share-scope">{describeScope(s.scope, albums, vaults, people)}</span>
+              ) : null}
+              {s.people ? <PeopleSay note={s.people} people={people} /> : null}
+            </span>
+            <span className="share-dials">
+              {s.photos !== null ? `${plural(s.photos, 'photo')} · ` : ''}
+              {s.sealed ? `🔒 ${s.sealed} more while unlocked · ` : ''}
+              {dials(s)}
+            </span>
+            <label className="share-agents" title={AGENTS_HINT}>
+              <input
+                type="checkbox"
+                checked={s.agents}
+                onChange={(e) => {
+                  api.setShareAgents(s.id, e.target.checked).then(onChanged).catch(() => undefined);
+                }}
+              />
+              agents
+            </label>
+            {s.space === null ? (
+              <button onClick={() => setEditing(editing === s.id ? null : s.id)}>Change…</button>
             ) : null}
-            {s.people ? <PeopleSay note={s.people} people={people} /> : null}
-          </span>
-          <span className="share-dials">
-            {s.photos !== null ? `${plural(s.photos, 'photo')} · ` : ''}
-            {s.sealed ? `🔒 ${s.sealed} more while unlocked · ` : ''}
-            {dials(s)}
-          </span>
-          <label className="share-agents" title={AGENTS_HINT}>
-            <input
-              type="checkbox"
-              checked={s.agents}
-              onChange={(e) => {
-                api.setShareAgents(s.id, e.target.checked).then(onChanged).catch(() => undefined);
+            <button
+              onClick={() => {
+                api.revokeShare(s.id).then(onChanged).catch(() => undefined);
               }}
+            >
+              Stop sharing
+            </button>
+          </div>
+          {editing === s.id ? (
+            <NewShare
+              peer={peer}
+              albums={albums}
+              vaults={vaults}
+              editing={s}
+              onShared={() => {
+                setEditing(null);
+                onChanged();
+              }}
+              onCancel={() => setEditing(null)}
             />
-            agents
-          </label>
-          <button
-            onClick={() => {
-              api.revokeShare(s.id).then(onChanged).catch(() => undefined);
-            }}
-          >
-            Stop sharing
-          </button>
+          ) : null}
         </div>
       ))}
       {revoked.length > 0 ? (

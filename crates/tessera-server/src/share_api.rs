@@ -50,6 +50,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/shares/:id", delete(revoke))
         .route("/api/share/shares/:id/agents", put(set_agents))
         .route("/api/share/shares/:id/role", put(set_role))
+        .route("/api/share/shares/:id/scope", put(edit_scope))
         .route("/api/share/spaces", post(create_space))
         .route("/api/share/spaces/:id", delete(close_space))
         .route("/api/share/spaces/:id/agents", put(set_space_agents))
@@ -425,6 +426,35 @@ async fn create_share(
 #[derive(Deserialize)]
 struct PreviewRequest {
     scope: Scope,
+    /// A live share this scope would replace: then the preview also says
+    /// what its peer would gain and lose.
+    #[serde(default)]
+    share: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct EditScope {
+    scope: Scope,
+    /// What the peer sees it called; unchanged if absent.
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// Change what a live share holds, and what it is called (spec §9.2). The
+/// peer gains what it gains and stops being able to fetch what it loses;
+/// what it already received stays with it.
+async fn edit_scope(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<EditScope>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    let change = blocking(move || {
+        tessera_share::policy::edit(store.as_ref(), ShareId(id), &req.scope, req.name.as_deref())
+    })
+    .await?;
+    st.relay.nudge();
+    Ok(Json(json!({ "share": id, "change": change })))
 }
 
 /// What a scope would share right now, before it is granted: how many
@@ -436,12 +466,16 @@ async fn preview(
 ) -> ApiResult<Json<Value>> {
     let scope = req.scope.normalised().map_err(ShareApiError::Bad)?;
     let store = st.store.clone();
-    let (photos, sealed, name, people, held) = blocking(move || {
+    let replacing = req.share;
+    let (photos, sealed, name, people, held, change) = blocking(move || {
         let (photos, sealed) = tessera_share::policy::holds_and_sealed(store.as_ref(), &scope)?;
         let name = tessera_share::policy::default_name(store.as_ref(), &scope)?;
         let people = people_note(store.as_ref(), &scope, photos.len())?;
         let held = tessera_share::policy::sensitive_held(store.as_ref(), &scope)?;
-        Ok((photos, sealed, name, people, held))
+        let change = replacing
+            .map(|s| tessera_share::policy::change(store.as_ref(), ShareId(s), &scope))
+            .transpose()?;
+        Ok((photos, sealed, name, people, held, change))
     })
     .await?;
     let sample: Vec<i64> = photos.iter().rev().take(12).map(|p| p.id.0).collect();
@@ -454,6 +488,8 @@ async fn preview(
         // Sensitive photos it takes in and holds back — the owner's to
         // send anyway, one by one (spec §9.1).
         "sensitive_held": held.iter().map(|p| p.id.0).collect::<Vec<_>>(),
+        // Against the share it would replace, when it would.
+        "change": change,
     })))
 }
 

@@ -819,16 +819,25 @@ pub struct Grant {
     pub agents: bool,
 }
 
-/// Check a grant and store it. Every share is made through here.
-///
-/// The scope is tidied and must take something in; every album it names
-/// must exist; a contributing share needs a landing album, and that album
-/// must be one the scope takes in — or what a peer adds would vanish from
-/// the share it was added to. Refusals are `InvalidData`, in words for the
-/// owner.
-pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
+/// A scope the owner may grant, tidied, with its landing album and the name
+/// the peer will see.
+struct Checked {
+    scope: Scope,
+    landing: Option<AlbumId>,
+    name: String,
+}
+
+/// Everything a share must satisfy, made or changed: the rules [`grant`]
+/// and [`edit`] both hold to.
+fn check<S: ShareLibrary>(
+    store: &S,
+    scope: &Scope,
+    landing: Option<AlbumId>,
+    role: Role,
+    name: Option<&str>,
+) -> CoreResult<Checked> {
     let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
-    let scope = grant.scope.normalised().map_err(|m| invalid(&m))?;
+    let scope = scope.normalised().map_err(|m| invalid(&m))?;
     if scope.names_a_space() {
         return Err(invalid("what was taken out of a space is the space's own"));
     }
@@ -880,7 +889,7 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
     if takes_in {
         faces_agreed(store)?;
     }
-    let landing = match grant.landing {
+    let landing = match landing {
         Some(a) if !scope.albums().any(|b| b == a) => {
             return Err(invalid(
                 "contributions have to land in an album the share takes in",
@@ -889,20 +898,15 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         Some(a) => Some(a),
         None => scope.albums().next(),
     };
-    if grant.role == Role::Curate {
+    if role == Role::Curate {
         return Err(invalid("only a space's members may take photos out"));
     }
-    if grant.role.may_contribute() && landing.is_none() {
+    if role.may_contribute() && landing.is_none() {
         return Err(invalid(
             "a share that takes contributions needs an album for them to land in",
         ));
     }
-    let name = match grant
-        .name
-        .as_deref()
-        .map(str::trim)
-        .filter(|n| !n.is_empty())
-    {
+    let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => n.to_string(),
         // The peer sees the share's name. The names the owner gave people
         // never leave the hub (Design Law 7) — so a share that takes
@@ -912,10 +916,32 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         )),
         None => default_name(store, &scope)?,
     };
-    store.create_share(&NewShare {
-        name,
+    Ok(Checked {
         scope,
         landing,
+        name,
+    })
+}
+
+/// Check a grant and store it. Every share is made through here.
+///
+/// The scope is tidied and must take something in; every album it names
+/// must exist; a contributing share needs a landing album, and that album
+/// must be one the scope takes in — or what a peer adds would vanish from
+/// the share it was added to. Refusals are `InvalidData`, in words for the
+/// owner.
+pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
+    let checked = check(
+        store,
+        &grant.scope,
+        grant.landing,
+        grant.role,
+        grant.name.as_deref(),
+    )?;
+    store.create_share(&NewShare {
+        name: checked.name,
+        scope: checked.scope,
+        landing: checked.landing,
         peer: grant.peer,
         role: grant.role,
         content: grant.content,
@@ -923,6 +949,76 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         agents: grant.agents,
         space: None,
     })
+}
+
+/// What changing a share's scope does to what its peer holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Change {
+    /// Photos the share holds now, before the change.
+    pub before: usize,
+    /// Photos it would hold after.
+    pub after: usize,
+    /// Of those, ones it does not hold now: the peer gains them.
+    pub gained: usize,
+    /// Ones it holds now and would not: the peer stops being able to fetch
+    /// them — what it already received stays with it.
+    pub lost: usize,
+}
+
+/// What a new scope would do to a live share, without doing it.
+pub fn change<S: ShareLibrary>(store: &S, share: ShareId, scope: &Scope) -> CoreResult<Change> {
+    let Some(found) = store.get_share(share)?.filter(|s| s.revoked_at.is_none()) else {
+        return Err(tessera_core::Error::not_found("live share", share.0));
+    };
+    let scope = scope
+        .normalised()
+        .map_err(tessera_core::Error::InvalidData)?;
+    let ids = |photos: Vec<Photo>| -> std::collections::HashSet<i64> {
+        photos.into_iter().map(|p| p.id.0).collect()
+    };
+    let now = ids(holds(store, &found.scope, Reach::Live)?);
+    let then = ids(holds(store, &scope, Reach::Live)?);
+    Ok(Change {
+        before: now.len(),
+        after: then.len(),
+        gained: then.difference(&now).count(),
+        lost: now.difference(&then).count(),
+    })
+}
+
+/// Change what a live share holds, and what its peer sees it called — by
+/// the same rules a new share is made by. Not a space's member share: that
+/// follows its space. The peer keeps what it already received (spec §9.3,
+/// as cryptographic reality); a relay collection is filed by scope, so the
+/// share moves to the collection of what it holds now, under its keys.
+pub fn edit<S: ShareLibrary>(
+    store: &S,
+    share: ShareId,
+    scope: &Scope,
+    name: Option<&str>,
+) -> CoreResult<Change> {
+    let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
+    let Some(found) = store.get_share(share)?.filter(|s| s.revoked_at.is_none()) else {
+        return Err(tessera_core::Error::not_found("live share", share.0));
+    };
+    if found.space.is_some() {
+        return Err(invalid("a member's share follows its space"));
+    }
+    // A contributing share keeps its landing album while the scope still
+    // takes it in; otherwise the first album it does.
+    let landing = found
+        .landing
+        .filter(|a| scope.include.iter().any(|s| s.album == Some(*a)));
+    let name = name
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .unwrap_or(&found.name);
+    let checked = check(store, scope, landing, found.role, Some(name))?;
+    let change = change(store, share, &checked.scope)?;
+    if !store.set_share_scope(share, &checked.name, &checked.scope, checked.landing)? {
+        return Err(tessera_core::Error::not_found("live share", share.0));
+    }
+    Ok(change)
 }
 
 /// Refused while faces are paused: the owner's agreement on record is not

@@ -100,6 +100,17 @@ hold. Selections add up; any exclusion wins over every inclusion.
 - **A person** — see *People*, below. Taking someone in takes only photos
   the owner confirmed show them; leaving someone out fails closed.
 
+**A scope can be changed in place** ("Change…" on the share): the same
+form, filled in with what it holds, checked by the same rules as a new
+share (`policy::edit`), and before anything is saved it says what the peer
+would gain and lose (`policy::change`, the preview's `change`). Only the
+scope and the name change; the dials keep their own controls. What the
+peer lost it can no longer fetch, live or from the relay; what it already
+received stays with it. On the relay the share moves to the collection of
+what it holds now — a collection is filed by scope — under that
+collection's keys, and one no share holds any more is taken back
+(`tests/edit.rs`). A space's member shares follow their space.
+
 A scope is decided **when the peer asks**, not when the share is granted. A
 photo that comes to match (a new Belleville photo, a tag added) is in the
 share from then on, and one that stops matching is gone from it, list and
@@ -490,8 +501,6 @@ import.
   than before — a decoder that starts honouring a rotation it ignored —
   matches nothing, and its faces stay *earlier* with their people, boxes in
   the old frame.
-- **A scope cannot be edited.** Stop sharing and share again. Editing in
-  place would need to say what the peer loses, and rotate keys when it does.
 - **Counting a big scope costs a little.** About 0.1 s for a share of
   50,000 photos, the owner's "more while unlocked" count included
   (`tests/perf.rs`). The Sharing screen counts each live share, so a dozen
@@ -504,7 +513,7 @@ import.
   their additions and removals wait in its inbox. A
   photo a member added and another took out stays in the owner's library
   under `received/`, for the owner to keep or delete. A space's dials are
-  fixed when it is made, like a share's scope.
+  fixed when it is made.
 - **Stories are told from facts, not looked at.** The best photos are the
   best by the appearance score — sharpness, exposure, colour — not by
   who is in them or what they show. A space of someone tells their
