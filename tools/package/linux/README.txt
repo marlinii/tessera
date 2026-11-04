@@ -74,8 +74,10 @@ SHARING
 
         tessera relay
 
-    It prints an address; paste it into the Sharing screen. What it keeps
-    is sealed to each peer — it can read no photo, place or album name.
+    It prints an address; paste it into the Sharing screen — all of it,
+    the part after # included: that is how your hub knows the relay's
+    certificate. What it keeps is sealed to each peer — it can read no
+    photo, place or album name.
     The same relay carries live connections between hubs whose routers
     will not let them meet directly; your hub and your peers use it by
     themselves. On a machine behind a home router, forward TCP 3340 to it

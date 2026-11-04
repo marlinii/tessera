@@ -1177,6 +1177,29 @@ invited — and with release binaries on the internet setting: the relay
 said where it carries connections, the owner took it as its home relay
 unasked, its invite named it, and the peer, with nothing set, paired.
 
+### 55. The hop to the relay was plain HTTP — done
+
+The owner: *make communication between them secure.* The live relay's hop
+(#54) was plain HTTP: the content was the hubs' own end-to-end QUIC, but
+anyone on the path saw which keys talked, and could stand in for the relay
+to drop traffic. Now the relay serves TLS with a certificate it makes once
+and keeps (`live-cert.der`, key 0600), and hubs trust it by fingerprint,
+learned only through authenticated channels — the relay address the owner
+pastes now ends `#<fingerprint>`, the relay answers `Live` over its own
+key, invites carry the inviting hub's relay (`Invite.relay_tls`), pairing
+carries the redeemer's (`Request::Pair.relay_tls`), each hub vouching only
+for the relay its own address names. `PinnedVerifier` refuses any other
+certificate for a vouched host and checks unvouched hosts against public
+CAs, so a self-signed stand-in is refused everywhere.
+
+Checked: `tls` unit test (kept certificate, wrong fingerprint refused, per
+endpoint), `tests/live_relay.rs` (paired and fetched over TLS through the
+relay; a hub given the same invite *without* the fingerprint refused the
+relay — on a relay that admits anyone, so the certificate check alone), and
+release binaries: plain HTTP to the port fails, HTTPS fails an ordinary
+check, the certificate served is the stored one, and two hubs paired with
+the invite vouching for the relay.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

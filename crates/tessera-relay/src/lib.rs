@@ -22,6 +22,7 @@
 
 pub mod frame;
 mod mailroom;
+pub mod tls;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -92,12 +93,24 @@ impl Network {
     }
 }
 
-/// An iroh endpoint for `key` on `network`, not yet answering anything.
+/// An iroh endpoint for `key` on `network`, not yet answering anything,
+/// checking relay certificates against pins of its own, none yet.
 pub async fn bind(key: SecretKey, network: Network) -> Result<Endpoint, RelayError> {
+    bind_with(key, network, &tls::Pins::default()).await
+}
+
+/// An iroh endpoint for `key` on `network`, checking relay certificates
+/// against `pins` (see `tls`).
+pub async fn bind_with(
+    key: SecretKey,
+    network: Network,
+    pins: &tls::Pins,
+) -> Result<Endpoint, RelayError> {
     match network {
         Network::Internet => {
             let mut builder = Endpoint::builder(presets::Minimal)
                 .secret_key(key)
+                .ca_tls_config(pins.ca_tls_config())
                 .address_lookup(iroh_mainline_address_lookup::DhtAddressLookup::builder())
                 .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
             // Relays are always spoken, so a peer's own relay can be dialled
@@ -110,6 +123,7 @@ pub async fn bind(key: SecretKey, network: Network) -> Result<Endpoint, RelayErr
         Network::Relayed => {
             Endpoint::builder(presets::Minimal)
                 .secret_key(key)
+                .ca_tls_config(pins.ca_tls_config())
                 .clear_ip_transports()
                 .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
                 .bind()
@@ -183,7 +197,8 @@ pub fn load_or_create_key(path: &Path) -> std::io::Result<SecretKey> {
 /// Where to reach someone, from what they gave: a full address as JSON, or
 /// just a key (hex or z-base-32) for address lookup to resolve.
 pub fn parse_addr(text: &str) -> Result<EndpointAddr, RelayError> {
-    let text = text.trim();
+    // A relay's address may end in `#<fingerprint>` (see `relay_fingerprint`).
+    let text = text.trim().split('#').next().unwrap_or_default().trim();
     if let Ok(addr) = serde_json::from_str::<EndpointAddr>(text) {
         return Ok(addr);
     }
@@ -191,6 +206,25 @@ pub fn parse_addr(text: &str) -> Result<EndpointAddr, RelayError> {
         .parse()
         .map_err(|_| RelayError::Invalid(format!("{text:?} is not an address or a key")))?;
     Ok(EndpointAddr::new(id))
+}
+
+/// The fingerprint a relay's address carries after `#`: the certificate its
+/// live relay serves, as `tessera relay` prints it — so the hub the owner
+/// gives it to trusts that relay from the start, even when the relay can be
+/// reached only through its live relay.
+pub fn relay_fingerprint(text: &str) -> Option<String> {
+    let (_, print) = text.trim().split_once('#')?;
+    let print = print.trim().to_ascii_lowercase();
+    (print.len() == 64 && print.bytes().all(|b| b.is_ascii_hexdigit())).then_some(print)
+}
+
+/// A relay's address as the owner is given it: the address, and the live
+/// relay's fingerprint when it has one.
+pub fn relay_address(addr: &str, fingerprint: Option<&str>) -> String {
+    match fingerprint {
+        Some(print) => format!("{addr}#{print}"),
+        None => addr.to_string(),
+    }
 }
 
 /// Everything a hub can ask a relay.
@@ -319,8 +353,9 @@ pub const NO_SUCH_QUEUE: &str = "no such queue";
 struct Service {
     mailroom: Mailroom,
     config: RelayConfig,
-    /// Where live connections are carried, once the server runs.
-    live: std::sync::OnceLock<String>,
+    /// Where live connections are carried, once the server runs, and the
+    /// fingerprint of the certificate it serves them with.
+    live: std::sync::OnceLock<(String, String)>,
     /// Until when newcomers are carried, while an owner's invite is open.
     open_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// The relay's own key: its mailbox is reached through its live relay
@@ -460,7 +495,10 @@ impl Service {
                 "used": room.usage(asker)?,
                 "quota": self.config.quota_bytes,
             }))),
-            Request::Live => Ok(ok(json!({ "url": self.live.get() }))),
+            Request::Live => Ok(ok(match self.live.get() {
+                Some((url, tls)) => json!({ "url": url, "tls": tls }),
+                None => json!({ "url": null }),
+            })),
             Request::Expect { minutes } => {
                 if !self.may_own(asker) {
                     return refuse("this relay does not keep queues for you");
@@ -625,7 +663,8 @@ impl Relay {
     ) -> Result<Self, RelayError> {
         std::fs::create_dir_all(dir)?;
         let mailroom = Mailroom::open(&dir.join("relay.db"))?;
-        let endpoint = bind(key, config.network).await?;
+        let pins = tls::Pins::default();
+        let endpoint = bind_with(key, config.network, &pins).await?;
         let service = Arc::new(Service {
             mailroom,
             config: config.clone(),
@@ -641,7 +680,16 @@ impl Relay {
                 } else {
                     ([0, 0, 0, 0], port).into()
                 };
-                let mut relay = iroh_relay::server::RelayConfig::new(bind);
+                // TLS with the relay's own certificate (see `tls`); plain
+                // HTTP is kept to this machine, where nothing uses it.
+                let (cert, key, print) = tls::relay_certificate(dir)?;
+                let mut relay = iroh_relay::server::RelayConfig::new(([127, 0, 0, 1], 0));
+                relay.tls = Some(iroh_relay::server::TlsConfig::new(
+                    bind,
+                    iroh_relay::server::CertConfig::Manual {
+                        server_config: tls::server_config(cert, key)?,
+                    },
+                ));
                 relay.access = Arc::new(Door(service.clone()));
                 if let Some(rate) = std::num::NonZeroU32::new(LIVE_BYTES_PER_SECOND) {
                     relay.limits.client_rx = Some(iroh_relay::server::ClientRateLimit::new(rate));
@@ -652,10 +700,14 @@ impl Relay {
                     .await
                     .map_err(|e| RelayError::Transport(format!("live relay: {e}")))?;
                 let port = server
-                    .http_addr()
+                    .https_addr()
                     .map(|a| a.port())
                     .ok_or_else(|| RelayError::Transport("live relay has no address".into()))?;
-                let url = format!("http://{}:{port}", live_host(&endpoint, &config).await);
+                let host = live_host(&endpoint, &config).await;
+                let url = format!("https://{host}:{port}");
+                // Its own mailbox is carried through it too, so it vouches
+                // for itself.
+                pins.pin(host.trim_start_matches('[').trim_end_matches(']'), &print);
                 let parsed: iroh::RelayUrl = url
                     .parse()
                     .map_err(|e| RelayError::Transport(format!("live relay {url}: {e}")))?;
@@ -666,7 +718,7 @@ impl Relay {
                         Arc::new(iroh::RelayConfig::new(parsed, None)),
                     )
                     .await;
-                let _ = service.live.set(url);
+                let _ = service.live.set((url, print));
                 Some(server)
             }
         };
@@ -682,7 +734,12 @@ impl Relay {
 
     /// Where this relay carries live connections, if it does.
     pub fn live_url(&self) -> Option<String> {
-        self.service.live.get().cloned()
+        self.service.live.get().map(|(url, _)| url.clone())
+    }
+
+    /// The fingerprint of the certificate it carries them with.
+    pub fn live_fingerprint(&self) -> Option<String> {
+        self.service.live.get().map(|(_, print)| print.clone())
     }
 
     /// The relay's key, hex.
@@ -712,6 +769,8 @@ pub struct Mailbox {
     endpoint: Endpoint,
     relay: EndpointAddr,
     connection: tokio::sync::Mutex<Option<Connection>>,
+    /// Where what the relay vouches for is recorded: its endpoint's pins.
+    pins: tls::Pins,
 }
 
 impl std::fmt::Debug for Mailbox {
@@ -730,7 +789,14 @@ impl Mailbox {
             endpoint,
             relay,
             connection: tokio::sync::Mutex::new(None),
+            pins: tls::Pins::default(),
         }
+    }
+
+    /// Record what the relay vouches for in `pins` — the endpoint's own.
+    pub fn with_pins(mut self, pins: tls::Pins) -> Self {
+        self.pins = pins;
+        self
     }
 
     /// This hub's key, hex: the owner half of its own queues' names.
@@ -901,21 +967,27 @@ impl Mailbox {
         }
     }
 
-    /// Where the relay carries live connections, if it does. A relay from
-    /// before that, which does not know the question, answers `None`.
+    /// Where the relay carries live connections, if it does — and, the
+    /// answer coming over a connection to the relay's own key, its
+    /// certificate's fingerprint is vouched for here and now (see `tls`).
+    /// A relay from before that, which does not know the question, answers
+    /// `None`.
     pub async fn live(&self) -> Result<Option<iroh::RelayUrl>, RelayError> {
         let reply = match self.call(&Request::Live, &[]).await {
             Ok((reply, _)) => reply,
             Err(RelayError::Refused(_)) => return Ok(None),
             Err(e) => return Err(e),
         };
-        reply["url"]
-            .as_str()
-            .map(|u| {
-                u.parse::<iroh::RelayUrl>()
-                    .map_err(|e| RelayError::Invalid(format!("live relay {u}: {e}")))
-            })
-            .transpose()
+        let Some(text) = reply["url"].as_str() else {
+            return Ok(None);
+        };
+        let url: iroh::RelayUrl = text
+            .parse()
+            .map_err(|e| RelayError::Invalid(format!("live relay {text}: {e}")))?;
+        if let (Some(host), Some(print)) = (tls::host_of(&url), reply["tls"].as_str()) {
+            self.pins.pin(&host, print);
+        }
+        Ok(Some(url))
     }
 }
 

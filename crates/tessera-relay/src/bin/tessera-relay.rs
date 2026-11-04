@@ -147,11 +147,18 @@ async fn main() {
             );
         }
     }
+    // The address carries the live relay's fingerprint: the hub it is
+    // given to trusts this relay's certificate from the start.
+    let print = relay.live_fingerprint();
     match config.network {
-        Network::Internet => println!("Give hubs this: TESSERA_RELAY={}", relay.id()),
-        Network::Loopback | Network::Relayed => {
-            println!("Give hubs this: TESSERA_RELAY='{addr}'")
-        }
+        Network::Internet => println!(
+            "Give hubs this: TESSERA_RELAY={}",
+            tessera_relay::relay_address(&relay.id(), print.as_deref())
+        ),
+        Network::Loopback | Network::Relayed => println!(
+            "Give hubs this: TESSERA_RELAY='{}'",
+            tessera_relay::relay_address(&addr, print.as_deref())
+        ),
     }
     let _ = tokio::signal::ctrl_c().await;
     relay.shutdown().await;

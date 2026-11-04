@@ -45,6 +45,10 @@ pub enum Request {
         name: String,
         /// Where the redeeming hub can be reached, as a dialing hint.
         addr: Option<String>,
+        /// The certificate of the relay the redeeming hub is reachable
+        /// through, so the inviting hub can reach it there too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relay_tls: Option<tessera_relay::tls::Pin>,
     },
     /// The shares granted to the asker.
     Shares,

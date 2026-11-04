@@ -401,9 +401,17 @@ a company's, is needed for hubs to find each other, connect, or share.
   (`Hub::carry_through_relay`, every relay turn) — so its address, in
   every invite and in the DHT, says where it can be reached. A peer needs
   nothing: every hub speaks relays, and dials the one a peer's address
-  names. Plain HTTP, no domain, no certificate: what crosses it is QUIC
-  between the two hubs, encrypted end to end and authenticated by their
-  keys; the hop to the relay shows only which keys talk, and how much.
+  names. The hop to the relay is TLS with a certificate the relay makes
+  for itself (`tessera_relay::tls`) — no domain, no certificate authority.
+  What vouches for it is its fingerprint, carried only where something
+  already authenticates it: in the relay's address the owner pastes
+  (`<key>#<fingerprint>`), in answers from the relay's own key over the
+  mailbox, in invites, and in pairing — each hub vouching only for its own
+  relay. Every hub checks relay certificates against what it was itself
+  told (`tls::Pins`, one table per endpoint) and refuses a relay nobody
+  vouched for; a relay with a public CA's certificate, named in
+  `TESSERA_NAT_RELAYS`, is checked the ordinary way. Inside it, what
+  crosses is still the two hubs' own QUIC, end to end.
   A relay any hub may use carries anyone's connections, capped per
   connection; one kept for named owners (`--owners`) carries them, the
   hubs they let in, and — while an owner's invite is open — newcomers, so

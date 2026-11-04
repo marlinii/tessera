@@ -154,6 +154,9 @@ struct Service<S> {
     places: Places,
     name: String,
     key: SecretKey,
+    /// The relay certificates this hub was told to trust (see
+    /// `tessera_relay::tls`).
+    pins: tessera_relay::tls::Pins,
 }
 
 impl<S> std::fmt::Debug for Service<S> {
@@ -204,15 +207,35 @@ impl<S: ShareLibrary + Send + Sync + 'static> Service<S> {
         };
         let known = store.peer_by_endpoint(endpoint)?;
         let (peer, reply) = match (&request, known) {
-            (Request::Pair { secret, name, addr }, None) => {
-                policy::pair(store, endpoint, secret, name, addr.as_deref(), &self.name)?
-            }
+            (
+                Request::Pair {
+                    secret, name, addr, ..
+                },
+                None,
+            ) => policy::pair(store, endpoint, secret, name, addr.as_deref(), &self.name)?,
             (_, None) => (None, refusal(NOT_PAIRED)),
             (_, Some(peer)) => {
                 let reply = policy::answer(store, &self.places, &peer, &request, body)?;
                 (Some(peer), reply)
             }
         };
+        // A hub that paired — by a valid invite, or as a peer already —
+        // vouches for its own relay, and only that (see `tls::Pin`).
+        if let (
+            Some(_),
+            Request::Pair {
+                addr: Some(addr),
+                relay_tls: Some(pin),
+                ..
+            },
+        ) = (&peer, &request)
+        {
+            if let Ok(addr) = serde_json::from_str::<EndpointAddr>(addr) {
+                if addr.id.to_string() == endpoint {
+                    pin.vouch_for(&addr, &self.pins);
+                }
+            }
+        }
         store.record_peer_audit(
             peer.map(|p| p.id),
             endpoint,
@@ -287,12 +310,14 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         config: HubConfig,
     ) -> Result<Self, ShareError> {
         let network = config.network;
-        let endpoint = tessera_relay::bind(key.clone(), network).await?;
+        let pins = tessera_relay::tls::Pins::default();
+        let endpoint = tessera_relay::bind_with(key.clone(), network, &pins).await?;
         let service = Arc::new(Service {
             store,
             places: config.places,
             name: config.name,
             key,
+            pins,
         });
         let router = Router::builder(endpoint)
             .accept(ALPN, Handler(service.clone()))
@@ -400,7 +425,10 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
 
     /// Make a one-time invite, good for `ttl`.
     pub fn invite(&self, ttl: Duration) -> Result<String, ShareError> {
-        let invite = Invite::new(self.addr(), &self.service.name)?;
+        let mut invite = Invite::new(self.addr(), &self.service.name)?;
+        invite.relay_tls = self
+            .home_relay()
+            .and_then(|url| self.service.pins.pin_of(&url));
         let expires = Timestamp(Timestamp::now().0 + ttl.as_millis() as i64);
         self.service
             .store
@@ -415,7 +443,14 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         if invite.addr.id == self.router.endpoint().id() {
             return Err(ShareError::Invalid("that invite is this hub's own".into()));
         }
+        // The invite vouches for the relay its hub is reachable through.
+        if let Some(pin) = &invite.relay_tls {
+            pin.vouch_for(&invite.addr, &self.service.pins);
+        }
         let my_addr = serde_json::to_string(&self.addr()).ok();
+        let my_relay = self
+            .home_relay()
+            .and_then(|url| self.service.pins.pin_of(&url));
         // A fresh invite is fresh news of where that hub is: dial it even if
         // its old address just failed.
         self.lock_unreachable().remove(&invite.addr.id);
@@ -426,6 +461,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
                     secret: hex(&invite.secret),
                     name: self.service.name.clone(),
                     addr: my_addr,
+                    relay_tls: my_relay,
                 },
                 &[],
             )
@@ -635,18 +671,26 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         if let Some(m) = boxes.get(addr) {
             return Ok(m.clone());
         }
-        let mailbox = Arc::new(Mailbox::new(
-            self.router.endpoint().clone(),
-            tessera_relay::parse_addr(addr)?,
-        ));
+        let mailbox = Arc::new(
+            Mailbox::new(
+                self.router.endpoint().clone(),
+                tessera_relay::parse_addr(addr)?,
+            )
+            .with_pins(self.service.pins.clone()),
+        );
         boxes.insert(addr.to_string(), mailbox.clone());
         Ok(mailbox)
     }
 
-    /// The relay this hub leaves things on, if the owner set one.
+    /// The relay this hub leaves things on, if the owner set one. The
+    /// fingerprint its address carries, the owner gave this hub themselves:
+    /// that relay's certificate is trusted wherever it is met.
     pub async fn own_relay(&self) -> Result<Option<Arc<Mailbox>>, ShareError> {
         let store = self.service.store.clone();
         let addr = blocking(move || Ok(store.relay_addr()?)).await?;
+        if let Some(print) = addr.as_deref().and_then(tessera_relay::relay_fingerprint) {
+            self.service.pins.trust_anywhere(&print);
+        }
         addr.map(|a| self.mailbox(&a)).transpose()
     }
 
@@ -679,6 +723,9 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             return Ok(None);
         };
         let mailbox = self.mailbox(addr)?;
+        // Asked of the peer's relay by its key: where it carries live
+        // connections, and the certificate it does so with (see `tls`).
+        let _ = mailbox.live().await;
         relay::sync(&self.service.key, &mailbox, &self.mirror(), peer)
             .await
             .map(Some)
