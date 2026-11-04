@@ -26,6 +26,11 @@ pub struct Invite {
     pub secret: [u8; 16],
     /// What the inviting hub calls itself.
     pub name: String,
+    /// The certificate of the relay the inviting hub is reachable through,
+    /// vouched for by the invite itself — so the first connection can go
+    /// through that relay, encrypted, before anything else has been said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_tls: Option<tessera_relay::tls::Pin>,
 }
 
 impl Invite {
@@ -37,6 +42,7 @@ impl Invite {
             addr,
             secret,
             name: name.to_string(),
+            relay_tls: None,
         })
     }
 

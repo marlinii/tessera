@@ -105,6 +105,9 @@ const MIGRATIONS: &[&str] = &[
     // v33 — each agent's own sign-in for MCP over HTTP, kept as a hash
     //       (§8).
     include_str!("sql/0033_agent_tokens.sql"),
+    // v34 — what was left on which relay, for hubs that use more than one
+    //       (§9.3).
+    include_str!("sql/0034_relay_per_relay.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

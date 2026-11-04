@@ -825,23 +825,33 @@ pub trait RelayStore {
     fn set_relay_holders(&self, collection: &str, holders: &[RelayHolder]) -> Result<()>;
 
     /// The photos already on the relay for a collection.
-    fn relay_blobs(&self, collection: &str) -> Result<Vec<RelayBlob>>;
+    fn relay_blobs(&self, relay: &str, collection: &str) -> Result<Vec<RelayBlob>>;
 
     /// Record that a photo is on the relay.
-    fn record_relay_blob(&self, collection: &str, blob: &RelayBlob) -> Result<()>;
+    fn record_relay_blob(&self, relay: &str, collection: &str, blob: &RelayBlob) -> Result<()>;
 
     /// Forget a photo taken off the relay.
-    fn forget_relay_blob(&self, collection: &str, name: &str) -> Result<()>;
+    fn forget_relay_blob(&self, relay: &str, collection: &str, name: &str) -> Result<()>;
 
     /// Forget a collection entirely: its keys, holders and photos.
-    fn forget_relay_collection(&self, collection: &str) -> Result<()>;
+    fn forget_relay_collection(&self, relay: &str, collection: &str) -> Result<()>;
 
     /// Every manifest left on the relay.
-    fn relay_manifests(&self) -> Result<Vec<RelayManifest>>;
+    fn relay_manifests(&self, relay: &str) -> Result<Vec<RelayManifest>>;
 
     /// Record a manifest left on the relay.
-    fn record_relay_manifest(&self, share: ShareId, endpoint: &str, digest: &str) -> Result<()>;
+    fn record_relay_manifest(
+        &self,
+        relay: &str,
+        share: ShareId,
+        endpoint: &str,
+        digest: &str,
+    ) -> Result<()>;
 
     /// Forget a manifest taken off the relay.
-    fn forget_relay_manifest(&self, share: ShareId) -> Result<()>;
+    fn forget_relay_manifest(&self, relay: &str, share: ShareId) -> Result<()>;
+
+    /// The record of what was left on a relay, from before hubs used more
+    /// than one, adopted by `relay` — the one it was made for. Once.
+    fn adopt_relay_records(&self, relay: &str) -> Result<()>;
 }

@@ -5661,16 +5661,21 @@ dependencies = [
 name = "tessera-relay"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "iroh",
  "iroh-mainline-address-lookup",
  "iroh-mdns-address-lookup",
  "iroh-relay",
+ "portmapper",
+ "rcgen",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
  "tokio",
+ "webpki-roots 1.0.8",
 ]
 
 [[package]]

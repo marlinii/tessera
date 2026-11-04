@@ -671,6 +671,8 @@ export interface PublishReport {
   manifests: number;
   withdrawn: number;
   contributions: number;
+  /** The hub's other relays that could not be reached this time. */
+  unreachable?: string[];
 }
 
 export interface SyncReport {

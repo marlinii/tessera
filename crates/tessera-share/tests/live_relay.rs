@@ -63,7 +63,8 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
     let live = relay
         .live_url()
         .expect("the relay carries live connections");
-    assert!(live.starts_with("http://127.0.0.1:"), "{live}");
+    // Over TLS, with a certificate of the relay's own.
+    assert!(live.starts_with("https://127.0.0.1:"), "{live}");
 
     let owner = hub("Office").await;
     let peer = hub("Aunt Laura").await;
@@ -79,7 +80,10 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
     assert!(relay_addr.relay_urls().next().is_some(), "{relay_addr:?}");
     owner
         .store
-        .set_relay_addr(Some(&serde_json::to_string(&relay_addr).unwrap()))
+        .set_relay_addr(Some(&tessera_relay::relay_address(
+            &serde_json::to_string(&relay_addr).unwrap(),
+            relay.live_fingerprint().as_deref(),
+        )))
         .unwrap();
 
     // The owner asks its relay, and is carried through it — set by nobody.
@@ -112,8 +116,26 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
     owner.store.add_photo_to_album(album, photo, None).unwrap();
     let invite = owner.hub.invite(Duration::from_secs(60)).unwrap();
 
+    // The same invite with the relay's fingerprint taken out: the peer has
+    // nothing vouching for the relay's certificate, and will not talk to it
+    // — which is what anyone standing in for the relay looks like.
+    let mut bare = tessera_share::invite::Invite::decode(&invite).unwrap();
+    assert!(bare.relay_tls.is_some(), "the invite vouches for the relay");
+    bare.relay_tls = None;
+    let stranger = hub("Somebody").await;
+    assert!(
+        tokio::time::timeout(
+            Duration::from_secs(15),
+            stranger.hub.accept_invite(&bare.encode())
+        )
+        .await
+        .map_or(true, |r| r.is_err()),
+        "talked to a relay nobody vouched for"
+    );
+
     // The peer has no relay of its own and no setting: it pairs, sees the
-    // share, and fetches the photo — all of it through the owner's relay.
+    // share, and fetches the photo — all of it through the owner's relay,
+    // over TLS to the certificate the invite vouched for.
     let owner_seen = peer.hub.accept_invite(&invite).await.unwrap();
     let laura = owner
         .store
@@ -171,7 +193,10 @@ async fn a_relay_kept_for_its_owners_carries_a_newcomer_only_while_invited() {
     }
     owner
         .store
-        .set_relay_addr(Some(&serde_json::to_string(&relay_addr).unwrap()))
+        .set_relay_addr(Some(&tessera_relay::relay_address(
+            &serde_json::to_string(&relay_addr).unwrap(),
+            relay.live_fingerprint().as_deref(),
+        )))
         .unwrap();
     owner.hub.carry_through_relay().await.unwrap().unwrap();
     assert!(owner

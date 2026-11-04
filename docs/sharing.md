@@ -401,9 +401,17 @@ a company's, is needed for hubs to find each other, connect, or share.
   (`Hub::carry_through_relay`, every relay turn) — so its address, in
   every invite and in the DHT, says where it can be reached. A peer needs
   nothing: every hub speaks relays, and dials the one a peer's address
-  names. Plain HTTP, no domain, no certificate: what crosses it is QUIC
-  between the two hubs, encrypted end to end and authenticated by their
-  keys; the hop to the relay shows only which keys talk, and how much.
+  names. The hop to the relay is TLS with a certificate the relay makes
+  for itself (`tessera_relay::tls`) — no domain, no certificate authority.
+  What vouches for it is its fingerprint, carried only where something
+  already authenticates it: in the relay's address the owner pastes
+  (`<key>#<fingerprint>`), in answers from the relay's own key over the
+  mailbox, in invites, and in pairing — each hub vouching only for its own
+  relay. Every hub checks relay certificates against what it was itself
+  told (`tls::Pins`, one table per endpoint) and refuses a relay nobody
+  vouched for; a relay with a public CA's certificate, named in
+  `TESSERA_NAT_RELAYS`, is checked the ordinary way. Inside it, what
+  crosses is still the two hubs' own QUIC, end to end.
   A relay any hub may use carries anyone's connections, capped per
   connection; one kept for named owners (`--owners`) carries them, the
   hubs they let in, and — while an owner's invite is open — newcomers, so
@@ -549,15 +557,32 @@ for byte.
   import and preview together. Answering first would save a fraction of
   that and leave the sender guessing. One made while the owner is offline
   is queued in its inbox instead.
-- **One relay per hub.** A hub leaves its shares on one relay; fail-over
-  to a second is not built. There are no project-hosted relays — by design
-  (see *No one in the middle*), not for want of building them.
-- **A relay at home needs one forwarded port.** On a machine with a public
-  address (a rented server, most often) the relay finds it and everything
-  just works. Behind a home router it finds only a local-network address,
-  which hubs elsewhere cannot reach: it says so when it starts, and works
-  once the router forwards TCP 3340 to it and `--host` names the public
-  address. No hub with no relay at all, and no peer of one, can cross two
+- **Several relays, every one kept whole.** The owner may give more than
+  one relay (`;` between them): shares are published to each, with what
+  each holds recorded under its key (migration **0034**), so any one can
+  serve them; peers learn the whole list at pairing and collect from the
+  first that answers, and live connections go through every relay that
+  carries them, iroh moving home when one goes down. A relay that does not
+  answer is taken for gone for half a minute, so the others are asked
+  without waiting on it (`tests/fallback.rs`: the first relay stopped with
+  the owner away, the peer synced and opened an original from the second).
+  Found on the way: the record of what a relay holds was not tied to a
+  relay, so changing the relay address left the new one without the photos
+  the old one had — a relay added now is given everything. There are no
+  project-hosted relays — by design (see *No one in the middle*).
+- **A relay at home asks its router.** On a machine with a public address
+  the relay finds it and everything just works. Behind a home router it
+  asks the router to forward its live port — by UPnP, NAT-PMP or PCP,
+  through iroh's own port mapper, which already does the same for iroh's
+  UDP port — and advertises the router's public address and the port
+  outside, renewed while it runs and given back when it stops
+  (`tessera_relay::forward`, `--no-forward` to leave the router alone).
+  When the router does none of the three, or its own address is not public
+  (a second router, a carrier's NAT), the relay says so and what to do by
+  hand: forward TCP 3340 and start it with `--host`. Not yet tried against
+  a router that answers: the one where it was built answers none of the
+  three (`cargo run -p tessera-relay --example router` asks a network's
+  router which it answers, and forwards nothing). No hub with no relay at all, and no peer of one, can cross two
   closed routers — that is the price of nobody's server in the middle.
 - **Rotation does not reseal what is already there.** Photos sealed under an
   old epoch stay under it; a revoked peer that kept those keys and colludes

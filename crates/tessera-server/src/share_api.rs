@@ -305,8 +305,12 @@ async fn set_relay(
         .addr
         .map(|a| a.trim().to_string())
         .filter(|a| !a.is_empty());
+    // One relay, or several separated by `;` or new lines: shares are kept
+    // on each, and the others stand in when one is down. Each must read.
     if let Some(a) = &addr {
-        tessera_relay::parse_addr(a).map_err(|e| ShareApiError::Bad(e.to_string()))?;
+        for one in tessera_relay::relay_list(a) {
+            tessera_relay::parse_addr(&one).map_err(|e| ShareApiError::Bad(e.to_string()))?;
+        }
     }
     let store = st.store.clone();
     let saved = addr.clone();

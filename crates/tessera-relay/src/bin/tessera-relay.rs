@@ -28,6 +28,7 @@ const USAGE: &str = "usage: tessera-relay [--data DIR] [--quota-gb N] [--owners 
   --no-live       keep the mailbox only; carry no live connections
   --host NAME     the name or address hubs reach this machine by, when it is
                   not one of its own (behind a router that forwards the ports)
+  --no-forward    do not ask a home router to forward the live port (UPnP)
   --loopback      this machine only: no internet, for testing";
 
 fn default_dir() -> PathBuf {
@@ -84,6 +85,7 @@ async fn main() {
                 )
             }
             "--no-live" => config.live_port = None,
+            "--no-forward" => config.forward = false,
             "--host" => {
                 config.host = Some(args.next().unwrap_or_else(|| fail("--host needs a name")))
             }
@@ -124,6 +126,11 @@ async fn main() {
         ),
         None => println!("  live:  off — the mailbox only"),
     }
+    if let Some((public, port)) = relay.forwarded() {
+        println!(
+            "         your router forwards TCP {port} here (UPnP): hubs anywhere reach it at {public}"
+        );
+    }
     // A local-network address reaches only hubs on that network: said, with
     // what it would take to reach the rest.
     if let Some(host) = relay
@@ -141,17 +148,25 @@ async fn main() {
             });
         if private && !config.network.is_local() {
             println!(
-                "         {host} is a local-network address: hubs elsewhere reach it once your \
-                 router forwards TCP {} here and you give --host your public address or name",
+                "         {host} is a local-network address, and the router did not forward the \
+                 port by itself: hubs elsewhere reach it once it forwards TCP {} here and you \
+                 give --host your public address or name",
                 config.live_port.unwrap_or_default()
             );
         }
     }
+    // The address carries the live relay's fingerprint: the hub it is
+    // given to trusts this relay's certificate from the start.
+    let print = relay.live_fingerprint();
     match config.network {
-        Network::Internet => println!("Give hubs this: TESSERA_RELAY={}", relay.id()),
-        Network::Loopback | Network::Relayed => {
-            println!("Give hubs this: TESSERA_RELAY='{addr}'")
-        }
+        Network::Internet => println!(
+            "Give hubs this: TESSERA_RELAY={}",
+            tessera_relay::relay_address(&relay.id(), print.as_deref())
+        ),
+        Network::Loopback | Network::Relayed => println!(
+            "Give hubs this: TESSERA_RELAY='{}'",
+            tessera_relay::relay_address(&addr, print.as_deref())
+        ),
     }
     let _ = tokio::signal::ctrl_c().await;
     relay.shutdown().await;

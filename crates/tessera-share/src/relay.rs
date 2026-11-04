@@ -197,6 +197,10 @@ pub struct PublishReport {
     /// What was taken from the inbox and done: contributions imported, and
     /// photos taken out of spaces.
     pub contributions: usize,
+    /// The hub's other relays that could not be reached this time, and why:
+    /// they are brought up to date when next reached.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreachable: Vec<String>,
 }
 
 /// What a sync collected.
@@ -261,6 +265,7 @@ struct CollectionPlan {
 /// Store only; no network.
 fn plan_collection<S: ShareLibrary>(
     store: &S,
+    relay: &str,
     key: &str,
     shares: &[(Share, Peer)],
 ) -> Result<CollectionPlan, ShareError> {
@@ -337,7 +342,7 @@ fn plan_collection<S: ShareLibrary>(
         }
     }
     let have: HashSet<String> = store
-        .relay_blobs(key)?
+        .relay_blobs(relay, key)?
         .into_iter()
         .map(|b| b.name)
         .collect();
@@ -368,6 +373,7 @@ fn plan_collection<S: ShareLibrary>(
 /// what was last left.
 fn seal_manifest<S: ShareLibrary>(
     store: &S,
+    relay: &str,
     key: &SecretKey,
     share: &Share,
     peer: &Peer,
@@ -375,7 +381,7 @@ fn seal_manifest<S: ShareLibrary>(
 ) -> Result<Option<(Vec<u8>, String)>, ShareError> {
     let blobs: HashMap<String, RelayBlob> = match collection {
         Some(c) => store
-            .relay_blobs(&c.collection)?
+            .relay_blobs(relay, &c.collection)?
             .into_iter()
             .map(|b| (b.name.clone(), b))
             .collect(),
@@ -436,7 +442,7 @@ fn seal_manifest<S: ShareLibrary>(
     .to_hex()
     .to_string();
     let last = store
-        .relay_manifests()?
+        .relay_manifests(relay)?
         .into_iter()
         .find(|m| m.share == share.id);
     if last.is_some_and(|m| m.digest == digest && m.endpoint == peer.endpoint) {
@@ -462,6 +468,9 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
     key: SecretKey,
     mailbox: &Mailbox,
 ) -> Result<PublishReport, ShareError> {
+    // What this relay holds is recorded under its key: a hub may leave its
+    // shares on more than one.
+    let relay = mailbox.relay_id();
     // --- First what contributors left, so their photos go up with the rest
     //     of the share in this same publish.
     let mut report = PublishReport {
@@ -495,8 +504,9 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
     // --- Each collection: keys, readers, photos.
     let mut collections: HashMap<String, RelayCollection> = HashMap::new();
     for (key, shares) in &by_scope {
-        let (s, k, shares_for_plan) = (store.clone(), key.clone(), shares.clone());
-        let plan = blocking(move || plan_collection(s.as_ref(), &k, &shares_for_plan)).await?;
+        let (s, k, shares_for_plan, r) =
+            (store.clone(), key.clone(), shares.clone(), relay.clone());
+        let plan = blocking(move || plan_collection(s.as_ref(), &r, &k, &shares_for_plan)).await?;
         let queue = plan.collection.queue.clone();
         for endpoint in &plan.shut_out {
             mailbox.deny(&queue, endpoint).await?;
@@ -535,12 +545,14 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
             report.uploaded += 1;
             report.uploaded_bytes += blob.size;
             let (s, k) = (store.clone(), key.clone());
-            blocking(move || Ok(s.record_relay_blob(&k, &blob)?)).await?;
+            let r = relay.clone();
+            blocking(move || Ok(s.record_relay_blob(&r, &k, &blob)?)).await?;
         }
         for name in &plan.stale {
             mailbox.delete(&queue, name).await?;
             let (s, k, name) = (store.clone(), key.clone(), name.clone());
-            blocking(move || Ok(s.forget_relay_blob(&k, &name)?)).await?;
+            let r = relay.clone();
+            blocking(move || Ok(s.forget_relay_blob(&r, &k, &name)?)).await?;
             report.removed += 1;
         }
         report.collections += 1;
@@ -553,8 +565,11 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
     for (share, peer) in &live_shares {
         let (s, k, sh, pe) = (store.clone(), key.clone(), share.clone(), peer.clone());
         let collection = collections.get(&share.scope.key()).cloned();
-        let sealed =
-            blocking(move || seal_manifest(s.as_ref(), &k, &sh, &pe, collection.as_ref())).await?;
+        let sealed = {
+            let r = relay.clone();
+            blocking(move || seal_manifest(s.as_ref(), &r, &k, &sh, &pe, collection.as_ref()))
+                .await?
+        };
         let queue = to_queue(&peer.endpoint);
         mailbox.allow(&queue, &peer.endpoint, Access::Read).await?;
         if share.role.may_contribute() {
@@ -566,9 +581,9 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
         mailbox
             .put(&me, &queue, &manifest_key(share.id), &bytes)
             .await?;
-        let (s, sh, pe) = (store.clone(), share.clone(), peer.clone());
+        let (s, sh, pe, r) = (store.clone(), share.clone(), peer.clone(), relay.clone());
         blocking(move || {
-            s.record_relay_manifest(sh.id, &pe.endpoint, &digest)?;
+            s.record_relay_manifest(&r, sh.id, &pe.endpoint, &digest)?;
             // Left, not asked for: the audit says what went where all the same.
             let what = match sh.content {
                 ContentLevel::None => "no pictures",
@@ -590,14 +605,14 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
     }
 
     // --- Take back what is no longer shared.
-    let s = store.clone();
+    let (s, r) = (store.clone(), relay.clone());
     let (published, gone_collections) = blocking(move || {
         let gone: Vec<RelayCollection> = s
             .relay_collections()?
             .into_iter()
             .filter(|c| !by_scope.contains_key(&c.collection))
             .collect();
-        Ok((s.relay_manifests()?, gone))
+        Ok((s.relay_manifests(&r)?, gone))
     })
     .await?;
     let live_ids: HashSet<ShareId> = live_shares.iter().map(|(s, _)| s.id).collect();
@@ -623,13 +638,15 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
             mailbox.deny(INBOX, &m.endpoint).await?;
         }
         let (s, id) = (store.clone(), m.share);
-        blocking(move || Ok(s.forget_relay_manifest(id)?)).await?;
+        let r = relay.clone();
+        blocking(move || Ok(s.forget_relay_manifest(&r, id)?)).await?;
         report.withdrawn += 1;
     }
     for c in gone_collections {
         mailbox.drop_queue(&c.queue).await?;
         let s = store.clone();
-        blocking(move || Ok(s.forget_relay_collection(&c.collection)?)).await?;
+        let r = relay.clone();
+        blocking(move || Ok(s.forget_relay_collection(&r, &c.collection)?)).await?;
     }
 
     Ok(report)
