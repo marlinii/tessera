@@ -74,6 +74,16 @@ pub struct AppState {
     /// it deletes — so no batch already under way writes a face back after
     /// the owner said stop.
     pub face_pass: Arc<std::sync::Mutex<()>>,
+    /// Where the key face templates are sealed under is kept — the system
+    /// keychain in the daemon (see `keychain`). `None`: faces cannot be
+    /// turned on, and nothing is sealed.
+    pub face_keys: Option<Arc<dyn crate::keychain::FaceKeyring>>,
+    /// Why the face key could not be loaded, when it could not: faces are
+    /// paused until it can.
+    pub face_key_problem: Arc<std::sync::Mutex<Option<String>>>,
+    /// Who may use the API (see `login`). `None` — a test's router — lets
+    /// everyone in; the daemon always sets one.
+    pub login: Option<crate::login::Login>,
     /// This library's presence on the network (spec §9.3), once started.
     /// Empty when sharing could not start — no network, say — which leaves
     /// everything else working and the sharing endpoints saying why.
@@ -122,6 +132,9 @@ impl AppState {
             faces: Arc::default(),
             face_loader: None,
             face_pass: Arc::default(),
+            face_keys: None,
+            face_key_problem: Arc::default(),
+            login: None,
             hub: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
             rescued_dir: std::env::temp_dir().join("tessera-rescued"),
@@ -213,6 +226,33 @@ impl AppState {
     pub fn with_face_loader(mut self, loader: FaceLoader) -> Self {
         self.face_loader = Some(loader);
         self
+    }
+
+    /// Say where the face key is kept, so faces can be turned on — sealed.
+    pub fn with_face_keyring(mut self, keys: Arc<dyn crate::keychain::FaceKeyring>) -> Self {
+        self.face_keys = Some(keys);
+        self
+    }
+
+    /// Require a login for the API (see `login`).
+    pub fn with_login(mut self, login: crate::login::Login) -> Self {
+        self.login = Some(login);
+        self
+    }
+
+    /// Why the face key is not loaded, if it is not for want of trying.
+    pub fn face_key_problem(&self) -> Option<String> {
+        self.face_key_problem
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn set_face_key_problem(&self, problem: Option<String>) {
+        *self
+            .face_key_problem
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = problem;
     }
 
     /// The face detector, when faces are on.

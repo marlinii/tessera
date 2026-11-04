@@ -6,6 +6,8 @@ import type { FacesStatus } from '../types';
 /** Why faces are paused, in the owner's words. */
 const PAUSED: Record<NonNullable<FacesStatus['paused']>, string> = {
   wording: 'The wording below changed since you agreed, so nothing new happens until you read it again.',
+  key_unavailable:
+    'The key the face templates are sealed under could not be read from the system keychain — is it locked? Faces stay paused until it can; restart Tessera once it is unlocked.',
   not_loaded: 'The face detector did not load when Tessera started (see its log); agreeing again tries once more.',
   not_built: 'This build of Tessera has no face detector, so none runs.',
   no_consent: 'There is no agreement on record for the face data this library holds.',
@@ -96,6 +98,13 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
           {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'} so far
           {status.consent ? <> · you agreed on {when(status.consent.at)}</> : null}.
           {status.stand_in ? <span className="faces-warn"> Running on a stand-in detector.</span> : null}
+          {status.sealed && status.key_place ? (
+            <p className="faces-carry">
+              🔒 Face templates are stored encrypted. Their key is kept in {status.key_place}, apart from the
+              library, and is destroyed first when you turn faces off — so no copy of the database can be read
+              for them after that.
+            </p>
+          ) : null}
           {status.earlier.waiting > 0 ? (
             <p className="faces-carry">
               Finding faces again with a new detector. Everyone you named, every face you confirmed
@@ -134,7 +143,10 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
           {deleted.names.toLocaleString()} {deleted.names === 1 ? 'name' : 'names'}. Your photos are untouched.{' '}
           {deleted.scrubbed
             ? 'The database was rewritten, so nothing deleted is left in it.'
-            : 'Another program has the database open, so it could not be rewritten yet; Tessera finishes that the next time it starts.'}
+            : 'Another program has the database open, so it could not be rewritten yet; Tessera finishes that the next time it starts.'}{' '}
+          {deleted.key_destroyed
+            ? 'Their key was destroyed first, so no copy of the database anywhere can be read for them.'
+            : 'Their key could not be taken out of the keychain yet (is it locked?); Tessera destroys it the next time it starts.'}
         </p>
       ) : null}
 

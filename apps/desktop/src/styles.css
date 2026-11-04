@@ -2490,3 +2490,37 @@ button.danger {
   gap: 6px;
   padding-top: 6px;
 }
+
+/* The lock in front of the app. */
+.signin {
+  max-width: 520px;
+  margin: 12vh auto 0;
+  padding: 0 16px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.signin h1 {
+  font-size: 20px;
+  margin: 0 0 12px;
+}
+
+.signin form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 20px;
+}
+
+.signin label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 280px;
+  color: var(--muted);
+}
+
+.signin-note {
+  color: #f0b35b;
+}

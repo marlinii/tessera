@@ -6,7 +6,9 @@ INSTALL
     ./install.sh --autostart   …and start it whenever you log in
 
     Then open Tessera from your applications menu, or run:  tessera
-    It opens in your browser at http://127.0.0.1:4321 — this machine only.
+    It opens in your browser at http://127.0.0.1:4321 — this machine only,
+    signed in. Nobody else is: another account on this computer is turned
+    away, and a browser that was not opened this way is asked to sign in.
 
     Or try it without installing:  ./tessera
 
@@ -28,6 +30,20 @@ WHERE THINGS ARE
 
     Back up the library folder. The file hub.key in it is this library's
     identity to the hubs it shares with; lose it and they must pair again.
+    api.token in it is the login; keep it to yourself.
+
+    If you turn faces on, their templates are stored encrypted, under a key
+    kept in your system keychain (GNOME Keyring or KWallet) — not in the
+    library folder, so a backup of it holds templates nobody can read.
+    Turning faces off destroys the key. On a computer with no keychain, set
+    TESSERA_FACE_KEY_FILE to a file of your choosing for it.
+
+AGENTS
+    For an agent harness that runs a command:     tessera mcp --agent NAME
+    For one that speaks MCP over HTTP: http://127.0.0.1:4321/mcp, with the
+    headers  X-Tessera-Agent: NAME  and  Authorization: Bearer <token>,
+    where the token is what  tessera token  prints. Each agent sees only
+    what you grant it on the Agents screen.
 
 COMMANDS
     tessera            start it if needed and open it
@@ -39,6 +55,7 @@ SETTINGS (environment variables, all optional)
     TESSERA_ADDR       listen elsewhere (default 127.0.0.1:4321)
     TESSERA_HUB_NAME   what other hubs see this one called
     TESSERA_RELAY      the relay to leave shares on while this is off
+    TESSERA_FACE_KEY_FILE  where the face key lives, with no keychain
 
 SHARING
     Sharing with other Tessera hubs goes peer to peer over iroh, end to end

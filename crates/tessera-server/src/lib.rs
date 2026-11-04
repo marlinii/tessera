@@ -9,6 +9,8 @@ mod api;
 mod enrich;
 mod events;
 pub mod faces;
+pub mod keychain;
+pub mod login;
 mod mcp;
 mod passes;
 mod people;

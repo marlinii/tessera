@@ -23,6 +23,13 @@ tower-http = { version = "0.6", features = ["cors", "fs"] }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The face key lives in the system keychain (Design Law 7): Keychain on
+# macOS, Credential Manager on Windows, the Secret Service (GNOME Keyring,
+# KWallet) on Linux — spoken in pure Rust, so no C library is needed.
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+# The login token and its one-time sign-in codes.
+getrandom = "0.3"
+zeroize = "1"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

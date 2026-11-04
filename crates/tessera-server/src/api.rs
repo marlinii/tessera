@@ -49,6 +49,9 @@ pub fn app_with_ui(state: AppState, ui_dir: Option<std::path::PathBuf>) -> Route
 pub fn app(state: AppState) -> Router {
     Router::new()
         .route("/api/health", get(health))
+        .route("/api/login", post(crate::login::sign_in))
+        .route("/api/logout", post(crate::login::sign_out))
+        .route("/api/session", get(session))
         .route("/api/overview", get(overview))
         .route("/api/search", get(search))
         .route("/api/timeline", get(timeline))
@@ -127,6 +130,10 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::rescue::routes())
         .merge(crate::suggestions::routes())
         .layer(axum::middleware::from_fn(no_store))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::login::guard,
+        ))
         .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
         .layer(CorsLayer::permissive().expose_headers(tower_http::cors::Any))
         .with_state(state)
@@ -294,6 +301,12 @@ impl From<Album> for AlbumDto {
 // ---------------------------------------------------------------------------
 // Read handlers
 // ---------------------------------------------------------------------------
+
+/// Whether this request is signed in — answered only when it is (see
+/// `login`): the app asks before it shows anything.
+async fn session() -> Json<Value> {
+    Json(json!({ "signed_in": true }))
+}
 
 async fn health() -> Json<Value> {
     Json(json!({ "status": "ok", "service": "tessera-server" }))

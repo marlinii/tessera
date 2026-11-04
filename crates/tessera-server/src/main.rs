@@ -139,7 +139,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // photo folders (spec §8.3).
     .with_workshop(library_root.join("tessera-edits"))
     // So do photographs rescued from screenshots (spec §10.4).
-    .with_rescued(library_root.join("rescued"));
+    .with_rescued(library_root.join("rescued"))
+    // Face templates are sealed under a key kept in the system keychain —
+    // or the key file the owner named — never in the library (Design Law 7).
+    .with_face_keyring(tessera_server::keychain::configured());
+
+    // Only the owner, signed in, uses the API: the token beside the
+    // database, a one-time code for the browser, and no other account on
+    // this computer at all.
+    let port = addr
+        .rsplit_once(':')
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+        .unwrap_or(4321);
+    let login = tessera_server::login::Login::open(&library_root, port)?;
+    let same_user = login.same_user();
+    let state = state.with_login(login);
 
     // The real face detector, when this build has one. It is only *able* to
     // run here: nothing loads until the owner has agreed to the consent text
@@ -242,8 +256,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              build the GUI with `npm run build` in apps/desktop, or pass --ui <dir>)"
         ),
     }
-    eprintln!("  MCP (streamable HTTP): http://{addr}/mcp  — name your agent with the X-Tessera-Agent header");
-    axum::serve(listener, app_with_ui(state, ui).into_make_service()).await?;
+    eprintln!(
+        "  sign in with `tessera open`, or at http://{addr}/login#<the code in {}>",
+        library_root.join("login.code").display()
+    );
+    eprintln!(
+        "  MCP (streamable HTTP): http://{addr}/mcp  — name your agent with the X-Tessera-Agent \
+         header, and sign it in with `Authorization: Bearer <the token in {}>`",
+        library_root.join("api.token").display()
+    );
+    if !same_user {
+        eprintln!(
+            "  connections cannot be traced to user accounts here; the login alone keeps \
+             other accounts out"
+        );
+    }
+    axum::serve(
+        listener,
+        app_with_ui(state, ui).into_make_service_with_connect_info::<tessera_server::login::Peer>(),
+    )
+    .await?;
     Ok(())
 }
 

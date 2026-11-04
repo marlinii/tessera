@@ -11,6 +11,7 @@ use tessera_core::{
 };
 
 use crate::carry::{self, Bounds, SHAPED};
+use crate::seal::{self, FaceKey};
 use crate::sqlite::SqliteStore;
 use crate::vectors::{bytes_to_vec, vec_to_bytes};
 
@@ -133,18 +134,21 @@ impl FaceStore for SqliteStore {
             carried_to.insert(fj, shaped[si].0);
         }
 
+        // Templates go in sealed when the library's are (see `seal`).
+        let sealing = Sealing::of(&tx, self)?;
         for (j, face) in faces.iter().enumerate() {
+            let template = sealing.seal(photo.0, &vec_to_bytes(&face.embedding))?;
             match carried_to.get(&j) {
                 // The same face: its row, cluster and confirmation stay;
                 // the box and template are the new detector's.
                 Some(id) => tx.execute(
                     "UPDATE face SET bbox = ?2, embedding = ?3 WHERE id = ?1",
-                    params![id, face.bbox, vec_to_bytes(&face.embedding)],
+                    params![id, face.bbox, template],
                 ),
                 None => tx.execute(
                     "INSERT INTO face (photo_id, bbox, embedding, cluster_id)
                      VALUES (?1, ?2, ?3, NULL)",
-                    params![photo.0, face.bbox, vec_to_bytes(&face.embedding)],
+                    params![photo.0, face.bbox, template],
                 ),
             }
             .map_err(Error::storage)?;
@@ -233,9 +237,10 @@ impl FaceStore for SqliteStore {
 
     fn all_face_embeddings(&self) -> Result<Vec<FaceEmbedding>> {
         let conn = self.lock();
+        let sealing = Sealing::of(&conn, self)?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, embedding, cluster_id FROM face
+                "SELECT id, photo_id, embedding, cluster_id FROM face
                  WHERE length(embedding) > 0 ORDER BY id",
             )
             .map_err(Error::storage)?;
@@ -243,17 +248,18 @@ impl FaceStore for SqliteStore {
             .query_map([], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
-                    r.get::<_, Vec<u8>>(1)?,
-                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
                 ))
             })
             .map_err(Error::storage)?;
         let mut out = Vec::new();
         for r in rows {
-            let (id, bytes, cluster_id) = r.map_err(Error::storage)?;
+            let (id, photo, bytes, cluster_id) = r.map_err(Error::storage)?;
             out.push(FaceEmbedding {
                 id: FaceId(id),
-                embedding: bytes_to_vec(&bytes),
+                embedding: bytes_to_vec(&sealing.open(photo, bytes)?),
                 cluster_id,
             });
         }
@@ -753,7 +759,13 @@ impl FaceStore for SqliteStore {
             for statement in carry::FORGOTTEN {
                 tx.execute(statement, []).map_err(Error::storage)?;
             }
-            for key in [CONSENT_VERSION, CONSENT_AT, "provider:faces"] {
+            for key in [
+                CONSENT_VERSION,
+                CONSENT_AT,
+                "provider:faces",
+                seal::SEALED,
+                seal::KEY_ID,
+            ] {
                 tx.execute("DELETE FROM library_meta WHERE key = ?1", [key])
                     .map_err(Error::storage)?;
             }
@@ -768,6 +780,7 @@ impl FaceStore for SqliteStore {
                 .map_err(Error::storage)?;
             (faces, names)
         };
+        self.set_face_key(None);
         let scrubbed = self.scrub_deleted_faces()?;
         Ok(FacesForgotten {
             faces,
@@ -800,6 +813,204 @@ impl FaceStore for SqliteStore {
             .query_row("SELECT COUNT(*) FROM face", [], |r| r.get(0))
             .map_err(Error::storage)?;
         Ok(n as u64)
+    }
+}
+
+/// How templates are written and read in this library right now.
+enum Sealing {
+    /// Sealed, with the key loaded.
+    Key(std::sync::Arc<FaceKey>),
+    /// Sealed, and no key loaded: no template may be written or read.
+    Locked,
+    /// Never sealed: a library from before sealing, or one in a test that
+    /// never asked for it. Sealed the moment a key is installed.
+    Clear,
+}
+
+impl Sealing {
+    fn of(conn: &rusqlite::Connection, store: &SqliteStore) -> Result<Self> {
+        Ok(match store.face_key() {
+            Some(key) => Sealing::Key(key),
+            None if is_sealed(conn)? => Sealing::Locked,
+            None => Sealing::Clear,
+        })
+    }
+
+    fn locked() -> Error {
+        Error::InvalidData(
+            "face templates are sealed and their key is not loaded — faces are paused".into(),
+        )
+    }
+
+    fn seal(&self, photo: i64, plain: &[u8]) -> Result<Vec<u8>> {
+        if plain.is_empty() {
+            return Ok(Vec::new());
+        }
+        match self {
+            Sealing::Key(key) => seal::seal(key, photo, plain),
+            Sealing::Locked => Err(Self::locked()),
+            Sealing::Clear => Ok(plain.to_vec()),
+        }
+    }
+
+    fn open(&self, photo: i64, stored: Vec<u8>) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+        match self {
+            Sealing::Key(key) => seal::open(key, photo, &stored),
+            Sealing::Locked => Err(Self::locked()),
+            Sealing::Clear => Ok(zeroize::Zeroizing::new(stored)),
+        }
+    }
+}
+
+fn is_sealed(conn: &rusqlite::Connection) -> Result<bool> {
+    meta(conn, seal::SEALED).map(|v| v.is_some())
+}
+
+fn meta(conn: &rusqlite::Connection, key: &str) -> Result<Option<String>> {
+    conn.query_row(
+        "SELECT value FROM library_meta WHERE key = ?1",
+        [key],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .map_err(Error::storage)
+}
+
+/// Templates sealed at rest — the key's comings and goings (see `seal`).
+impl SqliteStore {
+    /// A face-layer note the daemon keeps in the library (`library_meta`).
+    pub fn meta(&self, key: &str) -> Result<Option<String>> {
+        meta(&self.lock(), key)
+    }
+
+    /// Set, or with `None` clear, such a note.
+    pub fn set_meta(&self, key: &str, value: Option<&str>) -> Result<()> {
+        let conn = self.lock();
+        match value {
+            Some(v) => conn.execute(
+                "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, ?2)",
+                params![key, v],
+            ),
+            None => conn.execute("DELETE FROM library_meta WHERE key = ?1", [key]),
+        }
+        .map(|_| ())
+        .map_err(Error::storage)
+    }
+
+    /// Whether this library's templates are sealed.
+    pub fn faces_sealed(&self) -> Result<bool> {
+        is_sealed(&self.lock())
+    }
+
+    /// Whether the face key is loaded.
+    pub fn face_key_loaded(&self) -> bool {
+        self.face_key().is_some()
+    }
+
+    /// The name this library's face key goes by in the keychain, made the
+    /// first time it is asked for: random, so it says nothing about whose
+    /// library it is.
+    pub fn face_key_id(&self) -> Result<String> {
+        let conn = self.lock();
+        if let Some(id) = meta(&conn, seal::KEY_ID)? {
+            return Ok(id);
+        }
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes)
+            .map_err(|e| Error::InvalidData(format!("no randomness for a key name: {e}")))?;
+        let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        conn.execute(
+            "INSERT INTO library_meta (key, value) VALUES (?1, ?2)",
+            params![seal::KEY_ID, id],
+        )
+        .map_err(Error::storage)?;
+        Ok(id)
+    }
+
+    /// Load the face key, for the face pass to use.
+    ///
+    /// A library whose templates are sealed checks that this key opens
+    /// them, and refuses it if not. One whose templates are not yet sealed
+    /// — from before sealing — has every template sealed under it now, in
+    /// one transaction, and then the database rewritten so the templates
+    /// as they were are not left behind in it. Returns how many were
+    /// sealed now.
+    pub fn install_face_key(&self, key: FaceKey) -> Result<u64> {
+        let sealed_now = {
+            let mut conn = self.lock();
+            let tx = conn.transaction().map_err(Error::storage)?;
+            let rows: Vec<(i64, i64, Vec<u8>)> = {
+                let mut stmt = tx
+                    .prepare(
+                        "SELECT id, photo_id, embedding FROM face
+                         WHERE length(embedding) > 0 ORDER BY id",
+                    )
+                    .map_err(Error::storage)?;
+                let rows = stmt
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .map_err(Error::storage)?;
+                rows.collect::<rusqlite::Result<_>>()
+                    .map_err(Error::storage)?
+            };
+            let sealed_now = if is_sealed(&tx)? {
+                // Every template must open: one that does not was sealed
+                // under another key, and none of them should be trusted.
+                for (_, photo, blob) in &rows {
+                    seal::open(&key, *photo, blob)?;
+                }
+                0
+            } else {
+                for (id, photo, plain) in &rows {
+                    tx.execute(
+                        "UPDATE face SET embedding = ?2 WHERE id = ?1",
+                        params![id, seal::seal(&key, *photo, plain)?],
+                    )
+                    .map_err(Error::storage)?;
+                }
+                tx.execute(
+                    "INSERT INTO library_meta (key, value) VALUES (?1, '1')",
+                    [seal::SEALED],
+                )
+                .map_err(Error::storage)?;
+                if !rows.is_empty() {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, '1')",
+                        [carry::SCRUB_PENDING],
+                    )
+                    .map_err(Error::storage)?;
+                }
+                rows.len() as u64
+            };
+            tx.commit().map_err(Error::storage)?;
+            sealed_now
+        };
+        self.set_face_key(Some(key));
+        if sealed_now > 0 {
+            self.scrub_deleted_faces()?;
+        }
+        Ok(sealed_now)
+    }
+
+    /// Forget the loaded key: the face pass cannot write or read a template
+    /// until one is installed again.
+    pub fn drop_face_key(&self) {
+        self.set_face_key(None);
+    }
+
+    /// The key is gone — taken out of the keychain, or a keychain that
+    /// lost it — so no template can be read again. What the owner made of
+    /// the faces does not need one and stays: every face they shaped keeps
+    /// its person, waiting as an *earlier* face to be found again, exactly
+    /// as a new detector would find it; the rest go, and every photo is due
+    /// again. Shares by person hold what they held meanwhile.
+    pub fn face_templates_lost(&self) -> Result<()> {
+        self.set_face_key(None);
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        for statement in carry::faces_again() {
+            tx.execute(&statement, []).map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)
     }
 }
 
