@@ -1,5 +1,3 @@
-DRAFT — wording awaiting the owner's approval. Not legal advice.
-
 Turn on faces?
 
 If you turn this on, Tessera will look for faces in the photos in your library — including photos that people you share with add to it — and, for each face it finds, compute a face template: a list of 128 numbers describing the shape of that face. It compares templates to group photos of the same person, so you can name people once and find every photo of them.
