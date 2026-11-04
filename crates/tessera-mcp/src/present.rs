@@ -313,9 +313,18 @@ fn show_comparison<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolRe
 
 fn open_album<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
     let album_id = AlbumId(tools::i64_arg(args, "album_id")?);
+    let not_found = || ToolError::Failed(format!("album {} not found", album_id.0));
     let Some(album) = conn.store().get_album(album_id)? else {
-        return Err(ToolError::Failed(format!("album {} not found", album_id.0)));
+        return Err(not_found());
     };
+    // An album gathered from a suggestion about people is named for them
+    // and holds the photos the face layer picked as theirs: to an agent not
+    // let see people, it does not exist (Design Law 7).
+    if tessera_core::suggest::gathered_by_faces(conn.store(), album_id)?
+        && !tools::sees_people(conn.store(), conn.agent())?
+    {
+        return Err(not_found());
+    }
     let photo_ids: Vec<i64> = conn
         .store()
         .album_photos(album_id)?
@@ -369,6 +378,14 @@ fn navigate_to<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult
         }
         "person" => {
             let id = parse_id(rest, "person")?;
+            // Opening someone's page says they exist, and the owner's screen
+            // then shows their name: only for an agent granted people.
+            if !tools::sees_people(conn.store(), conn.agent())? {
+                return Err(ToolError::Failed(
+                    "people are not shared with this agent — the owner grants the faces tools"
+                        .into(),
+                ));
+            }
             if !conn
                 .store()
                 .list_people()?

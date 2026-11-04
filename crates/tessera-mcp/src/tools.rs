@@ -376,10 +376,10 @@ pub fn call<S: crate::Library>(
         "find_entity" => find_entity(store, &sight()?, args),
         "get_entity" => get_entity(store, &sight()?, args),
         "find_similar" => find_similar(store, &sight()?, args),
-        "get_person_clusters" => get_person_clusters(store),
-        "get_person" => get_person(store, &sight()?, args),
+        "get_person_clusters" => faces_on(store).and_then(|()| get_person_clusters(store)),
+        "get_person" => faces_on(store).and_then(|()| get_person(store, &sight()?, args)),
         "record_correction" => record_correction(store, agent, args),
-        "label_cluster" => label_cluster(store, agent, args),
+        "label_cluster" => faces_on(store).and_then(|()| label_cluster(store, agent, args)),
         "create_album" => create_album(store, args),
         "set_sensitivity" => set_sensitivity(store, args),
         "vault_photo" => vault_photo(store, args),
@@ -639,11 +639,30 @@ fn get_forgotten_gems<S: PhotoStore + AppearanceStore>(
     Ok(json!({ "photos": photos }))
 }
 
+/// The face tools answer only while faces are on by the owner's agreement
+/// to the consent wording as it reads now — a grant alone is not enough
+/// (Design Law 7). Paused or off, they say so and tell nothing.
+pub(crate) fn faces_on<S: FaceStore>(store: &S) -> Result<(), ToolError> {
+    if tessera_core::faces_permitted(store)? {
+        Ok(())
+    } else {
+        Err(ToolError::Failed(
+            "faces are off in this library (or paused until the owner agrees to the \
+             current consent wording) — nothing about people can be told"
+                .into(),
+        ))
+    }
+}
+
 /// Whether this agent may be told about people: only when the owner granted
-/// it the face tools (Design Law 7).
-fn sees_people<S: PolicyStore>(store: &S, agent: &str) -> Result<bool, ToolError> {
-    Ok(store.grant_for(agent, "get_person")? == Some(true)
+/// it the face tools, and only while faces are on (Design Law 7).
+pub(crate) fn sees_people<S: PolicyStore + FaceStore>(
+    store: &S,
+    agent: &str,
+) -> Result<bool, ToolError> {
+    Ok((store.grant_for(agent, "get_person")? == Some(true)
         || store.grant_for(agent, "get_person_clusters")? == Some(true))
+        && tessera_core::faces_permitted(store)?)
 }
 
 fn get_suggestions<S: crate::Library>(
@@ -895,6 +914,14 @@ fn get_person<S: PhotoStore + FaceStore>(store: &S, sight: &Sight, args: &Value)
 
 fn record_correction<S: BrainStore>(store: &S, agent: &str, args: &Value) -> ToolResult {
     let target = str_arg(args, "target")?;
+    // Undoing one of these acts on the face layer, an album or a photo; an
+    // agent's word there would be carried out by the owner's undo.
+    if tessera_core::owner_only_correction(target) {
+        return Err(ToolError::Failed(format!(
+            "{target} is the owner's to record, from their own screen; name people with \
+             label_cluster, when granted"
+        )));
+    }
     let after = args
         .get("after")
         .filter(|v| v.is_object())

@@ -243,6 +243,13 @@ fn a_new_detector_keeps_who_the_owner_named_and_confirmed() {
     assert_eq!(unclustered.len(), 2);
     assert!(s.photos_needing_faces(1, 10).unwrap().is_empty());
 
+    // Until they are grouped, a share that leaves Mom out holds back every
+    // photo with a face not yet known to be someone else's: d's stranger.
+    assert_eq!(shares(&l).1, vec![l.c], "between finding and grouping");
+    for f in &unclustered {
+        s.assign_cluster(f.id, 3).unwrap();
+    }
+
     // And after: the same photos still.
     assert_eq!(shares(&l), before, "after the re-detection");
     let e = s.earlier_faces(1).unwrap();

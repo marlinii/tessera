@@ -820,6 +820,10 @@ function NewShare({
   };
   const key = JSON.stringify(scope);
   const empty = scope.include.length === 0;
+  // A share that takes someone in goes only by a name the owner writes: the
+  // names they gave people never leave this hub (Design Law 7).
+  const takesSomeoneIn = scope.include.some((s) => s.person !== undefined);
+  const unnamed = takesSomeoneIn && name.trim() === '';
 
   // What it would share, asked a moment after the owner stops typing.
   useEffect(() => {
@@ -949,10 +953,21 @@ function NewShare({
       <div className="share-dials-row">
         <input
           className="share-name"
-          placeholder={preview ? `Called “${preview.name}”` : 'What they see it called'}
+          placeholder={
+            takesSomeoneIn
+              ? 'Name it — they see only what you write'
+              : preview
+                ? `Called “${preview.name}”`
+                : 'What they see it called'
+          }
           value={name}
+          required={takesSomeoneIn}
           onChange={(e) => setName(e.target.value)}
-          title={`${peer.name} sees only this name — not what is left out, nor which folders it reads`}
+          title={
+            takesSomeoneIn
+              ? `${peer.name} sees only the name you write here — never the name you gave the person, nor which faces are whose`
+              : `${peer.name} sees only this name — not what is left out, nor which folders it reads`
+          }
         />
         <select value={role} onChange={(e) => setRole(e.target.value as ShareRole)}>
           <option value="view">{ROLE.view}</option>
@@ -976,7 +991,7 @@ function NewShare({
           <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
           their agents may search and look
         </label>
-        <button type="submit" disabled={empty || previewFailed !== null}>
+        <button type="submit" disabled={empty || unnamed || previewFailed !== null}>
           Share
         </button>
       </div>
@@ -1511,11 +1526,10 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
           value={person}
           title="A space of someone also holds every photo you have confirmed shows them — and only those."
           onChange={(e) => {
-            const key = e.target.value;
-            setPerson(key);
-            // A new space of someone is named for them, unless named already.
-            const who = people.find((p) => p.key === key);
-            if (who && album === '' && name.trim() === '') setName(who.name);
+            // Not named for them by itself: its members see the name, and
+            // the names given to people never leave this hub unless the
+            // owner writes one (Design Law 7).
+            setPerson(e.target.value);
           }}
         >
           <option value="">of no one in particular</option>

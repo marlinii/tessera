@@ -11,3 +11,5 @@ description = "Tessera domain types, config, error taxonomy, and storage traits.
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The consent text's version is its hash (Design Law 7).
+blake3 = "1"

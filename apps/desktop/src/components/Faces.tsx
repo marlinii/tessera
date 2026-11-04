@@ -3,6 +3,14 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { FacesStatus } from '../types';
 
+/** Why faces are paused, in the owner's words. */
+const PAUSED: Record<NonNullable<FacesStatus['paused']>, string> = {
+  wording: 'The wording below changed since you agreed, so nothing new happens until you read it again.',
+  not_loaded: 'The face detector did not load when Tessera started (see its log); agreeing again tries once more.',
+  not_built: 'This build of Tessera has no face detector, so none runs.',
+  no_consent: 'There is no agreement on record for the face data this library holds.',
+};
+
 function when(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
 }
@@ -105,19 +113,28 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
             </p>
           ) : null}
         </div>
+      ) : status.kept ? (
+        <div className="faces-state paused">
+          <strong>Faces are paused.</strong> {PAUSED[status.paused ?? 'no_consent']}{' '}
+          {status.consent && status.paused === 'wording' ? <>You agreed on {when(status.consent.at)}. </> : null}
+          Kept meanwhile: {status.faces.toLocaleString()} {status.faces === 1 ? 'face' : 'faces'} and{' '}
+          {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'}. Nothing new is scanned,
+          no new share chooses photos by person, and agents are told nothing about people; shares you
+          already made go on as they are. Turning faces off deletes it all.
+        </div>
       ) : (
         <div className="faces-state">
           <strong>Faces are off.</strong> No face is looked for, and none is kept.
-          {status.consent && !status.consent_current ? (
-            <> The wording below changed since you agreed on {when(status.consent.at)}, so faces stay off until you read it again.</>
-          ) : null}
         </div>
       )}
 
       {deleted ? (
         <p className="faces-done">
           Deleted {deleted.faces.toLocaleString()} face {deleted.faces === 1 ? 'template' : 'templates'} and{' '}
-          {deleted.names.toLocaleString()} {deleted.names === 1 ? 'name' : 'names'}. Your photos are untouched.
+          {deleted.names.toLocaleString()} {deleted.names === 1 ? 'name' : 'names'}. Your photos are untouched.{' '}
+          {deleted.scrubbed
+            ? 'The database was rewritten, so nothing deleted is left in it.'
+            : 'Another program has the database open, so it could not be rewritten yet; Tessera finishes that the next time it starts.'}
         </p>
       ) : null}
 
@@ -143,12 +160,29 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
 
       {error ? <p className="faces-error">{error}</p> : null}
 
-      {!status.available ? (
+      {status.available && !status.on ? (
+        <div className="faces-actions">
+          <label className="faces-agree">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I have read
+            this and agree.
+          </label>
+          <button type="button" disabled={!agreed || busy} onClick={turnOn}>
+            {busy
+              ? 'Turning on — the first time downloads the models (about 39 MB)…'
+              : status.kept
+                ? 'Agree and turn faces back on'
+                : 'Turn faces on'}
+          </button>
+        </div>
+      ) : null}
+      {!status.available && !status.kept ? (
         <p className="empty">
           This build of Tessera has no face detector. Rebuild the daemon with <code>--features faces</code> to
           offer it.
         </p>
-      ) : status.on ? (
+      ) : null}
+
+      {status.on || status.kept ? (
         confirmOff ? (
           <div className="faces-actions">
             <p>
@@ -174,27 +208,17 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
               {busy ? 'Deleting…' : 'Turn off and delete'}
             </button>{' '}
             <button type="button" disabled={busy} onClick={() => setConfirmOff(false)}>
-              Keep faces on
+              {status.on ? 'Keep faces on' : 'Keep them'}
             </button>
           </div>
         ) : (
           <div className="faces-actions">
             <button type="button" onClick={() => setConfirmOff(true)}>
-              Turn faces off…
+              Turn faces off and delete…
             </button>
           </div>
         )
-      ) : (
-        <div className="faces-actions">
-          <label className="faces-agree">
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I have read
-            this and agree.
-          </label>
-          <button type="button" disabled={!agreed || busy} onClick={turnOn}>
-            {busy ? 'Turning on — the first time downloads the models (about 39 MB)…' : 'Turn faces on'}
-          </button>
-        </div>
-      )}
+      ) : null}
     </div>
   );
 }

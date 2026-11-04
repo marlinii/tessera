@@ -649,6 +649,21 @@ async fn a_space_of_someone_holds_every_confirmed_photo_of_them_and_what_members
         false
     )
     .is_err());
+    // Nor while faces are paused: a space of someone is a new use.
+    let paused = open_space(
+        store,
+        reel,
+        Some(&mom),
+        ContentLevel::Full,
+        MemoryLevel::Facts,
+        false,
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(paused.contains("paused"), "{paused}");
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
     let space = open_space(
         store,
         reel,

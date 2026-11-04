@@ -927,6 +927,65 @@ fade from it offered, "Make the album" made it, and over MCP an agent got
 nothing about people until granted, then the faded tie "Dana & Grandpa
 Lou".
 
+### 46. The consent text promised more than the code kept — done
+
+The face consent text (`docs/faces-consent.md`) was read against every
+path face data takes — tables, corrections, the agent audit log, the
+browser, the share wire, agents' tools and resources, the database file —
+and the gaps closed, each with a test:
+
+- **"Permanently deletes" did not.** Deleted rows stay in a SQLite file's
+  free space and its write-ahead log; a template deleted at withdrawal, or
+  at any re-scan before it, could be read back off disk. Withdrawal now
+  deletes with `secure_delete`, then `VACUUM`s and truncates the log; if
+  another program holds the file the rewrite is owed and finished at the
+  next open (`withdrawal_tests`: the template, the name and the box are
+  searched for in every byte on disk; the test fails with the rewrite
+  taken out). Checked on a release daemon with the real detector: 19
+  templates deleted from the paused screen, a 0-byte log, and neither a
+  template nor the name anywhere in the files.
+- **Names outlived withdrawal** in suggestion answers (their titles) and in
+  the agent audit log (`label_cluster`'s arguments). Both go now; audited
+  calls stay on the record with their arguments redacted.
+- **A page could read the People screen by DNS rebinding.** A same-origin
+  `GET` carries no `Origin`, so only the `Host` says where a request was
+  sent; it must now be loopback (`mcp::is_local_authority`).
+- **Browsers kept face crops and names on disk.** Every JSON answer and
+  every face crop is `Cache-Control: no-store`.
+- **An agent could plant a correction the owner's undo would carry out** —
+  `face:` with a `before` that files a face into a person, and with it into
+  a share. `person:`, `face:`, `faces:`, `suggestion:` and `rescue:` are
+  written only by the routes that make them
+  (`tessera_core::OWNER_ONLY_CORRECTIONS`).
+- **Leaving someone out let a photo through for a moment**, between the
+  pass storing a batch's faces and grouping them (see `docs/sharing.md`).
+- **The default name of a share of someone was the owner's name for
+  them** — which the peer sees. There is no default now; the owner writes
+  one.
+- **Agents learned about people without the face tools**: by opening a
+  person's page on the owner's screen (`navigate_to person:N` confirmed
+  they existed), and by opening an album made from a suggestion about
+  people, named for them. Both need the face grant now, and every face
+  tool, resource and people suggestion also needs faces to be on.
+- **Stale consent still served everything, and could not be withdrawn.**
+  When the wording changed, the Faces screen said "none is kept" over
+  thousands of kept templates, and offered no way to delete them — nor in
+  a build without the detector. Faces are now **paused** then: nothing
+  scanned, nothing new about people to agents, suggestions or shares; and
+  the screen says what is kept and always offers to delete it.
+- **The database was readable by others** under a permissive umask (0664
+  here). It is created owner-only, and tightened when found otherwise,
+  with its log and index; the default data folder is 0700.
+
+The text itself now says what the code does that it did not: photos others
+add are scanned; leaving someone out can miss a face; agents granted people
+see names and who is in what, and what they read goes wherever the agent
+runs; an agent with the owner's browser, terminal or files sees what they
+see; backups copy the database; what withdrawal deletes, and what it does
+not (albums made from suggestions, share names the owner wrote); and what
+"paused" means. Its version changed with it, so nobody's earlier agreement
+covers it.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

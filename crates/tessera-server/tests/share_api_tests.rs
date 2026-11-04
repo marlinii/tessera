@@ -983,16 +983,34 @@ async fn a_space_of_someone_through_the_api() {
     let (_, people) = call(&owner, "GET", "/api/share/people", None).await;
     let key = people["people"][0]["key"].as_str().unwrap().to_string();
 
-    // A space of him, in a new album named for him.
-    let (status, made) = call(
-        &owner,
-        "POST",
-        "/api/share/spaces",
-        Some(
-            json!({ "name": "Grandpa", "person": key, "content": "thumbnails", "memory": "none" }),
-        ),
-    )
-    .await;
+    // A space of him, in a new album named for him — a new use of the face
+    // layer, so only once the owner has agreed to the consent as it reads
+    // now.
+    let make = || {
+        call(
+            &owner,
+            "POST",
+            "/api/share/spaces",
+            Some(
+                json!({ "name": "Grandpa", "person": key, "content": "thumbnails", "memory": "none" }),
+            ),
+        )
+    };
+    let (status, refused) = make().await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+    assert!(refused.to_string().contains("paused"), "{refused}");
+    assert!(
+        !store
+            .list_albums()
+            .unwrap()
+            .iter()
+            .any(|a| a.name == "Grandpa"),
+        "a refused space leaves no album behind"
+    );
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
+    let (status, made) = make().await;
     assert_eq!(status, StatusCode::OK, "{made}");
     let space = made["space"].as_i64().unwrap();
     let (status, joined) = call(

@@ -45,6 +45,30 @@ pub fn default_data_dir() -> PathBuf {
     data_dir_from(|k| std::env::var_os(k))
 }
 
+/// Make the library's data directory, readable only by this user: it holds
+/// the database, whose face templates are its owner's alone (Design Law
+/// 7). One that already exists and that others could read is closed to
+/// them too — it is Tessera's own directory, not one the owner shares.
+pub fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        let mode = std::fs::metadata(dir)?.permissions().mode();
+        if mode & 0o077 != 0 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode & 0o700))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
 fn data_dir_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
     let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if let Some(dir) = set("TESSERA_DATA") {

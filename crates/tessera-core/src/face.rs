@@ -122,6 +122,35 @@ pub struct FaceConsent {
     pub at: crate::model::Timestamp,
 }
 
+/// The consent text, exactly as the owner reads it before turning faces on
+/// (Design Law 7). It lives in `docs/faces-consent.md`, so its wording can
+/// be read and changed without touching code.
+pub const CONSENT_TEXT: &str = include_str!("../../../docs/faces-consent.md");
+
+/// The version of [`CONSENT_TEXT`]: the first 16 hex digits of its BLAKE3
+/// hash. Changing a word changes it, and the owner is asked again.
+pub fn consent_version() -> String {
+    blake3::hash(CONSENT_TEXT.as_bytes()).to_hex()[..16].to_string()
+}
+
+/// Whether a recorded consent covers the wording as it reads now.
+pub fn consent_current(consent: Option<&FaceConsent>) -> bool {
+    consent.is_some_and(|c| c.version == consent_version())
+}
+
+/// Whether the face layer may be put to a new use: told to an agent,
+/// offered as a suggestion, or used to choose photos for a new share or
+/// space. Only while the owner's agreement on record is to the wording as
+/// it reads now — an agreement to other words covers what those words
+/// said, which this build cannot know.
+///
+/// While it is not, faces are *paused*: nothing is scanned, and the face
+/// layer serves only the owner's own screen, the shares they already made,
+/// and holding photos back. Turning faces off deletes it all, at any time.
+pub fn faces_permitted<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
+    Ok(consent_current(store.face_consent()?.as_ref()))
+}
+
 /// What withdrawing consent destroyed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
 pub struct FacesForgotten {
@@ -129,6 +158,11 @@ pub struct FacesForgotten {
     pub faces: u64,
     /// Names given to people.
     pub names: u64,
+    /// The database was rewritten afterwards, so nothing deleted is left in
+    /// its free space or its write-ahead log. When something else held the
+    /// database open and this could not finish, it is finished the next
+    /// time the library opens.
+    pub scrubbed: bool,
 }
 
 /// The circles (spec §10.3): who is photographed, and who with whom, year by

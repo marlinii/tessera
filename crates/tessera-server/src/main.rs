@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(db) => db.clone(),
         None => {
             let dir = tessera_core::config::default_data_dir();
-            std::fs::create_dir_all(&dir)?;
+            tessera_core::config::create_private_dir(&dir)?;
             dir.join("tessera.db").to_string_lossy().into_owned()
         }
     };

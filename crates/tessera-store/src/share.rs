@@ -188,13 +188,17 @@ fn selection_sql(
             conds.push(matches(!sel.unconfirmed));
         } else {
             // Fails closed: any match, confirmed or not; every photo the face
-            // pass has not looked at yet, since it may show them; and, when
-            // the key is gone — faces turned off —
-            // everything, because nothing can say who is in what any more.
+            // pass has not looked at yet, since it may show them; every
+            // photo with a face found but not yet told apart — the pass
+            // stores a batch's faces before it groups them, and until then
+            // a face of theirs belongs to nobody; and, when the key is gone
+            // — faces turned off — everything, because nothing can say who
+            // is in what any more.
             args.push(Value::Text(key.clone()));
             args.push(Value::Text(key.clone()));
             conds.push(format!(
                 "({} OR NOT EXISTS (SELECT 1 FROM face_scan s WHERE s.photo_id = p.id)
+                    OR p.id IN (SELECT u.photo_id FROM face u WHERE u.cluster_id IS NULL)
                     OR NOT EXISTS (SELECT 1 FROM person_key k WHERE k.key = ?))",
                 matches(false)
             ));
