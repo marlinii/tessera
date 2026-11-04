@@ -58,11 +58,16 @@ SETTINGS (environment variables, all optional)
     TESSERA_HUB_NAME   what other hubs see this one called
     TESSERA_RELAY      the relay to leave shares on while this is off
     TESSERA_FACE_KEY_FILE  where the face key lives, with no keychain
+    TESSERA_NAT_RELAYS iroh relays (URLs, comma-separated) to carry live
+                       connections your router will not let through —
+                       yours, or ones you choose; none by default
 
 SHARING
     Sharing with other Tessera hubs goes peer to peer over iroh, end to end
-    encrypted; relays only ever carry ciphertext. Nothing is shared until
-    you share it, one album with one paired hub at a time.
+    encrypted, with no server of anyone's in the middle: hubs find each
+    other through the BitTorrent DHT and the local network, and connect
+    directly. Nothing is shared until you share it, with one paired hub at
+    a time.
 
     So that peers can look through your shares (and add to them) while
     this computer is off, run a relay on a machine that stays on:

@@ -67,8 +67,14 @@ impl RelayError {
 /// Which network to join.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Network {
-    /// The internet: iroh's relays and address lookup, so anyone can be
-    /// found by key from anywhere. Those relays only ever forward ciphertext.
+    /// The internet, with nobody's server in the middle. A hub is found by
+    /// its key through the BitTorrent Mainline DHT — millions of nodes, run
+    /// by no one — and, on the same local network, by mDNS; it is dialled
+    /// directly, the router opening a port where it will (UPnP, NAT-PMP,
+    /// PCP). A relay that carries a connection two routers will not let
+    /// through is used only when the owner names one, in
+    /// `TESSERA_NAT_RELAYS`: their own, or one they chose. Tessera ships
+    /// with none, and no company's servers are asked anything.
     Internet,
     /// This machine only, no relays, no lookup: for tests and for several
     /// hubs on one box. Everyone must be dialled by an address they gave.
@@ -78,7 +84,16 @@ pub enum Network {
 /// An iroh endpoint for `key` on `network`, not yet answering anything.
 pub async fn bind(key: SecretKey, network: Network) -> Result<Endpoint, RelayError> {
     match network {
-        Network::Internet => Endpoint::builder(presets::N0).secret_key(key).bind().await,
+        Network::Internet => {
+            let mut builder = Endpoint::builder(presets::Minimal)
+                .secret_key(key)
+                .address_lookup(iroh_mainline_address_lookup::DhtAddressLookup::builder())
+                .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
+            if let Some(relays) = nat_relays()? {
+                builder = builder.relay_mode(iroh::RelayMode::Custom(relays));
+            }
+            builder.bind().await
+        }
         Network::Loopback => {
             Endpoint::builder(presets::Minimal)
                 .secret_key(key)
@@ -89,6 +104,32 @@ pub async fn bind(key: SecretKey, network: Network) -> Result<Endpoint, RelayErr
         }
     }
     .map_err(RelayError::transport)
+}
+
+/// The relays the owner named to carry connections routers will not let
+/// through (`TESSERA_NAT_RELAYS`: iroh relay URLs, separated by commas) —
+/// none unless they did.
+pub fn nat_relays() -> Result<Option<iroh::RelayMap>, RelayError> {
+    let Some(list) = std::env::var("TESSERA_NAT_RELAYS")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    else {
+        return Ok(None);
+    };
+    parse_relays(&list).map(Some)
+}
+
+fn parse_relays(list: &str) -> Result<iroh::RelayMap, RelayError> {
+    let urls = list
+        .split(',')
+        .map(str::trim)
+        .filter(|u| !u.is_empty())
+        .map(|u| {
+            u.parse::<iroh::RelayUrl>()
+                .map_err(|e| RelayError::Transport(format!("TESSERA_NAT_RELAYS: {u}: {e}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(urls.into_iter().collect())
 }
 
 /// A secret key from `path`, made on first use and written owner-read-only.
@@ -631,5 +672,18 @@ impl Mailbox {
             reply["used"].as_u64().unwrap_or(0),
             reply["quota"].as_u64().unwrap_or(0),
         ))
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+
+    #[test]
+    fn relays_are_only_the_ones_the_owner_names() {
+        let map = parse_relays("https://relay.example.org, https://other.example.net/").unwrap();
+        assert_eq!(map.len(), 2);
+        assert!(parse_relays("not a url").is_err());
+        assert_eq!(parse_relays(" , ").unwrap().len(), 0);
     }
 }

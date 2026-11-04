@@ -378,6 +378,38 @@ request to anywhere — named `<space> story.html`. The owner's tells only
 what members see (nothing vaulted or sensitive). On the Sharing screen it is
 **Story** on a space's card and **Tell its story** under a space one is in.
 
+## No one in the middle
+
+Tessera is decentralized by design: no server of the project's, and none of
+a company's, is needed for hubs to find each other, connect, or share.
+
+- **Finding a hub by its key** goes through the BitTorrent Mainline DHT —
+  millions of nodes, run by no one — where each hub publishes its signed
+  address record, and through mDNS on the local network
+  (`iroh-mainline-address-lookup`, `iroh-mdns-address-lookup`;
+  `tessera_relay::bind`). An invite carries the addresses it was made at
+  too, so pairing needs neither.
+- **Connecting** is direct: hub to hub over QUIC, the router asked to open
+  a port where it will (UPnP, NAT-PMP, PCP). Two hubs that are both behind
+  routers that will not open one cannot reach each other live; a share
+  still reaches its peer through a relay (next).
+- **While one side is off**, shares wait, sealed, on a relay an owner runs
+  themselves (`tessera relay`, on any machine that stays on and can be
+  reached) — or a friend's: a relay reads nothing it keeps.
+- **Relays for crossing routers** (iroh relays, which carry a live
+  connection two routers will not let through) are used only when the owner
+  names them, in `TESSERA_NAT_RELAYS` — their own, or one they chose.
+  Tessera ships with none.
+
+Until 2026-11-03 the internet mode used iroh's `N0` preset: Number 0's DNS
+server for finding hubs and Number 0's relay servers for crossing routers.
+They forwarded only ciphertext, but they saw which hubs were online and who
+dialled whom, and live sharing across routers depended on them. Checked
+after the change, with two release daemons and a release relay on the
+internet setting: the hubs paired and shared live, the owner reached the
+relay knowing only its key, and neither daemon held a single TCP connection
+— no relay socket, no lookup request — only its QUIC sockets and mDNS.
+
 ## The wire
 
 ALPN `tessera/share/1`. One request per bidirectional stream: a JSON header
@@ -506,8 +538,15 @@ for byte.
   import and preview together. Answering first would save a fraction of
   that and leave the sender guessing. One made while the owner is offline
   is queued in its inbox instead.
-- **One relay per hub.** The spec's project-hosted relays (the Together
-  tier) and relay fail-over are not built; any self-hosted relay works.
+- **One relay per hub.** A hub leaves its shares on one relay; fail-over
+  to a second is not built. There are no project-hosted relays — by design
+  (see *No one in the middle*), not for want of building them.
+- **Two hubs behind closed routers meet only through a relay.** With no
+  third party's relay in the middle, two hubs whose routers will not open a
+  port cannot connect live; they share through the owner's mailbox relay,
+  or live through an iroh relay one of them names. A Tessera relay that
+  also carried live connections would make the one machine an owner runs
+  do both — it would need a name and a TLS certificate, and is not built.
 - **Rotation does not reseal what is already there.** Photos sealed under an
   old epoch stay under it; a revoked peer that kept those keys and colludes
   with the relay could read photos it had access to anyway.
@@ -535,8 +574,8 @@ for byte.
   story from everyone's photos of them, but a story never says who else is
   in a photo: names stay on the owner's side.
 - **On loopback, a restarted hub is found by a new invite.** On the
-  internet a hub is dialled by its key and discovery finds where it is
-  now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub
+  internet a hub is dialled by its key and the DHT, or mDNS nearby, says
+  where it is now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub
   binds a new port: its peers cannot reach it until it sends a fresh
   invite. Redeeming that from a hub already paired is not refused — it
   refreshes the address on both sides, at once, without waiting out the
