@@ -10,8 +10,9 @@
 #   tessera log        follow its log
 #   tessera mcp [--agent NAME]
 #                      speak MCP over stdio, for an agent harness
-#   tessera token      print the login token, for an agent harness that
-#                      speaks MCP over HTTP (send it as Authorization: Bearer)
+#   tessera token      print the owner's login token, for your own scripts
+#                      (Authorization: Bearer). It opens everything: give an
+#                      agent its own sign-in on the Agents screen instead
 #   tessera relay [--quota-gb N] [--owners FILE]
 #                      run a relay: a mailbox that keeps your shares, sealed,
 #                      for peers while this computer is off. Run it on a

@@ -1043,6 +1043,28 @@ pass the token. And another account cannot be told apart on a system
 without `/proc/net/tcp` (macOS, Windows), where the login alone keeps it
 out.
 
+### 49. One login token let any agent be any agent — done
+
+With #48 every HTTP agent signed in with the owner's one token and named
+itself in `X-Tessera-Agent` — so a harness given the token could call
+itself whichever agent the owner had granted the face tools. Each agent
+now has a sign-in of its own, made on the Agents screen and shown once
+(`POST /api/mcp/tokens`; migration **0033** keeps a BLAKE3 hash, never
+the token). A token makes a harness *that* agent: naming another in the
+header is refused, as is using another agent's session; it reaches `/mcp`
+only — the rest of the API is the owner's screen, with no grants of its
+own; and signing it out locks it out from the next request. The owner's
+token still opens everything, for their own scripts. Checked:
+`login_tests::an_agent_signed_in_as_itself_cannot_borrow_another_agents_grants`,
+and on a release daemon: the sign-in made from the Agents screen in
+headless Chrome, then over HTTP refused on `/api/people` (403) and as
+another name (403), connected as itself, absent from the database file,
+and refused after sign-out (401).
+
+The consent text gained the sentence the owner approved — "Templates are
+stored encrypted, with their key in your system keychain, which turning
+faces off destroys." — so its version changed and it is agreed to again.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

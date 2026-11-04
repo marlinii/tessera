@@ -102,6 +102,9 @@ const MIGRATIONS: &[&str] = &[
     // v32 — the photograph inside a screenshot, and what the owner made of
     //       it (§10.4).
     include_str!("sql/0032_rescued_from_screenshots.sql"),
+    // v33 — each agent's own sign-in for MCP over HTTP, kept as a hash
+    //       (§8).
+    include_str!("sql/0033_agent_tokens.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

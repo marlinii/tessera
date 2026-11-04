@@ -187,3 +187,42 @@ fn map_audit(row: &rusqlite::Row) -> rusqlite::Result<AuditEntry> {
         created_at: Timestamp(row.get(6)?),
     })
 }
+
+/// Each agent's own sign-in for MCP over HTTP — kept as a hash of its
+/// token, never the token (migration 0033).
+impl SqliteStore {
+    /// Give `agent` a sign-in: the hash of its new token, replacing any
+    /// it had.
+    pub fn issue_agent_token(&self, agent: &str, token_hash: &str) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO agent_token (agent, token_hash, created_at)
+             VALUES (?1, ?2, ?3)",
+            rusqlite::params![agent, token_hash, Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    /// Take `agent`'s sign-in away. Whether it had one.
+    pub fn revoke_agent_token(&self, agent: &str) -> Result<bool> {
+        let conn = self.lock();
+        conn.execute("DELETE FROM agent_token WHERE agent = ?1", [agent])
+            .map(|n| n > 0)
+            .map_err(Error::storage)
+    }
+
+    /// Every agent with a sign-in: its name, its token's hash, and when the
+    /// token was made.
+    pub fn agent_tokens(&self) -> Result<Vec<(String, String, Timestamp)>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT agent, token_hash, created_at FROM agent_token ORDER BY agent")
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, Timestamp(r.get(2)?))))
+            .map_err(Error::storage)?;
+        rows.collect::<rusqlite::Result<_>>()
+            .map_err(Error::storage)
+    }
+}

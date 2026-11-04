@@ -24,6 +24,7 @@
 //! `/api/health` says only that the daemon is up; `/api/login` and
 //! `/api/logout` sign in and out.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -51,6 +52,27 @@ struct Inner {
     code_file: Option<PathBuf>,
     cookie: String,
     same_user: bool,
+    /// Each agent's sign-in: its token's hash, to the agent it names.
+    agents: std::sync::RwLock<HashMap<String, String>>,
+}
+
+/// Who a request is signed in as.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Who {
+    /// The owner: the app in their browser, or the token from `api.token`.
+    Owner,
+    /// An agent, by its own token: it is this agent, whatever it calls
+    /// itself, and it reaches `/mcp` only.
+    Agent(String),
+}
+
+/// Put on every signed-in request, for the handlers that need to know.
+#[derive(Clone, Debug)]
+pub struct SignedInAs(pub Who);
+
+/// The hash an agent's token is known by: BLAKE3, hex.
+pub fn token_hash(token: &str) -> String {
+    tessera_index::hash::content_hash_bytes(token.as_bytes()).to_hex()
 }
 
 /// 32 random bytes as hex.
@@ -107,6 +129,7 @@ impl Login {
             code_file: Some(dir.join("login.code")),
             cookie: format!("tessera_{port}"),
             same_user: same_user_checkable(),
+            agents: Default::default(),
         }));
         login.next_code()?;
         Ok(login)
@@ -121,6 +144,7 @@ impl Login {
             code_file: None,
             cookie: "tessera_test".into(),
             same_user: false,
+            agents: Default::default(),
         }))
     }
 
@@ -132,6 +156,13 @@ impl Login {
             code_file: self.0.code_file.clone(),
             cookie: self.0.cookie.clone(),
             same_user: same_user_checkable(),
+            agents: std::sync::RwLock::new(
+                self.0
+                    .agents
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone(),
+            ),
         };
         Login(Arc::new(inner))
     }
@@ -173,22 +204,67 @@ impl Login {
         ok
     }
 
-    /// Whether a request carries the token, by header or cookie.
-    fn signed_in(&self, headers: &HeaderMap) -> bool {
+    /// Know these agents' sign-ins: `(agent, token hash)`, as the store
+    /// keeps them.
+    pub fn know_agents(&self, tokens: impl IntoIterator<Item = (String, String)>) {
+        let mut agents = self.0.agents.write().unwrap_or_else(|e| e.into_inner());
+        agents.clear();
+        for (agent, hash) in tokens {
+            agents.insert(hash, agent);
+        }
+    }
+
+    /// A new sign-in for `agent`, replacing any it had: the token, to hand
+    /// to its harness once, and its hash, for the store to keep.
+    pub fn issue_agent(&self, agent: &str) -> std::io::Result<(Zeroizing<String>, String)> {
+        let token = random_hex(32)?;
+        let hash = token_hash(&token);
+        let mut agents = self.0.agents.write().unwrap_or_else(|e| e.into_inner());
+        agents.retain(|_, a| a != agent);
+        agents.insert(hash.clone(), agent.to_string());
+        Ok((token, hash))
+    }
+
+    /// Take `agent`'s sign-in away.
+    pub fn revoke_agent(&self, agent: &str) {
+        self.0
+            .agents
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|_, a| a != agent);
+    }
+
+    /// Who a request is signed in as, by header or cookie — if anyone.
+    pub fn who(&self, headers: &HeaderMap) -> Option<Who> {
         let token = self.0.token.as_str();
         let bearer = headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .is_some_and(|t| same(t.trim(), token));
-        bearer
-            || headers
-                .get_all(header::COOKIE)
-                .iter()
-                .filter_map(|v| v.to_str().ok())
-                .flat_map(|v| v.split(';'))
-                .filter_map(|c| c.trim().split_once('='))
-                .any(|(name, value)| name == self.0.cookie && same(value, token))
+            .map(str::trim);
+        if let Some(b) = bearer {
+            if same(b, token) {
+                return Some(Who::Owner);
+            }
+            let agents = self.0.agents.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(agent) = agents.get(&token_hash(b)) {
+                return Some(Who::Agent(agent.clone()));
+            }
+        }
+        let cookie = headers
+            .get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .filter_map(|c| c.trim().split_once('='))
+            .any(|(name, value)| name == self.0.cookie && same(value, token));
+        cookie.then_some(Who::Owner)
+    }
+
+    /// Whether a request carries the owner's token, by header or cookie.
+    #[cfg(test)]
+    fn signed_in(&self, headers: &HeaderMap) -> bool {
+        self.who(headers) == Some(Who::Owner)
     }
 
     fn cookie(&self, value: &str, max_age: u64) -> String {
@@ -304,7 +380,7 @@ fn refuse(status: StatusCode, message: &str) -> Response {
 }
 
 /// The lock on the API (see the module docs).
-pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
+pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
     let Some(login) = st.login.as_ref() else {
         return next.run(req).await;
     };
@@ -323,11 +399,26 @@ pub async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Resp
             );
         }
     }
-    if guarded(req.uri().path()) && !login.signed_in(req.headers()) {
-        return refuse(
-            StatusCode::UNAUTHORIZED,
-            "sign in: open Tessera from its menu, or run `tessera open`",
-        );
+    let path = req.uri().path();
+    if guarded(path) {
+        let mcp = path == "/mcp" || path.starts_with("/mcp/");
+        match login.who(req.headers()) {
+            None => {
+                return refuse(
+                    StatusCode::UNAUTHORIZED,
+                    "sign in: open Tessera from its menu, or run `tessera open`",
+                )
+            }
+            // The rest of the API is the owner's own screen, with no
+            // grants of its own: an agent's way in is MCP, where every
+            // grant holds.
+            Some(Who::Agent(_)) if !mcp => {
+                return refuse(StatusCode::FORBIDDEN, "an agent's sign-in opens /mcp only");
+            }
+            Some(who) => {
+                req.extensions_mut().insert(SignedInAs(who));
+            }
+        }
     }
     next.run(req).await
 }

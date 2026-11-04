@@ -152,6 +152,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|(_, p)| p.parse::<u16>().ok())
         .unwrap_or(4321);
     let login = tessera_server::login::Login::open(&library_root, port)?;
+    login.know_agents(
+        state
+            .store
+            .agent_tokens()?
+            .into_iter()
+            .map(|(agent, hash, _)| (agent, hash)),
+    );
     let same_user = login.same_user();
     let state = state.with_login(login);
 
@@ -261,9 +268,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         library_root.join("login.code").display()
     );
     eprintln!(
-        "  MCP (streamable HTTP): http://{addr}/mcp  — name your agent with the X-Tessera-Agent \
-         header, and sign it in with `Authorization: Bearer <the token in {}>`",
-        library_root.join("api.token").display()
+        "  MCP (streamable HTTP): http://{addr}/mcp  — give each agent its own sign-in on \
+         the Agents screen, sent as `Authorization: Bearer <token>`"
     );
     if !same_user {
         eprintln!(

@@ -261,6 +261,14 @@ export const api = {
   // The owner's control surface over connected agents (spec §8, §8.7).
   mcpTools: (): Promise<{ tools: ToolInfo[] }> => getJson('/api/mcp/tools'),
   mcpAgents: (): Promise<{ agents: AgentInfo[] }> => getJson('/api/mcp/agents'),
+  /** Agents with a sign-in of their own for MCP over HTTP — names, never tokens. */
+  agentSignIns: (): Promise<{ tokens: { agent: string; created_at: number }[] }> =>
+    getJson('/api/mcp/tokens'),
+  /** A new sign-in for an agent: its token, shown this once. */
+  signAgentIn: (agent: string): Promise<{ agent: string; token: string }> =>
+    sendJson('POST', '/api/mcp/tokens', { agent }),
+  signAgentOut: (agent: string): Promise<{ revoked: boolean }> =>
+    sendJson('DELETE', `/api/mcp/tokens/${encodeURIComponent(agent)}`),
   mcpGrants: (agent: string): Promise<{ grants: GrantInfo[] }> =>
     getJson(`/api/mcp/grants/${encodeURIComponent(agent)}`),
   setGrant: (agent: string, tool: string, allowed: boolean): Promise<{ status: string }> =>
