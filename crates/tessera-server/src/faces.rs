@@ -15,25 +15,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tessera_core::{FaceConsent, FaceStore, ShareStore};
+use tessera_core::{consent_current, consent_version, FaceStore, ShareStore, CONSENT_TEXT};
 
 use crate::share_api::{blocking, ApiResult, ShareApiError};
 use crate::state::AppState;
-
-/// The consent text, exactly as shown.
-pub const CONSENT_TEXT: &str = include_str!("../../../docs/faces-consent.md");
-
-/// The version of [`CONSENT_TEXT`]: the first 16 hex digits of its hash.
-pub fn consent_version() -> String {
-    tessera_index::hash::content_hash_bytes(CONSENT_TEXT.as_bytes()).to_hex()[..16].to_string()
-}
-
-/// Whether a recorded consent covers the text as it reads now.
-fn current(consent: &Option<FaceConsent>) -> bool {
-    consent
-        .as_ref()
-        .is_some_and(|c| c.version == consent_version())
-}
 
 /// At start: if the owner has consented to this wording and this build can
 /// detect faces, load the detector. A failure leaves faces off and says why;
@@ -43,7 +28,7 @@ pub fn resume(st: &AppState) {
         return;
     };
     match st.store.face_consent() {
-        Ok(consent) if current(&consent) => {
+        Ok(consent) if consent_current(consent.as_ref()) => {
             eprintln!("loading the face detector (you turned faces on)…");
             match loader() {
                 Ok(detector) => st.set_face_detector(Some(detector)),
@@ -51,8 +36,8 @@ pub fn resume(st: &AppState) {
             }
         }
         Ok(Some(_)) => eprintln!(
-            "  faces are off: the consent wording changed since you agreed — \
-             open Faces in the app to read it again"
+            "  faces are paused: the consent wording changed since you agreed — \
+             open Faces in the app to read it again, or to turn faces off"
         ),
         _ => {}
     }
@@ -82,23 +67,46 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
             taking_in += 1;
         }
     }
+    let faces = st.store.face_count()?;
+    let people = st.store.list_people()?.len();
+    let current = consent_current(consent.as_ref());
+    // Kept but not running: the owner can always delete what is kept,
+    // whatever stopped the detector — new wording, a model that did not
+    // load, a build without one.
+    let paused = if detector.is_some() {
+        None
+    } else if consent.is_some() && !current {
+        Some("wording")
+    } else if consent.is_some() {
+        Some(if st.face_loader.is_some() {
+            "not_loaded"
+        } else {
+            "not_built"
+        })
+    } else if faces > 0 || people > 0 {
+        Some("no_consent")
+    } else {
+        None
+    };
     Ok(json!({
         "available": st.face_loader.is_some(),
         "on": detector.is_some(),
+        "paused": paused,
+        "kept": consent.is_some() || faces > 0 || people > 0,
         "provider": detector.as_ref().map(|d| d.provider().to_string()),
         "stand_in": detector.as_ref().map(|d| tessera_ai::is_stand_in(d.provider())),
         "consent": consent,
-        "consent_current": current(&consent),
+        "consent_current": current,
         "text": CONSENT_TEXT,
         "version": consent_version(),
-        "faces": st.store.face_count()?,
+        "faces": faces,
         // Faces carried from an earlier detector: waiting for this one to
         // reach their photos, or not found by it.
         "earlier": match &detector {
             Some(d) => st.store.earlier_faces(d.pass_version())?,
             None => tessera_core::EarlierFaces::default(),
         },
-        "people": st.store.list_people()?.len(),
+        "people": people,
         "person_shares": { "taking_in": taking_in, "leaving_out": leaving_out },
     }))
 }

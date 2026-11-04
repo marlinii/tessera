@@ -67,8 +67,11 @@ where
         }
     }
     // People only exist as a resource when the (opt-in) face pass produced
-    // clusters; an empty catalog entry would advertise a disabled feature.
-    if store.list_people().map(|p| !p.is_empty()).unwrap_or(false) {
+    // clusters and faces are on; an empty catalog entry would advertise a
+    // disabled feature.
+    if tessera_core::faces_permitted(store).unwrap_or(false)
+        && store.list_people().map(|p| !p.is_empty()).unwrap_or(false)
+    {
         out.push(json!({
             "uri": "memory://people",
             "name": "People",
@@ -88,7 +91,7 @@ where
         "memory://overview" => overview(store),
         "memory://places" => places(store),
         "memory://events/recent" => recent_events(store),
-        "memory://people" => people(store),
+        "memory://people" => crate::tools::faces_on(store).and_then(|()| people(store)),
         u => match u.strip_prefix("memory://timeline/") {
             Some(year) => timeline(store, year),
             None => Err(ToolError::Failed(format!("unknown resource: {uri}"))),

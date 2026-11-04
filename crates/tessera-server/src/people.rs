@@ -177,6 +177,14 @@ async fn crop(State(st): State<AppState>, Path(face): Path<i64>) -> ApiResult<Re
     .await?;
     match bytes {
         None => Err(ShareApiError::NotFound(format!("face {face}"))),
-        Some(bytes) => Ok(([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response()),
+        // A face is never kept by the browser (see `api::no_store`).
+        Some(bytes) => Ok((
+            [
+                (header::CONTENT_TYPE, "image/jpeg"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            bytes,
+        )
+            .into_response()),
     }
 }

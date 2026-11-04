@@ -26,7 +26,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if let Some(dir) = std::path::Path::new(&db).parent() {
-        std::fs::create_dir_all(dir)?;
+        if dir == tessera_core::config::default_data_dir() {
+            tessera_core::config::create_private_dir(dir)?;
+        } else {
+            std::fs::create_dir_all(dir)?;
+        }
     }
     let store = SqliteStore::open(&db)?;
     // Logs go to stderr: stdout is the protocol channel.

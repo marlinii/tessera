@@ -309,29 +309,51 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Reject requests carrying a non-local `Origin`.
+/// Reject requests carrying a non-local `Origin` or `Host`.
 ///
 /// A browser attaches `Origin` to cross-site requests, so this is what stops
 /// a page on the open web from driving the daemon through the owner's own
 /// machine. Requests with no `Origin` — agent harnesses, `curl`, the Tauri
 /// shell on some platforms — are ordinary local clients and pass through.
+///
+/// `Host` closes the other way in: DNS rebinding. A page at a name its
+/// owner points at 127.0.0.1 is *same-origin* with the daemon as far as the
+/// browser knows, and a same-origin `GET` carries no `Origin` at all — so
+/// without this it could read the People screen's names and face crops.
+/// Every browser request names the host it was sent to, and a page served
+/// from somewhere else names that somewhere else.
 pub async fn guard_origin(req: Request, next: Next) -> Response {
-    if let Some(origin) = req
-        .headers()
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-    {
-        if !is_local_origin(origin) {
-            return (
-                StatusCode::FORBIDDEN,
-                Json(json!({
-                    "error": format!("origin {origin} is not local to this hub"),
-                })),
-            )
-                .into_response();
+    let refuse =
+        |what: String| (StatusCode::FORBIDDEN, Json(json!({ "error": what }))).into_response();
+    if let Some(host) = req.headers().get(header::HOST) {
+        match host.to_str() {
+            Ok(h) if is_local_host(h) => {}
+            _ => {
+                return refuse(format!(
+                    "host {} is not this hub",
+                    String::from_utf8_lossy(host.as_bytes())
+                ))
+            }
+        }
+    }
+    if let Some(origin) = req.headers().get(header::ORIGIN) {
+        match origin.to_str() {
+            Ok(o) if is_local_origin(o) => {}
+            _ => {
+                return refuse(format!(
+                    "origin {} is not local to this hub",
+                    String::from_utf8_lossy(origin.as_bytes())
+                ))
+            }
         }
     }
     next.run(req).await
+}
+
+/// Whether a `Host` header names this machine: a loopback name or address,
+/// with any port.
+fn is_local_host(host: &str) -> bool {
+    is_local_authority(host)
 }
 
 /// Whether an `Origin` belongs to this machine: loopback over http(s), or the
@@ -340,21 +362,43 @@ fn is_local_origin(origin: &str) -> bool {
     let Some((scheme, rest)) = origin.split_once("://") else {
         return false;
     };
-    if !matches!(scheme, "http" | "https" | "tauri") {
-        return false;
-    }
-    // Strip any port, then the brackets around an IPv6 literal.
-    let host = match rest.rfind(':') {
-        Some(i) if !rest[i..].contains(']') => &rest[..i],
-        _ => rest,
+    matches!(scheme, "http" | "https" | "tauri") && is_local_authority(rest)
+}
+
+/// `host[:port]`, where the host is loopback — `localhost`, the Tauri
+/// shell's `tauri.localhost`, `::1` in brackets, or `127.x.x.x` — and the
+/// port, when there is one, is a number. Anything else, refused.
+fn is_local_authority(authority: &str) -> bool {
+    let (host, port) = if let Some(v6) = authority.strip_prefix('[') {
+        match v6.split_once(']') {
+            Some((host, "")) => (host, None),
+            Some((host, rest)) => match rest.strip_prefix(':') {
+                Some(port) => (host, Some(port)),
+                None => return false,
+            },
+            None => return false,
+        }
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        }
     };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host == "localhost"
-        || host == "tauri.localhost"
-        || host == "::1"
-        || host.strip_prefix("127.").is_some_and(|rest| {
-            rest.split('.').count() == 3 && rest.split('.').all(|o| o.parse::<u8>().is_ok())
-        })
+    if let Some(port) = port {
+        if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+    }
+    let v6 = authority.starts_with('[');
+    match host {
+        "::1" => v6,
+        "localhost" | "tauri.localhost" => !v6,
+        _ => {
+            !v6 && host.strip_prefix("127.").is_some_and(|rest| {
+                rest.split('.').count() == 3 && rest.split('.').all(|o| o.parse::<u8>().is_ok())
+            })
+        }
+    }
 }
 
 /// The request named a session the daemon does not have. Per the transport
@@ -526,6 +570,29 @@ pub async fn list_sessions(State(st): State<AppState>) -> Json<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_hosts_only() {
+        for ok in [
+            "127.0.0.1:4321",
+            "localhost:4321",
+            "localhost",
+            "[::1]:4321",
+            "tauri.localhost",
+        ] {
+            assert!(is_local_host(ok), "should allow {ok}");
+        }
+        for bad in [
+            "attacker.example:4321",
+            "localhost.attacker.example",
+            "127.0.0.1.nip.io:4321",
+            "192.168.1.5:4321",
+            "",
+            "127.0.0.1:4321/evil",
+        ] {
+            assert!(!is_local_host(bad), "should refuse {bad}");
+        }
+    }
 
     #[test]
     fn local_origins_only() {

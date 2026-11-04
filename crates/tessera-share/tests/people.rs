@@ -153,15 +153,41 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
         ..Selection::default()
     };
 
-    // --- "Photos of Mom", named after her unless the owner says otherwise.
-    let moms = share_of(
-        Scope {
-            include: vec![person(&mom.key)],
-            exclude: vec![],
-        },
-        None,
+    // --- "Photos of Mom". Taking someone in is a new use of the face
+    //     layer: not while faces are paused — no agreement on record to the
+    //     consent as it reads now.
+    let of_mom = |name: Option<&str>| {
+        grant(
+            store,
+            Grant {
+                name: name.map(str::to_string),
+                scope: Scope {
+                    include: vec![person(&mom.key)],
+                    exclude: vec![],
+                },
+                landing: None,
+                peer: family_seen.id,
+                role: Role::View,
+                content: ContentLevel::Full,
+                memory: MemoryLevel::Rich,
+                agents: false,
+            },
+        )
+    };
+    let paused = of_mom(Some("Mom")).unwrap_err().to_string();
+    assert!(paused.contains("paused"), "{paused}");
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
+    // And never called by the owner's name for her unless they write it:
+    // the peer sees a share's name.
+    let unnamed = of_mom(None).unwrap_err().to_string();
+    assert!(unnamed.contains("name this share"), "{unnamed}");
+    let moms = of_mom(Some("Photos of Mum")).unwrap();
+    assert_eq!(
+        store.get_share(moms).unwrap().unwrap().name,
+        "Photos of Mum"
     );
-    assert_eq!(store.get_share(moms).unwrap().unwrap().name, "Mom");
     let listed = family.hub.remote_list(&owner_seen, moms.0).await.unwrap();
     let got: Vec<&str> = listed.iter().map(|p| p.photo.as_str()).collect();
     assert_eq!(
@@ -244,6 +270,34 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
     assert!(family
         .hub
         .fetch(&owner_seen, no_kit.0, &new_hash, Size::Thumb)
+        .await
+        .is_ok());
+    // Looked at, a face found, not yet told apart — the pass stores a
+    // batch's faces before it groups them, and the face may be Kit's: it
+    // stays home until it is known to be someone else's.
+    let (fresh, fresh_hash) = photo(&owner, 50);
+    store
+        .put_faces(
+            fresh,
+            1,
+            &[NewFace {
+                bbox: "[3,4,20,20]".into(),
+                embedding: vec![2.0, 0.5],
+            }],
+        )
+        .unwrap();
+    refused(
+        family
+            .hub
+            .fetch(&owner_seen, no_kit.0, &fresh_hash, Size::Thumb)
+            .await,
+    );
+    store
+        .assign_cluster(store.faces_for(fresh).unwrap()[0].id, 1)
+        .unwrap();
+    assert!(family
+        .hub
+        .fetch(&owner_seen, no_kit.0, &fresh_hash, Size::Thumb)
         .await
         .is_ok());
 

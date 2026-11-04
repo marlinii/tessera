@@ -126,9 +126,35 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::people::routes())
         .merge(crate::rescue::routes())
         .merge(crate::suggestions::routes())
+        .layer(axum::middleware::from_fn(no_store))
         .layer(axum::middleware::from_fn(crate::mcp::guard_origin))
         .layer(CorsLayer::permissive().expose_headers(tower_http::cors::Any))
         .with_state(state)
+}
+
+/// Keep what the API says out of the browser's cache.
+///
+/// Its answers name people, list who is in which photo, and — the face
+/// crops — show their faces; a browser (or the app's web view) would
+/// otherwise keep copies on disk, outside the library, where turning faces
+/// off cannot reach them (Design Law 7). Every JSON answer, and every face
+/// crop, is marked `no-store`; photos and their thumbnails, which say
+/// nothing about who is in them, keep whatever caching their routes set.
+async fn no_store(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let face = req.uri().path().starts_with("/api/faces/");
+    let mut resp = next.run(req).await;
+    let json = resp
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.starts_with("application/json") || t.starts_with("text/event-stream"));
+    if face || json {
+        resp.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+    }
+    resp
 }
 
 // ---------------------------------------------------------------------------
@@ -1215,6 +1241,15 @@ async fn record_correction(
     State(st): State<AppState>,
     Json(req): Json<NewCorrection>,
 ) -> Result<Json<Value>, ApiError> {
+    // These are recorded by the routes that make them, which also do what
+    // they say; written here, their undo would act on something nobody
+    // asked for (see `OWNER_ONLY_CORRECTIONS`).
+    if tessera_core::owner_only_correction(&req.target) {
+        return Err(ApiError::BadRequest(format!(
+            "{} is recorded by the screen that makes it, not here",
+            req.target
+        )));
+    }
     let store = st.store.clone();
     let report = blocking(move || {
         store.record_correction(

@@ -46,9 +46,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use tessera_core::{
     AlbumId, AlbumKind, AlbumStore, AppearanceStore, CaptionStore, ContentHash, ContentLevel,
-    DecodeStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus, PhotoStore,
-    RelayStore, Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId, ShareStore,
-    SpaceId, Timestamp, VaultStore,
+    DecodeStore, FaceStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus,
+    PhotoStore, RelayStore, Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId,
+    ShareStore, SpaceId, Timestamp, VaultStore,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 
@@ -66,6 +66,7 @@ pub trait ShareLibrary:
     + JobStore
     + DecodeStore
     + VaultStore
+    + FaceStore
 {
 }
 
@@ -79,6 +80,7 @@ impl<T> ShareLibrary for T where
         + JobStore
         + DecodeStore
         + VaultStore
+        + FaceStore
 {
 }
 
@@ -828,6 +830,13 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
     for key in scope.people() {
         shareable_person(store, key)?;
     }
+    // Taking someone in is a new use of the face layer, so it waits for
+    // the owner's agreement to the wording as it reads now. Leaving someone
+    // out only ever holds photos back, and is always allowed.
+    let takes_in = scope.include.iter().any(|s| s.person.is_some());
+    if takes_in {
+        faces_agreed(store)?;
+    }
     let landing = match grant.landing {
         Some(a) if !scope.albums().any(|b| b == a) => {
             return Err(invalid(
@@ -852,6 +861,12 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         .filter(|n| !n.is_empty())
     {
         Some(n) => n.to_string(),
+        // The peer sees the share's name. The names the owner gave people
+        // never leave the hub (Design Law 7) — so a share that takes
+        // someone in is called only what the owner writes for it.
+        None if takes_in => return Err(invalid(
+            "name this share — they see only what you write, never the name you gave the person",
+        )),
         None => default_name(store, &scope)?,
     };
     store.create_share(&NewShare {
@@ -865,6 +880,20 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
         agents: grant.agents,
         space: None,
     })
+}
+
+/// Refused while faces are paused: the owner's agreement on record is not
+/// to the consent wording as it reads now (see
+/// [`tessera_core::faces_permitted`]).
+fn faces_agreed<S: ShareLibrary>(store: &S) -> CoreResult<()> {
+    if tessera_core::faces_permitted(store)? {
+        return Ok(());
+    }
+    Err(tessera_core::Error::InvalidData(
+        "faces are paused until you agree to the face consent as it reads now — \
+         open Faces to read it"
+            .into(),
+    ))
 }
 
 /// A person is shared only by the owner's own word: someone they have
@@ -908,6 +937,7 @@ pub fn open_space<S: ShareLibrary>(
         .map(str::to_lowercase);
     if let Some(key) = &person {
         shareable_person(store, key)?;
+        faces_agreed(store)?;
     }
     store.create_space(album, person.as_deref(), content, memory, agents)
 }
@@ -927,6 +957,10 @@ pub fn add_member<S: ShareLibrary>(
     };
     if role == Role::Admin {
         return Err(invalid("a member may view, add, or add and take out"));
+    }
+    // A new member of a space of someone is told who is in what: a new use.
+    if space.person.is_some() {
+        faces_agreed(store)?;
     }
     if store
         .shares_for_peer(peer)?
@@ -999,15 +1033,12 @@ pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Str
         if let Some(p) = &sel.place {
             words.push(p.clone());
         }
-        if let Some(key) = &sel.person {
-            // The owner's name for them — which the peer will see, as the
-            // share's name, unless the owner writes another.
-            words.push(
-                store
-                    .scope_person(key)?
-                    .and_then(|p| p.name)
-                    .unwrap_or_else(|| "Someone".into()),
-            );
+        if sel.person.is_some() {
+            // Never the owner's name for them: a default name is what the
+            // peer sees when the owner writes none, and the names given to
+            // people never leave the hub (Design Law 7). `grant` asks for a
+            // name instead; this is only what a preview says.
+            words.push("Someone".into());
         }
         if let Some(t) = &sel.tag {
             words.push(format!("#{t}"));

@@ -2866,7 +2866,9 @@ async fn people_are_merged_on_request_confirmed_one_by_one_and_undone() {
         (p["photos"].as_u64(), p["people"]["waiting"].as_u64()),
         (Some(0), Some(3))
     );
-    assert_eq!(p["name"], "Al");
+    // Never the owner's name for them: a share of someone is called only
+    // what the owner writes (Design Law 7).
+    assert_eq!(p["name"], "Someone");
 
     // --- Confirming, one face; then "not them" on another.
     let faces = json(send("GET", format!("/api/people/{al}/faces"), None).await);
@@ -2966,4 +2968,137 @@ async fn people_are_merged_on_request_confirmed_one_by_one_and_undone() {
         Some("Al side"),
         "and it has the name it had before"
     );
+}
+
+/// The face layer, guarded at the door: a page that rebinds its own name to
+/// this machine reads nothing; nothing the API says about people is kept by
+/// the browser; nobody but the owner's own screens writes the corrections
+/// whose undo moves faces; and kept face data can always be deleted, even
+/// with the detector stopped and the consent stale.
+#[tokio::test]
+async fn the_face_layer_is_guarded_at_the_door() {
+    use tessera_core::{BrainStore, NewFace};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.png");
+    image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([90, x as u8, y as u8]))
+        .save(&path)
+        .unwrap();
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let tessera_index::Outcome::Imported(p) = tessera_index::Indexer::new(store.as_ref())
+        .ingest_file(&path)
+        .unwrap()
+    else {
+        panic!("imports");
+    };
+    store
+        .put_faces(
+            p,
+            1,
+            &[NewFace {
+                bbox: "[4,4,20,20]".into(),
+                embedding: vec![1.0, 0.0],
+            }],
+        )
+        .unwrap();
+    let face = store.faces_for(p).unwrap()[0].id.0;
+    store.assign_cluster(tessera_core::FaceId(face), 1).unwrap();
+    store.name_person(1, "Al").unwrap();
+    // Agreed once, to other words: faces are paused, and kept.
+    store.record_face_consent("an older wording").unwrap();
+    // No detector this build: what is kept must still be deletable.
+    let state = AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    );
+    let router = app(state);
+    let send = |req: Request<Body>| {
+        let router = router.clone();
+        async move { router.oneshot(req).await.unwrap() }
+    };
+
+    // DNS rebinding: same-origin to the browser, so no Origin header — but
+    // the Host it was sent to is not this machine.
+    for uri in [
+        "/api/people",
+        &format!("/api/faces/{face}/crop"),
+        "/api/circles",
+    ] {
+        let resp = send(
+            Request::get(uri)
+                .header("host", "photos.attacker.example:4321")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FORBIDDEN, "{uri}");
+        let j = body_json(resp).await;
+        assert!(!j.to_string().contains("Al"), "{j}");
+    }
+
+    // From this machine, the owner's screen reads them — and nothing that
+    // names people or shows a face is kept by the browser.
+    let resp = send(
+        Request::get("/api/people")
+            .header("host", "127.0.0.1:4321")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["cache-control"], "no-store");
+    assert!(body_json(resp).await.to_string().contains("Al"));
+    let resp = send(
+        Request::get(format!("/api/faces/{face}/crop"))
+            .header("host", "localhost:4321")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["cache-control"], "no-store");
+
+    // The corrections whose undo moves faces, names people, empties an
+    // album or trashes a photo are written only by the screens that make
+    // them.
+    for target in [
+        "face:1",
+        "faces:1",
+        "person:1",
+        "suggestion:faded:x",
+        "rescue:1",
+    ] {
+        let resp = send(
+            Request::post("/api/corrections")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    serde_json::json!({ "target": target, "before": { "cluster": 1, "confirmed": true }, "after": { "cluster": 9 } })
+                        .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "{target}");
+    }
+    assert!(store.corrections_for("").unwrap().is_empty());
+
+    // Paused on stale wording, with no detector built in: kept, said so,
+    // and deletable.
+    let j = body_json(send(Request::get("/api/faces").body(Body::empty()).unwrap()).await).await;
+    assert_eq!(j["on"], false);
+    assert_eq!(j["paused"], "wording");
+    assert_eq!(j["kept"], true);
+    assert_eq!(j["faces"], 1);
+    let resp = send(Request::delete("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let j = body_json(resp).await;
+    assert_eq!(j["deleted"]["faces"], 1);
+    assert_eq!(j["deleted"]["names"], 1);
+    assert_eq!(j["kept"], false);
+    assert_eq!(j["paused"], serde_json::Value::Null);
+    assert!(store.face_consent().unwrap().is_none());
 }

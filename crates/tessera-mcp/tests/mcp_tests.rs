@@ -416,6 +416,22 @@ fn face_tools_are_off_until_granted() {
         .store()
         .set_grant("claude", "get_person", true)
         .unwrap();
+    // A grant alone tells nothing: faces have to be on, by the owner's
+    // agreement to the consent as it reads now.
+    let (err, msg) = call_tool(&server, "get_person_clusters", json!({}));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("faces are off"), "{msg}");
+    server
+        .store()
+        .record_face_consent("an older wording")
+        .unwrap();
+    let (err, msg) = call_tool(&server, "get_person", json!({ "cluster_id": 1 }));
+    assert!(err, "consent to other words is not consent to these");
+    assert!(!msg.to_string().contains("Al"));
+    server
+        .store()
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
     let (err, people) = call_tool(&server, "get_person_clusters", json!({}));
     assert!(!err);
     assert_eq!(people["people"][0]["display_name"], "Al");
@@ -541,6 +557,14 @@ fn resources_serve_context_dumps_under_policy() {
     server
         .store()
         .set_grant("default", "memory://people", true)
+        .unwrap();
+    // Granted, but faces are off: nothing about people.
+    use tessera_core::FaceStore;
+    let off = read_resource(&server, "memory://people");
+    assert!(off["error"].as_str().unwrap().contains("faces are off"));
+    server
+        .store()
+        .record_face_consent(&tessera_core::consent_version())
         .unwrap();
     let people = read_resource(&server, "memory://people");
     assert!(people["people"].as_array().is_some());
@@ -1407,10 +1431,20 @@ fn an_agent_is_offered_what_to_gather_and_people_only_when_granted() {
     assert_eq!(titles, vec!["Trip to Fenton, August 2019"]);
     assert!(!got.to_string().contains("Grandpa"));
 
-    // Let it see people: Mom and Grandpa come first.
+    // Let it see people — once faces are on by the owner's agreement: Mom
+    // and Grandpa come first.
     server
         .store()
         .set_grant("claude", "get_person", true)
+        .unwrap();
+    let (_, got) = call_tool(&server, "get_suggestions", json!({}));
+    assert!(
+        !got.to_string().contains("Grandpa"),
+        "granted, but faces are off"
+    );
+    server
+        .store()
+        .record_face_consent(&tessera_core::consent_version())
         .unwrap();
     let (_, got) = call_tool(&server, "get_suggestions", json!({}));
     let first = &got["suggestions"][0];
@@ -1449,4 +1483,108 @@ fn an_agent_is_offered_what_to_gather_and_people_only_when_granted() {
     assert_eq!(said[0].user.as_deref(), Some("claude"));
     let (_, got) = call_tool(&server, "get_suggestions", json!({}));
     assert!(!got.to_string().contains(&key));
+
+    // The album is named for them and holds the photos faces picked: an
+    // agent let see people may open it; to one that is not, it does not
+    // exist.
+    let open = |agent: &str| {
+        let conn = tessera_mcp::Connection::new(server.store(), agent);
+        let message = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "open_album", "arguments": { "album_id": album.0 } },
+        });
+        tessera_mcp::dispatch(&conn, &message).unwrap()
+    };
+    let theirs = open("claude");
+    assert!(
+        !theirs["result"]["isError"].as_bool().unwrap_or(false),
+        "{theirs}"
+    );
+    assert!(theirs.to_string().contains("Grandpa"));
+    let other = open("other");
+    assert!(
+        other["result"]["isError"].as_bool().unwrap_or(false),
+        "{other}"
+    );
+    assert!(other.to_string().contains("not found"));
+    assert!(!other.to_string().contains("Grandpa"));
+}
+
+/// An agent's `record_correction` cannot write what only the owner's own
+/// screen records: undoing one of those acts on the face layer, an album
+/// or a photo, so a planted one would be carried out by the owner's undo —
+/// a face filed into a person, and with it into a share by person.
+#[test]
+fn an_agent_cannot_plant_corrections_the_owners_undo_would_carry_out() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    store
+        .set_grant("claude", "record_correction", true)
+        .unwrap();
+    let server = McpServer::with_agent(store, "claude");
+    for target in [
+        "face:1",
+        "faces:2",
+        "person:3",
+        "Person:3",
+        " suggestion:faded:abc",
+        "rescue:4",
+    ] {
+        let (err, msg) = call_tool(
+            &server,
+            "record_correction",
+            json!({ "target": target, "before": { "cluster": 9, "confirmed": true }, "after": { "cluster": 1 } }),
+        );
+        assert!(err, "{target} should be refused");
+        assert!(msg.as_str().unwrap().contains("owner"), "{msg}");
+    }
+    assert!(server.store().list_corrections(10).unwrap().is_empty());
+    // What agents may correct, they still may.
+    let (err, _) = call_tool(
+        &server,
+        "record_correction",
+        json!({ "target": "place:Fenton", "after": { "label": "Fenton, MI" } }),
+    );
+    assert!(!err);
+}
+
+/// Opening someone's page on the owner's screen says they exist: only for
+/// an agent the owner let see people, while faces are on.
+#[test]
+fn an_agent_opens_a_person_only_when_granted_people() {
+    use tessera_core::FaceStore;
+    use tessera_mcp::View;
+
+    let store = SqliteStore::open_in_memory().unwrap();
+    let p = add_photo(&store, 31, MARCH, "Fenton", "family", false);
+    store
+        .put_faces(
+            p,
+            1,
+            &[tessera_core::NewFace {
+                bbox: "[0,0,10,10]".into(),
+                embedding: vec![1.0, 0.0],
+            }],
+        )
+        .unwrap();
+    let face = store.all_face_embeddings().unwrap()[0].id;
+    store.assign_cluster(face, 1).unwrap();
+    store.name_person(1, "Al").unwrap();
+    let screen = RecordingScreen::default();
+    let go = |store: &SqliteStore| {
+        present_call(
+            store,
+            &screen,
+            "navigate_to",
+            json!({ "target": "person:1" }),
+        )
+    };
+    let err = go(&store).unwrap_err();
+    assert!(err.contains("not shared with this agent"), "{err}");
+    store.set_grant("claude", "get_person", true).unwrap();
+    assert!(go(&store).is_err(), "granted, but faces are off");
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
+    go(&store).unwrap();
+    assert_eq!(screen.last(), Some(View::Person { cluster_id: 1 }));
 }

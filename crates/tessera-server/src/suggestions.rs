@@ -1,7 +1,8 @@
 //! Surfacing on the owner's screen (spec §10.4): what the library thinks
 //! is worth gathering, and the owner's one-tap answer. The face layer is
-//! the owner's own, so their screen reads it; an agent's does only when
-//! the owner granted it people (see `tessera-mcp`).
+//! the owner's own, so their screen reads it — while faces are on by their
+//! agreement to the consent as it reads now; an agent's does only when the
+//! owner also granted it people (see `tessera-mcp`).
 
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -25,8 +26,13 @@ pub(crate) fn routes() -> Router<AppState> {
 
 async fn list(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
-    let found =
-        blocking(move || suggestions(store.as_ref(), Timestamp::now(), true, SHOWN)).await?;
+    let found = blocking(move || {
+        // About people only while faces are on by the owner's agreement to
+        // the wording as it reads now.
+        let people = tessera_core::faces_permitted(store.as_ref())?;
+        suggestions(store.as_ref(), Timestamp::now(), people, SHOWN)
+    })
+    .await?;
     Ok(Json(json!({ "suggestions": found })))
 }
 
@@ -41,12 +47,13 @@ async fn reply(State(st): State<AppState>, Json(req): Json<Reply>) -> ApiResult<
     let store = st.store.clone();
     let key = req.key.clone();
     let done = blocking(move || {
+        let people = tessera_core::faces_permitted(store.as_ref())?;
         answer(
             store.as_ref(),
             &key,
             req.yes,
             Timestamp::now(),
-            true,
+            people,
             "owner",
         )
     })

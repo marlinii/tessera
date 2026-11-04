@@ -281,6 +281,15 @@ export interface FacesStatus {
   /** This build can detect faces at all. */
   available: boolean;
   on: boolean;
+  /**
+   * Face data is kept but the detector is not running — and why: the
+   * consent wording changed since the owner agreed, the models did not load,
+   * this build has no detector, or there is no consent on record. Nothing new
+   * is scanned or told to agents meanwhile; turning faces off still deletes.
+   */
+  paused: 'wording' | 'not_loaded' | 'not_built' | 'no_consent' | null;
+  /** Anything is kept — consent, faces or names — that turning off deletes. */
+  kept: boolean;
   provider: string | null;
   stand_in: boolean | null;
   consent: { version: string; at: number } | null;
@@ -298,7 +307,7 @@ export interface FacesStatus {
    */
   earlier: { waiting: number; not_found: number };
   /** Present after turning faces off: what was destroyed. */
-  deleted?: { faces: number; names: number };
+  deleted?: { faces: number; names: number; scrubbed: boolean };
 }
 
 /** Photos in one capture year. */

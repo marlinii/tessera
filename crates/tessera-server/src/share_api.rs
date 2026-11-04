@@ -530,23 +530,33 @@ async fn create_space(
         .map(str::to_string);
     let store = st.store.clone();
     let (space, album) = blocking(move || {
-        let album = match (req.album, name) {
-            (Some(a), None) => AlbumId(a),
-            (None, Some(n)) => store.create_album(&NewAlbum::manual(n))?,
+        let (album, made) = match (req.album, name) {
+            (Some(a), None) => (AlbumId(a), false),
+            (None, Some(n)) => (store.create_album(&NewAlbum::manual(n))?, true),
             _ => {
                 return Err(tessera_core::Error::InvalidData(
                     "say which album, or name a new one".into(),
                 ))
             }
         };
-        let space = tessera_share::policy::open_space(
+        let space = match tessera_share::policy::open_space(
             store.as_ref(),
             album,
             req.person.as_deref(),
             req.content,
             req.memory,
             req.agents,
-        )?;
+        ) {
+            Ok(space) => space,
+            Err(e) => {
+                // A refused space leaves no album behind it.
+                if made {
+                    use tessera_core::suggest::SuggestStore;
+                    let _ = store.delete_album_if_empty(album);
+                }
+                return Err(e);
+            }
+        };
         Ok((space, album))
     })
     .await?;

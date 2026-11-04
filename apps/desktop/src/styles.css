@@ -2263,6 +2263,11 @@ button.danger {
   border-color: color-mix(in srgb, var(--accent-2) 50%, var(--line));
 }
 
+/* Kept but not running: the owner should notice, and can still delete. */
+.faces-state.paused {
+  border-color: color-mix(in srgb, #f0b35b 50%, var(--line));
+}
+
 .faces-warn,
 .faces-error {
   color: #f0b35b;

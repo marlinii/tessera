@@ -740,28 +740,40 @@ impl FaceStore for SqliteStore {
     }
 
     fn forget_faces(&self) -> Result<FacesForgotten> {
-        let mut conn = self.lock();
-        let tx = conn.transaction().map_err(Error::storage)?;
-        let faces = tx.execute("DELETE FROM face", []).map_err(Error::storage)? as u64;
-        let names = tx
-            .execute("DELETE FROM person", [])
-            .map_err(Error::storage)? as u64;
-        for statement in [
-            "DELETE FROM face_scan",
-            // Every key goes: a share that named someone now fails closed.
-            "DELETE FROM person_key",
-            "DELETE FROM correction WHERE target LIKE 'person:%'",
-            "DELETE FROM correction WHERE target LIKE 'faces:%'",
-            "DELETE FROM correction WHERE target LIKE 'face:%'",
-        ] {
-            tx.execute(statement, []).map_err(Error::storage)?;
-        }
-        for key in [CONSENT_VERSION, CONSENT_AT, "provider:faces"] {
-            tx.execute("DELETE FROM library_meta WHERE key = ?1", [key])
+        let (faces, names) = {
+            let mut conn = self.lock();
+            // Deleted content is overwritten as it goes, not merely unlinked.
+            conn.execute_batch("PRAGMA secure_delete = ON;")
                 .map_err(Error::storage)?;
-        }
-        tx.commit().map_err(Error::storage)?;
-        Ok(FacesForgotten { faces, names })
+            let tx = conn.transaction().map_err(Error::storage)?;
+            let faces = tx.execute("DELETE FROM face", []).map_err(Error::storage)? as u64;
+            let names = tx
+                .execute("DELETE FROM person", [])
+                .map_err(Error::storage)? as u64;
+            for statement in carry::FORGOTTEN {
+                tx.execute(statement, []).map_err(Error::storage)?;
+            }
+            for key in [CONSENT_VERSION, CONSENT_AT, "provider:faces"] {
+                tx.execute("DELETE FROM library_meta WHERE key = ?1", [key])
+                    .map_err(Error::storage)?;
+            }
+            // Should the rewrite below not finish, the next open does it.
+            tx.execute(
+                "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, '1')",
+                [carry::SCRUB_PENDING],
+            )
+            .map_err(Error::storage)?;
+            tx.commit().map_err(Error::storage)?;
+            conn.execute_batch("PRAGMA secure_delete = OFF;")
+                .map_err(Error::storage)?;
+            (faces, names)
+        };
+        let scrubbed = self.scrub_deleted_faces()?;
+        Ok(FacesForgotten {
+            faces,
+            names,
+            scrubbed,
+        })
     }
 
     fn earlier_faces(&self, pass_version: i64) -> Result<EarlierFaces> {
@@ -789,4 +801,64 @@ impl FaceStore for SqliteStore {
             .map_err(Error::storage)?;
         Ok(n as u64)
     }
+}
+
+impl SqliteStore {
+    /// Finish a withdrawal: see [`scrub`].
+    pub(crate) fn scrub_deleted_faces(&self) -> Result<bool> {
+        let conn = self.lock();
+        scrub(&conn)
+    }
+}
+
+/// Rewrite the database after faces were turned off, so the templates,
+/// boxes and names it deleted are not left behind in it — in the free pages
+/// a delete leaves, in the space a row update leaves inside a page, or in
+/// the write-ahead log — where a tool reading the file could still find
+/// them. `VACUUM` builds the database afresh from what remains; a
+/// truncating checkpoint folds that into the file and empties the log.
+///
+/// Returns whether it finished. Another program holding the database open
+/// (the stdio agent server, a backup reading it) can keep the log from
+/// being emptied; then the flag stays, and the next open finishes it. A
+/// library with no withdrawal owed does nothing.
+pub(crate) fn scrub(conn: &rusqlite::Connection) -> Result<bool> {
+    let owed = conn
+        .query_row(
+            "SELECT 1 FROM library_meta WHERE key = ?1",
+            [carry::SCRUB_PENDING],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(Error::storage)?
+        .is_some();
+    if !owed {
+        return Ok(true);
+    }
+    let busy = |e: &rusqlite::Error| {
+        matches!(
+            e.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        )
+    };
+    let checkpoint = || -> Result<bool> {
+        let blocked: i64 = conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+            .map_err(Error::storage)?;
+        Ok(blocked == 0)
+    };
+    match conn.execute_batch("VACUUM;") {
+        Ok(()) => {}
+        Err(e) if busy(&e) => return Ok(false),
+        Err(e) => return Err(Error::storage(e)),
+    }
+    if !checkpoint()? {
+        return Ok(false);
+    }
+    conn.execute(
+        "DELETE FROM library_meta WHERE key = ?1",
+        [carry::SCRUB_PENDING],
+    )
+    .map_err(Error::storage)?;
+    checkpoint()
 }

@@ -36,9 +36,19 @@ pub struct SqliteStore {
 
 impl SqliteStore {
     /// Open (creating if needed) a database at `path` and run migrations.
+    ///
+    /// The database holds what only its owner should read — face templates
+    /// above all (Design Law 7) — so on Unix it is created readable and
+    /// writable by this user alone, and an existing one that others could
+    /// read is made so; its write-ahead log and shared-memory index take the
+    /// same permissions from it.
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self> {
+        let path = path.as_ref();
+        private::create(path)?;
         let conn = Connection::open(path).map_err(Error::storage)?;
-        Self::init(conn)
+        let store = Self::init(conn)?;
+        private::tighten(path)?;
+        Ok(store)
     }
 
     /// Open a private in-memory database (used by tests and the example).
@@ -52,6 +62,9 @@ impl SqliteStore {
             .map_err(Error::storage)?;
         register_functions(&conn)?;
         migrations::run(&conn)?;
+        // A withdrawal of faces whose rewrite could not finish is finished
+        // now; if something still holds the file, the next open tries again.
+        let _ = crate::faces::scrub(&conn);
         // A vault that re-seals itself always starts sealed; only one the
         // owner deliberately left open comes back open.
         let mut open = HashSet::new();
@@ -944,5 +957,81 @@ mod fts_tests {
         assert_eq!(build_fts_query("EOS-R5"), "\"EOS\" \"R5\"");
         assert_eq!(build_fts_query("   "), "");
         assert_eq!(build_fts_query("!@#$"), "");
+    }
+}
+
+/// Keeping the database file to its owner (see [`SqliteStore::open`]).
+mod private {
+    use std::path::Path;
+
+    #[cfg(unix)]
+    use tessera_core::Error;
+    use tessera_core::Result;
+
+    /// Whether `path` names a file at all, rather than SQLite's in-memory
+    /// or URI forms.
+    #[cfg(unix)]
+    fn is_file(path: &Path) -> bool {
+        let s = path.to_string_lossy();
+        !(s.is_empty() || s == ":memory:" || s.starts_with("file:"))
+    }
+
+    /// Create the database file, empty, with owner-only permissions, so it
+    /// is never readable by others even for the moment before the first
+    /// write. An existing file is left to [`tighten`].
+    #[cfg(unix)]
+    pub(super) fn create(path: &Path) -> Result<()> {
+        use std::os::unix::fs::OpenOptionsExt;
+        if !is_file(path) {
+            return Ok(());
+        }
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+        {
+            Ok(_) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            Err(e) => Err(Error::Io(e)),
+        }
+    }
+
+    /// Take group and other permissions off the database and its companion
+    /// files, where they have any.
+    #[cfg(unix)]
+    pub(super) fn tighten(path: &Path) -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        if !is_file(path) {
+            return Ok(());
+        }
+        let name = path.as_os_str().to_owned();
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let mut file = name.clone();
+            file.push(suffix);
+            let file = Path::new(&file);
+            let Ok(meta) = std::fs::metadata(file) else {
+                continue;
+            };
+            let mode = meta.permissions().mode();
+            if mode & 0o077 != 0 {
+                // Best effort: a file system without Unix permissions (a
+                // FAT-formatted drive) cannot hold them, and the library
+                // opens there all the same.
+                let _ =
+                    std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode & 0o700));
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn create(_path: &Path) -> Result<()> {
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn tighten(_path: &Path) -> Result<()> {
+        Ok(())
     }
 }

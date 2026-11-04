@@ -59,6 +59,50 @@ pub(crate) const FACES_WIPED: &[&str] = &[
     "DELETE FROM correction WHERE target LIKE 'face:%'",
 ];
 
+/// What turning faces off deletes besides the faces and names themselves:
+/// everything the face layer made or was told that could say who is who.
+///
+/// - the scan markers and every sharing key — a share that named someone
+///   now fails closed;
+/// - the corrections that named people, confirmed faces, took faces out of
+///   someone, or answered a suggestion about people (whose record keeps the
+///   suggestion's title — their names);
+/// - what agents asked the face tools, as the audit log kept it: the call
+///   stays on the record, its arguments — a name given, a person asked
+///   about — do not.
+pub(crate) const FORGOTTEN: &[&str] = &[
+    "DELETE FROM face_scan",
+    "DELETE FROM person_key",
+    "DELETE FROM correction WHERE target LIKE 'person:%'",
+    "DELETE FROM correction WHERE target LIKE 'faces:%'",
+    "DELETE FROM correction WHERE target LIKE 'face:%'",
+    "DELETE FROM correction WHERE target LIKE 'suggestion:faded:%'",
+    "DELETE FROM correction WHERE target LIKE 'suggestion:together:%'",
+    // An argument is read only from a row that holds JSON, so one
+    // unreadable row cannot stop the withdrawal.
+    "UPDATE mcp_audit SET args_json = '{\"forgotten\":\"faces were turned off\"}'
+     WHERE tool IN ('get_person', 'get_person_clusters', 'label_cluster', 'memory://people')
+        OR (tool = 'answer_suggestion'
+            AND (CASE WHEN json_valid(args_json) THEN json_extract(args_json, '$.key') END
+                     LIKE 'faded:%'
+                 OR CASE WHEN json_valid(args_json) THEN json_extract(args_json, '$.key') END
+                     LIKE 'together:%'))
+        OR (tool = 'navigate_to'
+            AND lower(trim(CASE WHEN json_valid(args_json)
+                                THEN json_extract(args_json, '$.target') END)) LIKE 'person%')
+        OR (tool = 'record_correction'
+            AND (lower(trim(CASE WHEN json_valid(args_json)
+                                 THEN json_extract(args_json, '$.target') END)) LIKE 'person:%'
+                 OR lower(trim(CASE WHEN json_valid(args_json)
+                                    THEN json_extract(args_json, '$.target') END)) LIKE 'face%'
+                 OR lower(trim(CASE WHEN json_valid(args_json)
+                                    THEN json_extract(args_json, '$.target') END))
+                     LIKE 'suggestion:%'))",
+];
+
+/// Set while a withdrawal's rewrite of the database is still owed.
+pub(crate) const SCRUB_PENDING: &str = "faces_scrub_pending";
+
 /// Whether a provider is a stand-in — the same test as `tessera-ai`'s
 /// `is_stand_in`, which this crate cannot depend on.
 pub(crate) fn is_stand_in(provider: &str) -> bool {

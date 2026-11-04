@@ -77,6 +77,14 @@ async fn a_suggestion_is_offered_taken_and_taken_back() {
     );
     let router = app(state);
 
+    // Paused — no agreement on record to the consent as it reads now —
+    // nothing about people is offered.
+    let (_, got) = call(&router, "GET", "/api/suggestions", None).await;
+    assert!(!got.to_string().contains("Grandpa"), "{got}");
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
+
     let (_, got) = call(&router, "GET", "/api/suggestions", None).await;
     let s = &got["suggestions"][0];
     assert_eq!(s["kind"], "faded");

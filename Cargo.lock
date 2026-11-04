@@ -4595,6 +4595,7 @@ dependencies = [
 name = "tessera-core"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -4693,6 +4694,7 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "serde_json",
+ "tempfile",
  "tessera-core",
 ]
 

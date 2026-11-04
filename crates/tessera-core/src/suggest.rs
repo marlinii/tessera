@@ -124,6 +124,26 @@ const PAIRED: usize = 12;
 /// The prefix of an answer's correction target.
 pub const ANSWER: &str = "suggestion:";
 
+/// Whether `album` was made by saying yes to a suggestion about people —
+/// so its name is theirs, and its photos are the ones the face layer picked
+/// as theirs. While that answer stands (it goes when faces are turned off)
+/// the album is face-layer knowledge, and only those let see people see it.
+pub fn gathered_by_faces<S: BrainStore + ?Sized>(store: &S, album: AlbumId) -> Result<bool> {
+    for prefix in ["suggestion:faded:", "suggestion:together:"] {
+        for c in store.corrections_for(prefix)? {
+            let after: serde_json::Value = c
+                .after_json
+                .as_deref()
+                .and_then(|j| serde_json::from_str(j).ok())
+                .unwrap_or_default();
+            if after["album"].as_i64() == Some(album.0) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn year(ms: i64) -> i64 {
     Timestamp(ms).civil().0
 }

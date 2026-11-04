@@ -110,10 +110,17 @@ Choosing photos by who is in them is the one condition read from the face
 layer (spec §9.2, Design Law 7). The face layer is read **inside the owner's
 hub, when the scope is evaluated**, and nothing from it travels: a peer gets
 photos, never a face, a box, a vector, a person's key, or the owner's name
-for anyone — except the share's own name, which defaults to the person's
-name and which the owner sees and can change before sharing. Checked on the
-wire at the richest memory and fullest content there is
+for anyone. A share that takes someone in is called only what the owner
+writes for it — there is no default name, because a peer sees the name.
+Checked on the wire at the richest memory and fullest content there is
 (`tessera-share/tests/people.rs`).
+
+Every new use waits for the owner's agreement to the consent text as it
+reads now (`tessera_core::faces_permitted`): while it is not — the wording
+changed since they agreed — faces are **paused**, and a new share or space
+that takes someone in, or a new member of a space of someone, is refused.
+Leaving someone out is always allowed: it only holds photos back. Shares
+already made go on as they are.
 
 - **Only someone the owner named**, and only someone the face layer still
   knows. A share names a person by a random **key**, never a cluster
@@ -133,9 +140,12 @@ wire at the richest memory and fullest content there is
   confirmed"**, the owner's explicit choice; its scope key differs, so a
   relay never seals one under the other's keys.
 - **Leaving a person out fails closed.** It leaves out any photo the
-  library matched to them, confirmed or not, **and every photo the face pass
+  library matched to them, confirmed or not, **every photo the face pass
   has not looked at yet** — a new photo in the album does not leave before
-  it has been checked. The form says how many photos that holds back.
+  it has been checked — **and every photo with a face found but not yet
+  grouped**: the pass stores a batch's faces before it groups them, and
+  until then a face of theirs belongs to nobody, so for those seconds the
+  photo would have gone. The form says how many photos that holds back.
 - **A new detector keeps the people.** A new face detector, or a decoder
   that reads the photos differently, finds every face again — and what the
   owner made of the faces is carried onto the faces found in the same

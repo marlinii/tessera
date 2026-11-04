@@ -37,8 +37,8 @@ pub use appearance::{
     Appearance, AppearanceStore, ColorCount, Gem, KindCount, MediaKind, NewAppearance, Swatch,
 };
 pub use brain::{
-    BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally, Event, EventId, EventKind,
-    Rollup, RollupScope,
+    owner_only_correction, BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally,
+    Event, EventId, EventKind, Rollup, RollupScope,
 };
 pub use caption::{Caption, CaptionStore};
 pub use config::Config;
@@ -46,8 +46,9 @@ pub use decode::{DecodeFailure, DecodeStore};
 pub use edit::{Derivation, EditStore};
 pub use error::{Error, Result};
 pub use face::{
-    CirclePerson, CircleTie, Circles, EarlierFaces, Face, FaceCluster, FaceConsent, FaceEmbedding,
-    FaceId, FaceStore, FacesForgotten, Merged, NamedPerson, NewFace, YearCount,
+    consent_current, consent_version, faces_permitted, CirclePerson, CircleTie, Circles,
+    EarlierFaces, Face, FaceCluster, FaceConsent, FaceEmbedding, FaceId, FaceStore, FacesForgotten,
+    Merged, NamedPerson, NewFace, YearCount, CONSENT_TEXT,
 };
 pub use hash::{ContentHash, Phash};
 pub use insight::{
