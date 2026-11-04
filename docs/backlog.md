@@ -1244,15 +1244,16 @@ other hub paired the two. The QR code is dense — an invite carries its
 hub's addresses — but read back exactly. See `docs/sharing.md`, "Pairing,
 not accounts".
 
-### 60. A pairing anchored to a person — done, its consent wording awaiting approval
+### 60. A pairing anchored to a person — done
 
 The owner says which named person a paired hub is (or no one); a hub named
 like someone is asked about. Face-layer data throughout: named by person
 key, hidden and refused while consent is not current, never sent or told to
 an agent, forgotten on unpair, deleted and scrubbed with faces. The consent
-text gained four clauses saying so, and carries the DRAFT line again until
-the owner approves them — its version changed, so every library asks again
-either way. See `docs/sharing.md`, "Whose hub it is".
+text gained four clauses saying so; the owner approved them and the DRAFT
+line is gone again. Its version changed, so every library asks for faces
+consent again before anything about people runs. See `docs/sharing.md`,
+"Whose hub it is".
 
 **Phase 4 is complete.** Against the spec's row: pairing (invite, QR, short
 code, anchored to a person), grants (role × content × memory × scope −
