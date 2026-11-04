@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--host NAME]
-//!               [--live-port N | --no-live] [--loopback]
+//!               [--live-port N | --no-live] [--discovery-port N | --no-discovery]
+//!               [--no-forward] [--loopback]
 //! ```
 //!
 //! Prints the relay's address; give it to each hub as `TESSERA_RELAY`. The
@@ -16,7 +17,8 @@ use std::path::PathBuf;
 use tessera_relay::{load_or_create_key, Network, Relay, RelayConfig};
 
 const USAGE: &str = "usage: tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--host NAME]
-                     [--live-port N | --no-live] [--loopback]
+                     [--live-port N | --no-live] [--discovery-port N | --no-discovery]
+                     [--no-forward] [--loopback]
 
   --data DIR      where the relay keeps its key and items
                   (default: $XDG_DATA_HOME/tessera-relay or ~/.local/share/tessera-relay)
@@ -26,9 +28,13 @@ const USAGE: &str = "usage: tessera-relay [--data DIR] [--quota-gb N] [--owners 
                   carried (default: any hub that knows the address)
   --live-port N   the TCP port live connections are carried on (default 3340)
   --no-live       keep the mailbox only; carry no live connections
+  --discovery-port N
+                  the UDP port hubs ask \"where do you see me?\" on, which lets
+                  two hubs behind routers meet directly (default 7842)
+  --no-discovery  answer no such question
   --host NAME     the name or address hubs reach this machine by, when it is
                   not one of its own (behind a router that forwards the ports)
-  --no-forward    do not ask a home router to forward the live port (UPnP)
+  --no-forward    do not ask a home router to forward the ports (UPnP)
   --loopback      this machine only: no internet, for testing";
 
 fn default_dir() -> PathBuf {
@@ -85,6 +91,14 @@ async fn main() {
                 )
             }
             "--no-live" => config.live_port = None,
+            "--discovery-port" => {
+                config.discovery_port = Some(
+                    args.next()
+                        .and_then(|n| n.parse().ok())
+                        .unwrap_or_else(|| fail("--discovery-port needs a port number")),
+                )
+            }
+            "--no-discovery" => config.discovery_port = None,
             "--no-forward" => config.forward = false,
             "--host" => {
                 config.host = Some(args.next().unwrap_or_else(|| fail("--host needs a name")))
@@ -126,6 +140,17 @@ async fn main() {
         ),
         None => println!("  live:  off — the mailbox only"),
     }
+    if let Some(port) = relay.discovery_port() {
+        println!(
+            "         answers hubs' \"where do you see me?\" on UDP {port}, so hubs behind \
+             routers can meet directly{}",
+            if config.network.is_local() {
+                ""
+            } else {
+                " (it must be reachable too)"
+            }
+        );
+    }
     if let Some((public, port)) = relay.forwarded() {
         println!(
             "         your router forwards TCP {port} here (UPnP): hubs anywhere reach it at {public}"
@@ -147,10 +172,14 @@ async fn main() {
                 std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local(),
             });
         if private && !config.network.is_local() {
+            let udp = relay
+                .discovery_port()
+                .map(|p| format!(" and UDP {p}"))
+                .unwrap_or_default();
             println!(
                 "         {host} is a local-network address, and the router did not forward the \
-                 port by itself: hubs elsewhere reach it once it forwards TCP {} here and you \
-                 give --host your public address or name",
+                 ports by itself: hubs elsewhere reach it once it forwards TCP {}{udp} here and \
+                 you give --host your public address or name",
                 config.live_port.unwrap_or_default()
             );
         }

@@ -390,7 +390,17 @@ a company's, is needed for hubs to find each other, connect, or share.
   `tessera_relay::bind`). An invite carries the addresses it was made at
   too, so pairing needs neither.
 - **Connecting** is direct where it can be: hub to hub over QUIC, the
-  router asked to open a port where it will (UPnP, NAT-PMP, PCP).
+  router asked to open a port where it will (UPnP, NAT-PMP, PCP). For two
+  hubs behind routers to meet directly, each must know the address the
+  internet sees it at; the hub's own relay tells it (QUIC address
+  discovery, UDP 7842 beside the live port: `RelayConfig::discovery_port`,
+  passed to hubs in `Request::Live` as `LiveRelay`). It is asked over the
+  same pinned certificate as live connections, so a hub takes its address
+  only from a relay it trusts: one that does not trust it breaks off before
+  an answer comes (`tessera-relay/tests/discovery.rs`). The relay does not
+  ask itself. Before this, the address came from Number 0's relays; when
+  those were dropped (#53) hubs behind routers had no way to learn it, and
+  met through the relay where they could have met directly.
 - **While one side is off**, shares wait, sealed, on a relay an owner runs
   themselves (`tessera relay`, on any machine that stays on and can be
   reached) — or a friend's: a relay reads nothing it keeps.

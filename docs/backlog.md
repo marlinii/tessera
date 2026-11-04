@@ -1219,6 +1219,17 @@ went from 180 s to 16 s). Fixed on the way: a relay that replaced another
 was never sent what the first already held. See `docs/sharing.md`,
 "Several relays, every one kept whole".
 
+### 58. Hubs behind routers could no longer meet directly — done
+
+Dropping Number 0's relays (#53) also dropped the service that told a hub
+the address the internet sees it at, which two hubs behind routers need to
+meet directly — so they met through the relay instead. `tessera relay` now
+answers that question itself (QUIC address discovery, UDP 7842, the same
+pinned certificate as the live port; `--no-discovery` to turn it off), and
+hubs ask the relays they are carried through. Found on the way: a relay
+that asked itself would have counted as answers in its own numbers. See
+`docs/sharing.md`, "No one in the middle".
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
