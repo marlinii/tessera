@@ -287,9 +287,14 @@ export interface FacesStatus {
    * this build has no detector, or there is no consent on record. Nothing new
    * is scanned or told to agents meanwhile; turning faces off still deletes.
    */
-  paused: 'wording' | 'not_loaded' | 'not_built' | 'no_consent' | null;
+  paused: 'wording' | 'key_unavailable' | 'not_loaded' | 'not_built' | 'no_consent' | null;
   /** Anything is kept — consent, faces or names — that turning off deletes. */
   kept: boolean;
+  /** Templates are sealed at rest, under a key kept in `key_place`. */
+  sealed: boolean;
+  key_place: string | null;
+  /** Why the key could not be loaded, when it could not. */
+  key_problem: string | null;
   provider: string | null;
   stand_in: boolean | null;
   consent: { version: string; at: number } | null;
@@ -307,7 +312,7 @@ export interface FacesStatus {
    */
   earlier: { waiting: number; not_found: number };
   /** Present after turning faces off: what was destroyed. */
-  deleted?: { faces: number; names: number; scrubbed: boolean };
+  deleted?: { faces: number; names: number; scrubbed: boolean; key_destroyed: boolean };
 }
 
 /** Photos in one capture year. */

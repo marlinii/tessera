@@ -19,6 +19,7 @@ mod ocr;
 mod policy;
 mod provider;
 mod rescue;
+mod seal;
 mod share;
 mod sources;
 mod sqlite;
@@ -27,4 +28,5 @@ mod tags;
 mod vault;
 mod vectors;
 
+pub use seal::FaceKey;
 pub use sqlite::SqliteStore;

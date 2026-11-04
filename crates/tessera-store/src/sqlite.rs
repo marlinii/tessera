@@ -32,6 +32,10 @@ pub struct SqliteStore {
     /// other vault starts locked, which is what makes a restart a way out of
     /// having left one open.
     unlocked: RwLock<HashSet<i64>>,
+    /// The key face templates are sealed under, while the face pass may
+    /// use it (see `seal`). Never on disk here: the daemon brings it from
+    /// the system keychain.
+    face_key: RwLock<Option<std::sync::Arc<crate::seal::FaceKey>>>,
 }
 
 impl SqliteStore {
@@ -82,7 +86,20 @@ impl SqliteStore {
         Ok(Self {
             conn: Mutex::new(conn),
             unlocked: RwLock::new(open),
+            face_key: RwLock::new(None),
         })
+    }
+
+    /// The face key, when one is loaded.
+    pub(crate) fn face_key(&self) -> Option<std::sync::Arc<crate::seal::FaceKey>> {
+        self.face_key
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn set_face_key(&self, key: Option<crate::seal::FaceKey>) {
+        *self.face_key.write().unwrap_or_else(|e| e.into_inner()) = key.map(std::sync::Arc::new);
     }
 
     pub(crate) fn open_vaults(&self) -> HashSet<i64> {

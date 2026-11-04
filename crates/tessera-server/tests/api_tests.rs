@@ -2605,6 +2605,10 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
             Arc::new(tessera_server::MockFaceDetector::new());
         Ok(d)
     }));
+    // Nowhere to keep the face key: faces cannot be turned on.
+    let keyless = app(state.clone());
+    let keys = Arc::new(tessera_server::keychain::MemoryKeyring::default());
+    let state = state.with_face_keyring(keys.clone());
     let mut rx = state.events.subscribe();
     state.start_enrichment();
     let router = app(state.clone());
@@ -2648,6 +2652,16 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(store.face_consent().unwrap().is_none());
 
+    let resp = keyless
+        .oneshot(json_post(
+            "/api/faces/consent",
+            format!(r#"{{"version":"{version}"}}"#),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    assert!(store.face_consent().unwrap().is_none());
+
     let (status, j) = call(json_post(
         "/api/faces/consent",
         format!(r#"{{"version":"{version}"}}"#),
@@ -2656,6 +2670,9 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(j["on"], true);
     assert_eq!(j["consent_current"], true);
+    // Sealed from the first template, under a key kept in the keychain.
+    assert_eq!(j["sealed"], true);
+    assert_eq!(keys.len(), 1);
     loop {
         let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
             .await
@@ -2680,6 +2697,10 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
     assert_eq!(j["on"], false);
     assert_eq!(j["deleted"]["faces"], 3);
     assert_eq!(j["deleted"]["names"], 1);
+    // The key went first: no copy of the database opens again.
+    assert_eq!(j["deleted"]["key_destroyed"], true);
+    assert!(keys.is_empty());
+    assert_eq!(j["sealed"], false);
     assert_eq!(j["faces"], 0);
     assert_eq!(j["people"], 0);
     assert!(store.face_consent().unwrap().is_none());
@@ -3101,4 +3122,142 @@ async fn the_face_layer_is_guarded_at_the_door() {
     assert_eq!(j["kept"], false);
     assert_eq!(j["paused"], serde_json::Value::Null);
     assert!(store.face_consent().unwrap().is_none());
+}
+
+/// The face key across restarts: loaded from the keychain at every start;
+/// a locked keychain pauses faces, and they can still be turned off —
+/// the key then destroyed at the next start it can be; a key the keychain
+/// lost loses only the templates, never the names.
+#[tokio::test]
+async fn the_face_key_lives_in_the_keychain_across_restarts() {
+    use std::sync::atomic::Ordering;
+    use tessera_server::keychain::MemoryKeyring;
+
+    let dir = tempfile::tempdir().unwrap();
+    image::RgbImage::from_pixel(8, 8, image::Rgb([70, 70, 70]))
+        .save(dir.path().join("a (face-al).png"))
+        .unwrap();
+    let db = dir.path().join("t.db");
+    let keys = Arc::new(MemoryKeyring::default());
+    let daemon = |keys: Arc<MemoryKeyring>| {
+        let store = Arc::new(SqliteStore::open(&db).unwrap());
+        let state = AppState::new(
+            store.clone(),
+            thumbs(),
+            embedder(),
+            captioner(),
+            ocr(),
+            objects(),
+        )
+        .with_face_loader(Arc::new(|| {
+            let d: Arc<dyn tessera_server::FaceDetector + Send + Sync> =
+                Arc::new(tessera_server::MockFaceDetector::new());
+            Ok(d)
+        }))
+        .with_face_keyring(keys);
+        tessera_server::faces::resume(&state);
+        (store, state)
+    };
+    let json_post = |uri: &str, body: String| {
+        Request::post(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let status = |state: &AppState| {
+        let router = app(state.clone());
+        async move {
+            body_json(
+                router
+                    .oneshot(Request::get("/api/faces").body(Body::empty()).unwrap())
+                    .await
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+
+    // Turned on, a photo scanned, its person named.
+    let (store, state) = daemon(keys.clone());
+    let version = status(&state).await["version"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let resp = app(state.clone())
+        .oneshot(json_post(
+            "/api/faces/consent",
+            format!(r#"{{"version":"{version}"}}"#),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let mut rx = state.events.subscribe();
+    state.start_enrichment();
+    app(state.clone())
+        .oneshot(json_post(
+            "/api/scan",
+            serde_json::json!({ "path": dir.path().to_string_lossy() }).to_string(),
+        ))
+        .await
+        .unwrap();
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("faces within 10s")
+            .expect("channel open");
+        if let ServerEvent::FacesComplete { faces, .. } = ev {
+            if faces > 0 {
+                break;
+            }
+        }
+    }
+    let al = store.list_people().unwrap()[0].cluster_id;
+    store.name_person(al, "Al").unwrap();
+    let template = store.all_face_embeddings().unwrap()[0].embedding.clone();
+    drop((store, state));
+
+    // A restart: the key comes back from the keychain.
+    let (store, state) = daemon(keys.clone());
+    assert!(state.face_detector().is_some());
+    assert_eq!(store.all_face_embeddings().unwrap()[0].embedding, template);
+    drop((store, state));
+
+    // The keychain lost it: the templates are let go, Al is not.
+    keys.clear();
+    let (store, state) = daemon(keys.clone());
+    assert!(state.face_detector().is_some(), "a new key, and on");
+    assert_eq!(keys.len(), 1);
+    assert!(store.all_face_embeddings().unwrap().is_empty());
+    let faces = store.person_faces(al).unwrap();
+    assert!(faces[0].earlier, "waiting to be found again");
+    assert!(store
+        .list_people()
+        .unwrap()
+        .iter()
+        .any(|p| p.display_name.as_deref() == Some("Al")));
+    drop((store, state));
+
+    // Locked at start: paused — nothing scanned, nothing written in the
+    // clear — and still deletable.
+    keys.unavailable.store(true, Ordering::SeqCst);
+    let (store, state) = daemon(keys.clone());
+    assert!(state.face_detector().is_none());
+    assert!(!store.face_key_loaded());
+    let j = status(&state).await;
+    assert_eq!(j["paused"], "key_unavailable");
+    assert_eq!(j["kept"], true);
+    let resp = app(state.clone())
+        .oneshot(Request::delete("/api/faces").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let j = body_json(resp).await;
+    assert_eq!(j["deleted"]["key_destroyed"], false);
+    assert_eq!(store.face_count().unwrap(), 0);
+    assert_eq!(keys.len(), 1, "the keychain would not let go of it yet");
+    drop((store, state));
+
+    // Unlocked: the next start destroys it.
+    keys.unavailable.store(false, Ordering::SeqCst);
+    let (_store, _state) = daemon(keys.clone());
+    assert!(keys.is_empty());
 }

@@ -10,6 +10,8 @@
 #   tessera log        follow its log
 #   tessera mcp [--agent NAME]
 #                      speak MCP over stdio, for an agent harness
+#   tessera token      print the login token, for an agent harness that
+#                      speaks MCP over HTTP (send it as Authorization: Bearer)
 #   tessera relay [--quota-gb N] [--owners FILE]
 #                      run a relay: a mailbox that keeps your shares, sealed,
 #                      for peers while this computer is off. Run it on a
@@ -23,6 +25,8 @@
 #   TESSERA_ADDR       where it listens (default 127.0.0.1:4321 — this machine only)
 #   TESSERA_HUB_NAME   what other hubs see it called (default: this machine's name)
 #   TESSERA_RELAY      the relay to leave shares on (or set it on the Sharing screen)
+#   TESSERA_FACE_KEY_FILE  where to keep the face key on a computer with no
+#                      keychain (default: the system keychain)
 
 set -eu
 
@@ -125,11 +129,18 @@ stop() {
     echo "Tessera stopped."
 }
 
+# Open the library signed in. The link carries a one-time code, never the
+# login token: a command line is readable by every account on this
+# computer, and the code is spent the moment the browser uses it.
 open_browser() {
+    link="$URL"
+    if [ -r "$DATA/login.code" ]; then
+        link="$URL/login#$(cat "$DATA/login.code")"
+    fi
     if command -v xdg-open >/dev/null 2>&1; then
-        xdg-open "$URL" >/dev/null 2>&1 &
+        xdg-open "$link" >/dev/null 2>&1 &
     else
-        echo "Open $URL in your browser."
+        echo "Open $URL in your browser; it asks you to sign in."
     fi
 }
 
@@ -178,12 +189,19 @@ case "${1:-open}" in
         shift
         exec "$BIN/tessera-mcp" "$DATA/tessera.db" "$@"
         ;;
+    token)
+        if [ ! -r "$DATA/api.token" ]; then
+            echo "No login token yet: start Tessera once (tessera start)." >&2
+            exit 1
+        fi
+        cat "$DATA/api.token"
+        ;;
     relay)
         shift
         exec "$BIN/tessera-relay" "$@"
         ;;
     -h | --help | help)
-        sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         echo "Unknown command: $1 (try: tessera help)" >&2

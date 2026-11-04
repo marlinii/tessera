@@ -986,6 +986,63 @@ not (albums made from suggestions, share names the owner wrote); and what
 "paused" means. Its version changed with it, so nobody's earlier agreement
 covers it.
 
+### 47. Face templates sealed at rest, their key in the keychain — done
+
+The owner approved the consent text (the DRAFT line is gone, so its
+version changed once more) and asked for the two protections #46 left
+open. The first: every face template is sealed — XChaCha20-Poly1305, a
+fresh nonce each, bound to its photo — under a 256-bit key the library
+never writes to its folder (`tessera-store/src/seal.rs`). The daemon keeps
+it in the system keychain through the `keyring` crate, pure Rust, so the
+Secret Service needs no C library (`tessera-server/src/keychain.rs`);
+`TESSERA_FACE_KEY_FILE` names a key file instead, for a computer with no
+keychain. Turning faces on makes the key and reads it back before
+anything is recorded; every start loads it; turning faces off destroys it
+**first**, so every copy of the database anywhere — a backup, a sync
+folder — holds templates nobody can open again. A keychain locked at
+start pauses faces (`paused: "key_unavailable"`); turning off still works,
+and a key that could not be destroyed then is destroyed at the next start.
+A key the keychain lost loses only the templates: the faces the owner
+shaped wait as *earlier* faces and are found again, names kept. A library
+from before sealing is sealed in place and its clear templates scrubbed
+from the file. Only the face pass needs the key: shares by person, the
+People screen and carrying people across a new detector never read a
+template.
+
+Checked: store (`seal_tests`: ciphertext on disk, nothing written or read
+without the key, a wrong key refused, legacy sealed in place, a lost key),
+the daemon (`the_face_key_lives_in_the_keychain_across_restarts`: restart,
+lost, locked, a leftover key destroyed), and a release daemon against the
+real GNOME Keyring: 19 templates all `TFS1`-sealed, the key in the login
+collection under a random name, back after a restart, gone from the
+keychain when faces were turned off from the screen.
+
+### 48. Anyone on the computer could use the API — done
+
+The second: a login (`tessera-server/src/login.rs`). On Linux every
+connection is traced at accept to the account that opened it
+(`/proc/net/tcp`), and one from another account is refused outright. Then
+a random token in `api.token` (0600) signs requests in — `Authorization:
+Bearer` for agents and scripts, or a cookie (`HttpOnly`, `SameSite=Strict`)
+the browser gets by spending a **one-time code**: `tessera open` reads
+`login.code` and opens `/login#<code>`, so the token itself is never on a
+command line, which every account can read; the app takes the code out of
+the address bar and history at once, and a used code signs nobody in. The
+app's own files and `/api/health` need no login; everything under `/api`
+and `/mcp` does. A browser not opened that way sees "Tessera is locked",
+with a field for the token. `tessera token` prints it for an HTTP agent
+harness. Checked: `login_tests` (401 without, Bearer and cookie in, codes
+spent once, a real socket traced to this account, an untraced one
+refused) and on a release daemon in headless Chrome: locked, signed in by
+the launcher's link (the link checked with a stand-in `xdg-open`: the code
+on its command line, not the token), the cookie invisible to script.
+
+Not covered: the Tauri shell loads the app from its own origin, so the
+cookie (same-site only) does not reach the daemon from it; it would have to
+pass the token. And another account cannot be told apart on a system
+without `/proc/net/tcp` (macOS, Windows), where the login alone keeps it
+out.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

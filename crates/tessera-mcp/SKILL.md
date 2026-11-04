@@ -9,10 +9,13 @@ Two transports reach the same library, the same grants, and the same audit
 log: the `tessera-mcp` binary over **stdio**, and the running daemon over
 **streamable HTTP** at `http://127.0.0.1:4321/mcp` (POST messages, GET for
 the server stream, DELETE to end a session). Over HTTP you are named by the
-`X-Tessera-Agent` header and issued an `Mcp-Session-Id` at `initialize` —
-echo it on later calls, and re-initialize if you ever get a `404`. Both
-transports are loopback-only by design; a `403` means the request carried a
-non-local `Origin`.
+`X-Tessera-Agent` header, signed in by `Authorization: Bearer <token>` (the
+owner gives your harness the token; `tessera token` prints it), and issued
+an `Mcp-Session-Id` at `initialize` — echo it on later calls, and
+re-initialize if you ever get a `404`. Both transports are loopback-only by
+design: a `401` means the token is missing or wrong, a `403` that the
+request carried a non-local `Origin` or `Host`, or came from another user
+account on this computer.
 
 ## Retrieval strategy: cheapest tool first
 
