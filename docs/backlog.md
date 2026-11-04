@@ -1096,6 +1096,29 @@ Also fixed on the way: the face-share note still said a share of someone
 is named after them unless renamed (no longer true since #46), and the
 doc comment of `BrainStore` had come to describe the owner-only list.
 
+### 51. A share could only be stopped and made again — done
+
+Changing what a share holds meant revoking it and granting a new one: the
+peer saw a share vanish and another appear, and the owner had no way to
+know what they would lose. Now "Change…" on a live share opens the share
+form filled in with its scope (`draftOf`), and says before saving what the
+peer would gain and lose — "Spouse would gain 0 photos and lose 2 photos —
+1 in all. What they already received stays with them." `PUT
+/api/share/shares/:id/scope` runs `policy::edit`, which holds a change to
+every rule a new share is held to (`grant` and `edit` now share one
+`check`), keeps a contributing share's landing album while the scope still
+takes it in, and refuses a space's member shares. The relay needed nothing
+new: collections are filed by scope, so the share moves to its new
+collection and the old one is taken back when nobody holds it
+(`tests/edit.rs`, live and through a relay with the owner offline).
+Checked on two paired release daemons in headless Chrome: changed from
+"Insurance" to "Portraits", the spouse's hub listed one photo.
+
+QR pairing, next in line, waits for the phone app: an invite was already
+made to fit a QR code (base32, alphanumeric mode), but nothing here could
+read one — the companion app is Phase 3, and Firefox on Linux has no
+barcode reader.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

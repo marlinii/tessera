@@ -628,6 +628,18 @@ pub trait ShareStore {
     /// check.
     fn set_share_role(&self, id: ShareId, role: Role) -> Result<bool>;
 
+    /// Change what a live share holds and what it is called. `false` if
+    /// there is no such live share, or it is a space's — a member's share
+    /// follows its space. Whether the scope is one the owner may grant is
+    /// the policy's to check (`tessera_share::edit`).
+    fn set_share_scope(
+        &self,
+        id: ShareId,
+        name: &str,
+        scope: &Scope,
+        landing: Option<AlbumId>,
+    ) -> Result<bool>;
+
     /// Make one of the owner's albums into a space — of someone, when
     /// `person` names their key. One space per album.
     fn create_space(

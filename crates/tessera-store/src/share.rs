@@ -503,6 +503,25 @@ impl ShareStore for SqliteStore {
         Ok(n > 0)
     }
 
+    fn set_share_scope(
+        &self,
+        id: ShareId,
+        name: &str,
+        scope: &Scope,
+        landing: Option<AlbumId>,
+    ) -> Result<bool> {
+        let scope = serde_json::to_string(scope).map_err(|e| Error::InvalidData(e.to_string()))?;
+        let conn = self.lock();
+        let n = conn
+            .execute(
+                "UPDATE share SET name = ?2, scope = ?3, landing_album = ?4
+                 WHERE id = ?1 AND revoked_at IS NULL AND space_id IS NULL",
+                params![id.0, name, scope, landing.map(|a| a.0)],
+            )
+            .map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
     fn set_share_role(&self, id: ShareId, role: Role) -> Result<bool> {
         let conn = self.lock();
         let n = conn

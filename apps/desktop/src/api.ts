@@ -344,6 +344,8 @@ export const api = {
     sendJson('PUT', `/api/share/shares/${share}/agents`, { allowed }),
   previewShare: (
     scope: Scope,
+    /** A live share the scope would replace: the answer then says what its peer gains and loses. */
+    share?: number,
   ): Promise<{
     photos: number;
     sealed: number;
@@ -352,7 +354,14 @@ export const api = {
     people: PeopleNote | null;
     /** Sensitive photos it takes in and holds back, for the owner to send anyway. */
     sensitive_held: number[];
-  }> => sendJson('POST', '/api/share/preview', { scope }),
+    change: { before: number; after: number; gained: number; lost: number } | null;
+  }> => sendJson('POST', '/api/share/preview', share === undefined ? { scope } : { scope, share }),
+  /** Change what a live share holds, and what it is called. */
+  editShare: (
+    share: number,
+    edit: { scope: Scope; name?: string },
+  ): Promise<{ change: { before: number; after: number; gained: number; lost: number } }> =>
+    sendJson('PUT', `/api/share/shares/${share}/scope`, edit),
   tags: (limit = 300): Promise<{ tags: { tag: string; photos: number }[] }> =>
     getJson(`/api/tags?limit=${limit}`),
   revokeShare: (share: number): Promise<unknown> =>
