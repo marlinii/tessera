@@ -709,6 +709,16 @@ export interface Reached {
   synced_at?: number;
 }
 
+/** What a peer's share keeps on this computer, to look through offline. */
+export interface Kept {
+  /** Its originals are collected ahead from the peer's relay. */
+  keep: boolean;
+  originals: number;
+  bytes: number;
+  /** Originals it carries that are not here yet. */
+  missing: number;
+}
+
 /** A share another hub grants this one, as that hub describes it. */
 export interface RemoteShare {
   id: number;

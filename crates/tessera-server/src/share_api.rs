@@ -63,6 +63,10 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/peers/:id/remote", get(remote_shares))
         .route("/api/share/peers/:id/remote/:share", get(remote_list))
         .route(
+            "/api/share/peers/:id/remote/:share/offline",
+            put(keep_offline),
+        )
+        .route(
             "/api/share/peers/:id/remote/:share/photos/:photo",
             get(remote_photo),
         )
@@ -700,13 +704,64 @@ pub(crate) fn offline(e: &ShareError) -> bool {
     matches!(e, ShareError::Transport(_))
 }
 
+/// What each share of a peer's keeps here, by share id.
+fn kept_here(
+    hub: &tessera_share::Hub<tessera_store::SqliteStore>,
+    peer: &tessera_core::Peer,
+    shares: &[tessera_share::RemoteShare],
+) -> Value {
+    let mirror = hub.mirror();
+    let mut out = serde_json::Map::new();
+    for s in shares {
+        if let Ok(kept) = mirror.kept(peer, s.id) {
+            out.insert(s.id.to_string(), json!(kept));
+        }
+    }
+    Value::Object(out)
+}
+
+#[derive(Deserialize)]
+struct KeepOffline {
+    keep: bool,
+}
+
+/// Keep a peer's share here to look through offline — its originals
+/// collected ahead from the peer's relay, not only when one is opened — or
+/// stop, which takes away the originals only it kept.
+async fn keep_offline(
+    State(st): State<AppState>,
+    Path((id, share)): Path<(i64, i64)>,
+    Json(req): Json<KeepOffline>,
+) -> ApiResult<Json<Value>> {
+    let peer = peer(&st, id).await?;
+    if peer.relay_hint.is_none() {
+        return Err(ShareApiError::Bad(format!(
+            "{} has no relay to collect from; their photos come only while they are online",
+            peer.name
+        )));
+    }
+    let hub = hub(&st)?;
+    let mirror = hub.mirror();
+    mirror.keep_originals(&peer, share, req.keep)?;
+    if req.keep {
+        // Collected at the next turn — asked for now.
+        st.relay.nudge();
+    }
+    Ok(Json(
+        json!({ "share": share, "kept": mirror.kept(&peer, share)? }),
+    ))
+}
+
 async fn remote_shares(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let peer = peer(&st, id).await?;
     let hub = hub(&st)?;
     match hub.remote_shares(&peer).await {
-        Ok(shares) => Ok(Json(
-            json!({ "peer": peer, "shares": shares, "offline": false }),
-        )),
+        Ok(shares) => {
+            let kept = kept_here(&hub, &peer, &shares);
+            Ok(Json(
+                json!({ "peer": peer, "shares": shares, "offline": false, "kept": kept }),
+            ))
+        }
         Err(e) if offline(&e) => {
             let mirror = hub.mirror();
             let synced_at = mirror.synced_at(&peer).ok_or(e)?;
@@ -715,11 +770,13 @@ async fn remote_shares(State(st): State<AppState>, Path(id): Path<i64>) -> ApiRe
                 .into_iter()
                 .map(|m| m.share)
                 .collect();
+            let kept = kept_here(&hub, &peer, &shares);
             Ok(Json(json!({
                 "peer": peer,
                 "shares": shares,
                 "offline": true,
                 "synced_at": synced_at,
+                "kept": kept,
             })))
         }
         Err(e) => Err(e.into()),

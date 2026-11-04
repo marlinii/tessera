@@ -24,6 +24,7 @@ import type {
   PhotoDetails,
   PhotoSummary,
   Reached,
+  Kept,
   RefusedRemoval,
   RelayStatus,
   RemotePhoto,
@@ -366,8 +367,11 @@ export const api = {
     getJson(`/api/tags?limit=${limit}`),
   revokeShare: (share: number): Promise<unknown> =>
     sendJson('DELETE', `/api/share/shares/${share}`),
-  remoteShares: (peer: number): Promise<{ shares: RemoteShare[] } & Reached> =>
+  remoteShares: (peer: number): Promise<{ shares: RemoteShare[]; kept?: Record<string, Kept> } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote`),
+  /** Keep a peer's share here to look through offline — originals collected ahead — or stop. */
+  keepOffline: (peer: number, share: number, keep: boolean): Promise<{ share: number; kept: Kept }> =>
+    sendJson('PUT', `/api/share/peers/${peer}/remote/${share}/offline`, { keep }),
   remotePhotos: (
     peer: number,
     share: number,
