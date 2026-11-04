@@ -5666,6 +5666,7 @@ dependencies = [
  "iroh-mainline-address-lookup",
  "iroh-mdns-address-lookup",
  "iroh-relay",
+ "portmapper",
  "rcgen",
  "rusqlite",
  "rustls",

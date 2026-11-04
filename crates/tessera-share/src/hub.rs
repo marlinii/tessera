@@ -291,7 +291,7 @@ pub struct Hub<S> {
     network: Network,
     /// The live relay it carries its connections through, once its own
     /// relay offered one (see [`Hub::carry_through_relay`]).
-    carried: tokio::sync::Mutex<Option<iroh::RelayUrl>>,
+    carried: tokio::sync::Mutex<Vec<iroh::RelayUrl>>,
 }
 
 impl<S> std::fmt::Debug for Hub<S> {
@@ -328,7 +328,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             mailboxes: std::sync::Mutex::new(HashMap::new()),
             unreachable: std::sync::Mutex::new(HashMap::new()),
             network,
-            carried: tokio::sync::Mutex::new(None),
+            carried: tokio::sync::Mutex::new(Vec::new()),
         })
     }
 
@@ -343,45 +343,57 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             // Direct on this machine, and no relays spoken at all.
             return Ok(None);
         }
-        let Some(mailbox) = self.own_relay().await? else {
-            return Ok(None);
-        };
-        let Some(url) = mailbox.live().await? else {
-            return Ok(None);
-        };
-        if !reachable(&url).await {
-            return Err(ShareError::Transport(format!(
-                "the relay carries live connections at {url}, which this computer cannot reach"
-            )));
+        // Through every relay that carries live connections and can be
+        // reached from here; iroh keeps one as home and moves to another
+        // when it goes down.
+        let mut offered = Vec::new();
+        let mut unreachable = None;
+        for mailbox in self.own_relays().await? {
+            let Ok(Some(url)) = mailbox.live().await else {
+                continue;
+            };
+            if reachable(&url).await {
+                offered.push(url);
+            } else {
+                unreachable.get_or_insert(url);
+            }
+        }
+        if offered.is_empty() {
+            return match unreachable {
+                Some(url) => Err(ShareError::Transport(format!(
+                    "the relay carries live connections at {url}, which this computer cannot reach"
+                ))),
+                None => Ok(None),
+            };
         }
         let mut carried = self.carried.lock().await;
-        if carried.as_ref() != Some(&url) {
-            let endpoint = self.router.endpoint();
-            if let Some(old) = carried.take() {
-                endpoint.remove_relay(&old).await;
-            }
+        let endpoint = self.router.endpoint();
+        for old in carried.iter().filter(|u| !offered.contains(u)) {
+            endpoint.remove_relay(old).await;
+        }
+        for url in offered.iter().filter(|u| !carried.contains(u)) {
             endpoint
                 .insert_relay(
                     url.clone(),
                     std::sync::Arc::new(iroh::RelayConfig::new(url.clone(), None)),
                 )
                 .await;
-            *carried = Some(url.clone());
         }
-        Ok(Some(url))
+        *carried = offered.clone();
+        Ok(offered.into_iter().next())
     }
 
-    /// An invite, after telling this hub's relay one is open — so a relay
+    /// An invite, after telling this hub's relays one is open — so a relay
     /// kept for named owners carries the newcomer while they pair through
-    /// it — and once this hub is reachable through its relay, if it carries
+    /// it — and once this hub is reachable through a relay, if one carries
     /// live connections, so the invite says where. What the app makes.
     pub async fn invite_carried(&self, ttl: Duration) -> Result<String, ShareError> {
         if self.network != Network::Loopback {
-            if let Ok(Some(mailbox)) = self.own_relay().await {
-                let minutes = ttl.as_secs().div_ceil(60).max(1);
+            let minutes = ttl.as_secs().div_ceil(60).max(1);
+            for mailbox in self.own_relays().await.unwrap_or_default() {
                 let _ = mailbox.expect(minutes).await;
             }
-            if self.carried.lock().await.is_some() {
+            if !self.carried.lock().await.is_empty() {
                 self.wait_for_home_relay(Duration::from_secs(5)).await;
             }
         }
@@ -686,29 +698,82 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     /// fingerprint its address carries, the owner gave this hub themselves:
     /// that relay's certificate is trusted wherever it is met.
     pub async fn own_relay(&self) -> Result<Option<Arc<Mailbox>>, ShareError> {
+        Ok(self.own_relays().await?.into_iter().next())
+    }
+
+    /// Every relay this hub leaves things on, in the owner's order: shares
+    /// are kept on each, so any one of them can serve them while the hub is
+    /// away, and the others stand in when one is down.
+    pub async fn own_relays(&self) -> Result<Vec<Arc<Mailbox>>, ShareError> {
         let store = self.service.store.clone();
         let addr = blocking(move || Ok(store.relay_addr()?)).await?;
-        if let Some(print) = addr.as_deref().and_then(tessera_relay::relay_fingerprint) {
-            self.service.pins.trust_anywhere(&print);
+        let mut out = Vec::new();
+        for one in addr
+            .as_deref()
+            .map(tessera_relay::relay_list)
+            .unwrap_or_default()
+        {
+            if let Some(print) = tessera_relay::relay_fingerprint(&one) {
+                self.service.pins.trust_anywhere(&print);
+            }
+            out.push(self.mailbox(&one)?);
         }
-        addr.map(|a| self.mailbox(&a)).transpose()
+        Ok(out)
+    }
+
+    /// A peer's relays, in the order it gave them.
+    fn peer_relays(&self, peer: &Peer) -> Result<Vec<Arc<Mailbox>>, ShareError> {
+        peer.relay_hint
+            .as_deref()
+            .map(tessera_relay::relay_list)
+            .unwrap_or_default()
+            .iter()
+            .map(|a| self.mailbox(a))
+            .collect()
     }
 
     /// Leave everything currently shared on this hub's relay, take down what
     /// is not, and import what contributors left. `None` when no relay is
     /// set. See [`relay::publish`].
     pub async fn publish(&self) -> Result<Option<PublishReport>, ShareError> {
-        let Some(mailbox) = self.own_relay().await? else {
+        let relays = self.own_relays().await?;
+        let Some(first) = relays.first() else {
             return Ok(None);
         };
-        relay::publish(
-            self.service.store.clone(),
-            self.service.places.clone(),
-            self.service.key.clone(),
-            &mailbox,
-        )
-        .await
-        .map(Some)
+        // What was recorded before a hub could use more than one relay was
+        // its first relay's.
+        let (store, id) = (self.service.store.clone(), first.relay_id());
+        blocking(move || Ok(store.adopt_relay_records(&id)?)).await?;
+        let (mut kept, mut contributions, mut unreachable, mut first_error) =
+            (None, 0, Vec::new(), None);
+        for mailbox in &relays {
+            match relay::publish(
+                self.service.store.clone(),
+                self.service.places.clone(),
+                self.service.key.clone(),
+                mailbox,
+            )
+            .await
+            {
+                Ok(report) => {
+                    contributions += report.contributions;
+                    kept.get_or_insert(report);
+                }
+                Err(e) => {
+                    unreachable.push(format!("relay {}…: {e}", &mailbox.relay_id()[..12]));
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match (kept, first_error) {
+            (Some(mut report), _) => {
+                report.contributions = contributions;
+                report.unreachable = unreachable;
+                Ok(Some(report))
+            }
+            (None, Some(e)) => Err(e),
+            (None, None) => Ok(None),
+        }
     }
 
     /// What `peer` shares with us, kept from its relay.
@@ -719,16 +784,23 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     /// Collect what `peer` left for us on its relay. `None` when it has not
     /// said it uses one.
     pub async fn sync(&self, peer: &Peer) -> Result<Option<SyncReport>, ShareError> {
-        let Some(addr) = peer.relay_hint.as_deref() else {
+        let relays = self.peer_relays(peer)?;
+        if relays.is_empty() {
             return Ok(None);
-        };
-        let mailbox = self.mailbox(addr)?;
-        // Asked of the peer's relay by its key: where it carries live
-        // connections, and the certificate it does so with (see `tls`).
-        let _ = mailbox.live().await;
-        relay::sync(&self.service.key, &mailbox, &self.mirror(), peer)
-            .await
-            .map(Some)
+        }
+        // Each of the peer's relays holds all it shares; the first that
+        // answers is enough.
+        let mut last = None;
+        for mailbox in relays {
+            // Asked of the peer's relay by its key: where it carries live
+            // connections, and the certificate it does so with (see `tls`).
+            let _ = mailbox.live().await;
+            match relay::sync(&self.service.key, &mailbox, &self.mirror(), peer).await {
+                Ok(report) => return Ok(Some(report)),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| ShareError::Transport("no relay answered".into())))
     }
 
     /// One photo from a share kept from `peer`'s relay — from here if it was
@@ -740,12 +812,23 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         photo: &str,
         size: Size,
     ) -> Result<Vec<u8>, ShareError> {
-        let mailbox = peer
-            .relay_hint
-            .as_deref()
-            .map(|a| self.mailbox(a))
-            .transpose()?;
-        relay::mirrored_photo(mailbox.as_deref(), &self.mirror(), peer, share, photo, size).await
+        let relays = self.peer_relays(peer)?;
+        if relays.is_empty() {
+            return relay::mirrored_photo(None, &self.mirror(), peer, share, photo, size).await;
+        }
+        let mut last = None;
+        for mailbox in relays {
+            match relay::mirrored_photo(Some(&mailbox), &self.mirror(), peer, share, photo, size)
+                .await
+            {
+                Ok(bytes) => return Ok(bytes),
+                // Not there, or not this share's to give: no other relay
+                // would say otherwise.
+                Err(e @ (ShareError::Refused(_) | ShareError::Invalid(_))) => return Err(e),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| ShareError::Transport("no relay answered".into())))
     }
 
     /// Leave a photo in `peer`'s inbox on its relay, for it to import when
@@ -757,11 +840,25 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         filename: &str,
         bytes: &[u8],
     ) -> Result<String, ShareError> {
-        let addr = peer.relay_hint.as_deref().ok_or_else(|| {
+        let mut last = None;
+        for mailbox in self.peer_relays(peer)? {
+            match relay::queue_contribution(
+                &self.service.key,
+                &mailbox,
+                peer,
+                share,
+                filename,
+                bytes,
+            )
+            .await
+            {
+                Ok(hash) => return Ok(hash),
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(last.unwrap_or_else(|| {
             ShareError::Transport(format!("{} is offline and has no relay", peer.name))
-        })?;
-        let mailbox = self.mailbox(addr)?;
-        relay::queue_contribution(&self.service.key, &mailbox, peer, share, filename, bytes).await
+        }))
     }
 
     /// Ask `peer` — offline — to take a photo out of a space when it is
@@ -773,11 +870,17 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         share: i64,
         photo: &str,
     ) -> Result<(), ShareError> {
-        let addr = peer.relay_hint.as_deref().ok_or_else(|| {
-            ShareError::Transport(format!("{} is offline and has no relay", peer.name))
-        })?;
-        let mailbox = self.mailbox(addr)?;
-        relay::queue_removal(&self.service.key, &mailbox, peer, share, photo).await?;
+        let mut queued = Err(ShareError::Transport(format!(
+            "{} is offline and has no relay",
+            peer.name
+        )));
+        for mailbox in self.peer_relays(peer)? {
+            queued = relay::queue_removal(&self.service.key, &mailbox, peer, share, photo).await;
+            if queued.is_ok() {
+                break;
+            }
+        }
+        queued?;
         let (store, id, photo) = (self.service.store.clone(), peer.id, photo.to_string());
         blocking(move || Ok(store.add_pending_removal(id, share, &photo)?)).await
     }

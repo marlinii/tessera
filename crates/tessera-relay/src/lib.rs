@@ -20,6 +20,7 @@
 //! - [`Request`] — everything a hub can ask.
 #![forbid(unsafe_code)]
 
+pub mod forward;
 pub mod frame;
 mod mailroom;
 pub mod tls;
@@ -218,6 +219,17 @@ pub fn relay_fingerprint(text: &str) -> Option<String> {
     (print.len() == 64 && print.bytes().all(|b| b.is_ascii_hexdigit())).then_some(print)
 }
 
+/// The relays an address list names, in the owner's order: entries
+/// separated by `;` or new lines (a relay's address may itself hold commas
+/// and spaces).
+pub fn relay_list(text: &str) -> Vec<String> {
+    text.split([';', '\n'])
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 /// A relay's address as the owner is given it: the address, and the live
 /// relay's fingerprint when it has one.
 pub fn relay_address(addr: &str, fingerprint: Option<&str>) -> String {
@@ -329,6 +341,9 @@ pub struct RelayConfig {
     /// The name or address hubs reach this machine by, when its own
     /// addresses are not it — behind a router that forwards the port, say.
     pub host: Option<String>,
+    /// Ask a home router to forward the live port (UPnP) when this machine
+    /// has no public address of its own and no `host` was given.
+    pub forward: bool,
 }
 
 /// The TCP port live connections are carried on unless told otherwise.
@@ -342,9 +357,17 @@ impl Default for RelayConfig {
             network: Network::Internet,
             live_port: Some(LIVE_PORT),
             host: None,
+            forward: true,
         }
     }
 }
+
+/// How long a hub waits to reach a relay, or to open a request on it, before
+/// taking it for gone.
+const REACH: std::time::Duration = std::time::Duration::from_secs(8);
+
+/// How long a relay that did not answer is taken for gone.
+const DOWN_FOR: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The one refusal for a queue the asker may not use: missing and forbidden
 /// read the same, so a relay is not an oracle for whose queues exist.
@@ -645,6 +668,8 @@ pub struct Relay {
     router: Router,
     /// The live relay server, while it runs.
     live: Option<iroh_relay::server::Server>,
+    /// The live port forwarded on a home router, while it is.
+    forwarded: Option<forward::Forwarded>,
     service: Arc<Service>,
 }
 
@@ -672,6 +697,7 @@ impl Relay {
             open_until: std::sync::Mutex::new(None),
             me: endpoint.id().to_string(),
         });
+        let mut forwarded = None;
         let live = match config.live_port {
             None => None,
             Some(port) => {
@@ -703,7 +729,28 @@ impl Relay {
                     .https_addr()
                     .map(|a| a.port())
                     .ok_or_else(|| RelayError::Transport("live relay has no address".into()))?;
-                let host = live_host(&endpoint, &config).await;
+                let mut host = live_host(&endpoint, &config).await;
+                // Only a local-network address of its own: ask the router.
+                let local_only = host
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| !forward::is_public(ip));
+                if config.forward
+                    && config.host.is_none()
+                    && !config.network.is_local()
+                    && local_only
+                {
+                    if let Some(f) = forward::forward_tcp(port).await {
+                        host = match f.public {
+                            std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+                            ip => ip.to_string(),
+                        };
+                        forwarded = Some(f);
+                    }
+                }
+                // Outside, the router may have chosen another port.
+                let port = forwarded.as_ref().map_or(port, |f| f.port);
                 let url = format!("https://{host}:{port}");
                 // Its own mailbox is carried through it too, so it vouches
                 // for itself.
@@ -728,6 +775,7 @@ impl Relay {
         Ok(Relay {
             router,
             live,
+            forwarded,
             service,
         })
     }
@@ -735,6 +783,12 @@ impl Relay {
     /// Where this relay carries live connections, if it does.
     pub fn live_url(&self) -> Option<String> {
         self.service.live.get().map(|(url, _)| url.clone())
+    }
+
+    /// The router's public address and the port it forwards here, when it
+    /// was asked to and did.
+    pub fn forwarded(&self) -> Option<(std::net::IpAddr, u16)> {
+        self.forwarded.as_ref().map(|f| (f.public, f.port))
     }
 
     /// The fingerprint of the certificate it carries them with.
@@ -758,6 +812,9 @@ impl Relay {
         if let Some(live) = self.live {
             let _ = live.shutdown().await;
         }
+        if let Some(forwarded) = self.forwarded {
+            forwarded.close();
+        }
     }
 }
 
@@ -769,6 +826,9 @@ pub struct Mailbox {
     endpoint: Endpoint,
     relay: EndpointAddr,
     connection: tokio::sync::Mutex<Option<Connection>>,
+    /// Until when the relay is taken for gone, after it did not answer: a
+    /// hub with other relays asks them meanwhile instead of waiting again.
+    down_until: std::sync::Mutex<Option<std::time::Instant>>,
     /// Where what the relay vouches for is recorded: its endpoint's pins.
     pins: tls::Pins,
 }
@@ -789,6 +849,7 @@ impl Mailbox {
             endpoint,
             relay,
             connection: tokio::sync::Mutex::new(None),
+            down_until: std::sync::Mutex::new(None),
             pins: tls::Pins::default(),
         }
     }
@@ -816,10 +877,9 @@ impl Mailbox {
                 return Ok(c.clone());
             }
         }
-        let c = self
-            .endpoint
-            .connect(self.relay.clone(), ALPN)
+        let c = tokio::time::timeout(REACH, self.endpoint.connect(self.relay.clone(), ALPN))
             .await
+            .map_err(|_| RelayError::Transport("the relay could not be reached".into()))?
             .map_err(RelayError::transport)?;
         *slot = Some(c.clone());
         Ok(c)
@@ -833,13 +893,27 @@ impl Mailbox {
     async fn call(&self, request: &Request, body: &[u8]) -> Result<(Value, Vec<u8>), RelayError> {
         let header =
             serde_json::to_value(request).map_err(|e| RelayError::Invalid(e.to_string()))?;
+        if self
+            .down_until
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|t| t > std::time::Instant::now())
+        {
+            return Err(RelayError::Transport(
+                "the relay did not answer just now".into(),
+            ));
+        }
         let mut tries = 0;
         let (reply, bytes) = loop {
             tries += 1;
             let attempt = async {
                 let connection = self.connect().await?;
-                let (mut send, mut recv) =
-                    connection.open_bi().await.map_err(RelayError::transport)?;
+                // A relay that has gone away answers nothing at all: give
+                // up on it soon, so a hub's other relays are asked instead.
+                let (mut send, mut recv) = tokio::time::timeout(REACH, connection.open_bi())
+                    .await
+                    .map_err(|_| RelayError::Transport("the relay did not answer".into()))?
+                    .map_err(RelayError::transport)?;
                 frame::write(&mut send, &header, body).await?;
                 frame::read(&mut recv, frame::MAX_BODY).await
             }
@@ -849,10 +923,15 @@ impl Mailbox {
                 Err(RelayError::Transport(_)) if tries < 2 => self.forget().await,
                 Err(e) => {
                     self.forget().await;
+                    if matches!(e, RelayError::Transport(_)) {
+                        *self.down_until.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(std::time::Instant::now() + DOWN_FOR);
+                    }
                     return Err(e);
                 }
             }
         };
+        *self.down_until.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if reply["ok"].as_bool() != Some(true) {
             let message = reply["error"].as_str().unwrap_or("refused").to_string();
             return Err(RelayError::Refused(message));

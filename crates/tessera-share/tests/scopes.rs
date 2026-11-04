@@ -365,8 +365,14 @@ async fn a_narrower_share_of_an_album_is_sealed_under_keys_of_its_own() {
     );
     // The whole album: two photos, two renditions each. The narrow one only
     // holds what the aunt may see — so her keys open nothing else.
-    assert_eq!(store.relay_blobs(&whole.key()).unwrap().len(), 4);
-    assert_eq!(store.relay_blobs(&narrow.key()).unwrap().len(), 2);
+    assert_eq!(
+        store.relay_blobs(&relay.id(), &whole.key()).unwrap().len(),
+        4
+    );
+    assert_eq!(
+        store.relay_blobs(&relay.id(), &narrow.key()).unwrap().len(),
+        2
+    );
     let queues: Vec<String> = store
         .relay_collections()
         .unwrap()

@@ -949,10 +949,10 @@ impl RelayStore for SqliteStore {
         tx.commit().map_err(Error::storage)
     }
 
-    fn relay_blobs(&self, collection: &str) -> Result<Vec<RelayBlob>> {
+    fn relay_blobs(&self, relay: &str, collection: &str) -> Result<Vec<RelayBlob>> {
         self.query_all(
-            "SELECT name, epoch, digest, size FROM relay_blob WHERE collection = ?1",
-            [collection],
+            "SELECT name, epoch, digest, size FROM relay_blob WHERE relay = ?1 AND collection = ?2",
+            params![relay, collection],
             |r| {
                 Ok(RelayBlob {
                     name: r.get(0)?,
@@ -964,55 +964,68 @@ impl RelayStore for SqliteStore {
         )
     }
 
-    fn record_relay_blob(&self, collection: &str, blob: &RelayBlob) -> Result<()> {
+    fn record_relay_blob(&self, relay: &str, collection: &str, blob: &RelayBlob) -> Result<()> {
         self.lock()
             .execute(
-                "INSERT OR REPLACE INTO relay_blob (collection, name, epoch, digest, size)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT OR REPLACE INTO relay_blob (relay, collection, name, epoch, digest, size)
+                 VALUES (?6, ?1, ?2, ?3, ?4, ?5)",
                 params![
                     collection,
                     blob.name,
                     blob.epoch,
                     blob.digest,
-                    blob.size as i64
+                    blob.size as i64,
+                    relay
                 ],
             )
             .map_err(Error::storage)?;
         Ok(())
     }
 
-    fn forget_relay_blob(&self, collection: &str, name: &str) -> Result<()> {
+    fn forget_relay_blob(&self, relay: &str, collection: &str, name: &str) -> Result<()> {
         self.lock()
             .execute(
-                "DELETE FROM relay_blob WHERE collection = ?1 AND name = ?2",
-                params![collection, name],
+                "DELETE FROM relay_blob WHERE relay = ?3 AND collection = ?1 AND name = ?2",
+                params![collection, name, relay],
             )
             .map_err(Error::storage)?;
         Ok(())
     }
 
-    fn forget_relay_collection(&self, collection: &str) -> Result<()> {
+    fn forget_relay_collection(&self, relay: &str, collection: &str) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(Error::storage)?;
-        for table in [
-            "relay_blob",
-            "relay_holder",
-            "relay_epoch",
-            "relay_collection",
-        ] {
-            tx.execute(
-                &format!("DELETE FROM {table} WHERE collection = ?1"),
+        tx.execute(
+            "DELETE FROM relay_blob WHERE relay = ?1 AND collection = ?2",
+            params![relay, collection],
+        )
+        .map_err(Error::storage)?;
+        // Its keys go only when no relay holds any of it any more: one that
+        // was out of reach drops it, and forgets it, when next reached.
+        let elsewhere: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM relay_blob WHERE collection = ?1)",
                 [collection],
+                |r| r.get(0),
             )
             .map_err(Error::storage)?;
+        if !elsewhere {
+            for table in ["relay_holder", "relay_epoch", "relay_collection"] {
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE collection = ?1"),
+                    [collection],
+                )
+                .map_err(Error::storage)?;
+            }
         }
         tx.commit().map_err(Error::storage)
     }
 
-    fn relay_manifests(&self) -> Result<Vec<RelayManifest>> {
+    fn relay_manifests(&self, relay: &str) -> Result<Vec<RelayManifest>> {
         self.query_all(
-            "SELECT share_id, endpoint, digest FROM relay_manifest ORDER BY share_id",
-            [],
+            "SELECT share_id, endpoint, digest FROM relay_manifest WHERE relay = ?1
+             ORDER BY share_id",
+            [relay],
             |r| {
                 Ok(RelayManifest {
                     share: ShareId(r.get(0)?),
@@ -1023,21 +1036,43 @@ impl RelayStore for SqliteStore {
         )
     }
 
-    fn record_relay_manifest(&self, share: ShareId, endpoint: &str, digest: &str) -> Result<()> {
+    fn record_relay_manifest(
+        &self,
+        relay: &str,
+        share: ShareId,
+        endpoint: &str,
+        digest: &str,
+    ) -> Result<()> {
         self.lock()
             .execute(
-                "INSERT OR REPLACE INTO relay_manifest (share_id, endpoint, digest, published_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![share.0, endpoint, digest, Timestamp::now().0],
+                "INSERT OR REPLACE INTO relay_manifest
+                   (relay, share_id, endpoint, digest, published_at)
+                 VALUES (?5, ?1, ?2, ?3, ?4)",
+                params![share.0, endpoint, digest, Timestamp::now().0, relay],
             )
             .map_err(Error::storage)?;
         Ok(())
     }
 
-    fn forget_relay_manifest(&self, share: ShareId) -> Result<()> {
+    fn forget_relay_manifest(&self, relay: &str, share: ShareId) -> Result<()> {
         self.lock()
-            .execute("DELETE FROM relay_manifest WHERE share_id = ?1", [share.0])
+            .execute(
+                "DELETE FROM relay_manifest WHERE relay = ?1 AND share_id = ?2",
+                params![relay, share.0],
+            )
             .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn adopt_relay_records(&self, relay: &str) -> Result<()> {
+        let conn = self.lock();
+        for table in ["relay_blob", "relay_manifest"] {
+            conn.execute(
+                &format!("UPDATE {table} SET relay = ?1 WHERE relay = ''"),
+                [relay],
+            )
+            .map_err(Error::storage)?;
+        }
         Ok(())
     }
 }

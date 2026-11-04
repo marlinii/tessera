@@ -226,7 +226,10 @@ function relaySummary(status: RelayStatus | null): string | null {
   if (r.withdrawn) parts.push(`${plural(r.withdrawn, 'share')} withdrawn`);
   if (r.rotated) parts.push(`keys changed on ${plural(r.rotated, 'share')}`);
   if (r.contributions) parts.push(`${plural(r.contributions, 'contribution')} collected`);
-  return `Updated ${ago(at)}: ${parts.join(', ')}.${busy}`;
+  const down = r.unreachable?.length
+    ? ` ${plural(r.unreachable.length, 'other relay')} could not be reached and will be brought up to date when it can.`
+    : '';
+  return `Updated ${ago(at)}: ${parts.join(', ')}.${down}${busy}`;
 }
 
 /** Said wherever an answer came from a relay rather than the peer itself. */
@@ -274,7 +277,8 @@ function RelayCard({
       <p className="share-note">
         A relay keeps what you share sealed, so peers can still look through it and add to it. The
         relay can read none of it — not the photos, not where they were taken, not the album
-        names.
+        names. Give more than one, separated by <code>;</code>, and your shares are kept on each:
+        when one is down, your peers collect from another.
       </p>
       <form
         className="share-actions"
@@ -285,7 +289,7 @@ function RelayCard({
       >
         <input
           className="relay-addr"
-          placeholder="Relay address (from tessera-relay)"
+          placeholder="Relay address from tessera relay — several, separated by ;"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

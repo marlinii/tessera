@@ -265,7 +265,7 @@ async fn a_shared_vault_is_seen_into_while_it_is_open_and_by_no_one_else() {
         .unwrap()
         .unwrap();
     assert!(store
-        .relay_blobs(&collection.collection)
+        .relay_blobs(&relay.id(), &collection.collection)
         .unwrap()
         .is_empty());
     spouse.hub.sync(&owner_by_spouse).await.unwrap().unwrap();

@@ -1200,6 +1200,25 @@ release binaries: plain HTTP to the port fails, HTTPS fails an ordinary
 check, the certificate served is the stored one, and two hubs paired with
 the invite vouching for the relay.
 
+### 56. A relay at home could not be reached without a forwarded port — done
+
+`tessera relay` now asks the router to forward its live port (UPnP,
+NAT-PMP or PCP, through iroh's `portmapper`, which renews it) when the
+machine has only a local-network address, and advertises the router's
+public address and outside port. Untried against a router that answers —
+the one here answers none of the three; the relay falls back to saying how
+to do it by hand. See `docs/sharing.md`, "A relay at home asks its router".
+
+### 57. One relay, and a second never caught up — done
+
+A hub may name several relays; each is published to and recorded on its
+own (migration 0034), peers fall back through the list, live connections
+go through all of them, and a relay that does not answer is skipped for
+thirty seconds instead of waited on twice per request (the fallback test
+went from 180 s to 16 s). Fixed on the way: a relay that replaced another
+was never sent what the first already held. See `docs/sharing.md`,
+"Several relays, every one kept whole".
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

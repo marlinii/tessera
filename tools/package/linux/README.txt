@@ -80,8 +80,10 @@ SHARING
     photo, place or album name.
     The same relay carries live connections between hubs whose routers
     will not let them meet directly; your hub and your peers use it by
-    themselves. On a machine behind a home router, forward TCP 3340 to it
-    and start it with --host and your public address; it says when.
+    themselves. Behind a home router it asks the router to forward its
+    port; if the router will not, it says so — then forward TCP 3340 to it
+    and start it with --host and your public address. Give your hub more
+    than one relay, separated by ;, and your shares are kept on each.
 
 UNINSTALL
     ~/.local/opt/tessera/uninstall.sh
