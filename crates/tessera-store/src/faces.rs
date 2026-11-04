@@ -704,6 +704,79 @@ impl FaceStore for SqliteStore {
         Ok(())
     }
 
+    fn anchor_peer(&self, peer: tessera_core::PeerId, person_key: Option<&str>) -> Result<()> {
+        let conn = self.lock();
+        if let Some(key) = person_key {
+            let named: bool = conn
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM person_key k JOIN person p
+                                      ON p.cluster_id = k.cluster_id WHERE k.key = ?1)",
+                    [key],
+                    |r| r.get(0),
+                )
+                .map_err(Error::storage)?;
+            if !named {
+                return Err(Error::not_found("named person", key));
+            }
+        }
+        conn.execute(
+            "INSERT INTO peer_person (peer_id, person_key, at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (peer_id) DO UPDATE SET person_key = ?2, at = ?3",
+            params![peer.0, person_key, tessera_core::Timestamp::now().0],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn unanchor_peer(&self, peer: tessera_core::PeerId) -> Result<()> {
+        let conn = self.lock();
+        conn.execute("DELETE FROM peer_person WHERE peer_id = ?1", [peer.0])
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn peer_anchors(&self) -> Result<Vec<tessera_core::PeerAnchor>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT a.peer_id, a.person_key, k.cluster_id, p.display_name
+                 FROM peer_person a
+                 LEFT JOIN person_key k ON k.key = a.person_key
+                 LEFT JOIN person p ON p.cluster_id = k.cluster_id
+                 ORDER BY a.peer_id",
+            )
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })
+            .map_err(Error::storage)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (peer, key, cluster, name) = row.map_err(Error::storage)?;
+            let person = match (key, cluster, name) {
+                (None, _, _) => None,
+                (Some(key), Some(cluster_id), Some(name)) => Some(tessera_core::AnchoredPerson {
+                    key,
+                    cluster_id,
+                    name,
+                }),
+                // A key whose person is gone names no one now.
+                (Some(_), _, _) => continue,
+            };
+            out.push(tessera_core::PeerAnchor {
+                peer: tessera_core::PeerId(peer),
+                person,
+            });
+        }
+        Ok(out)
+    }
+
     fn face_consent(&self) -> Result<Option<FaceConsent>> {
         let conn = self.lock();
         let get = |key: &str| -> Result<Option<String>> {

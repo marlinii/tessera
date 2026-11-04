@@ -92,6 +92,28 @@ pub struct NamedPerson {
     pub confirmed: u64,
 }
 
+/// Whose a paired hub is, as the owner said (spec §9.3, "a pairing anchors
+/// naturally to a contact"). Face-layer data: the owner's own screen only.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct PeerAnchor {
+    /// The paired hub.
+    pub peer: crate::PeerId,
+    /// The person it is, while they are still named; `None` when the owner
+    /// said it is none of the people in their photos.
+    pub person: Option<AnchoredPerson>,
+}
+
+/// The person a hub is anchored to.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct AnchoredPerson {
+    /// Their key — stable through merges.
+    pub key: String,
+    /// Their cluster now.
+    pub cluster_id: i64,
+    /// The owner's name for them.
+    pub name: String,
+}
+
 /// What merging one person into another moved — kept so it can be undone.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, serde::Deserialize)]
 pub struct Merged {
@@ -329,6 +351,17 @@ pub trait FaceStore {
     /// to go back to, and without this the label outlived the correction that
     /// put it there.
     fn unname_person(&self, cluster: i64) -> Result<()>;
+
+    /// Say whose a paired hub is: the person with this key, or — `None` —
+    /// none of the people in the photos. Refused for a key nobody named.
+    fn anchor_peer(&self, peer: crate::PeerId, person_key: Option<&str>) -> Result<()>;
+
+    /// Forget whose a paired hub is, so it can be asked again.
+    fn unanchor_peer(&self, peer: crate::PeerId) -> Result<()>;
+
+    /// Every hub the owner said is someone's, or no one's. An anchor to a
+    /// person no longer named is left out: it names no one now.
+    fn peer_anchors(&self) -> Result<Vec<PeerAnchor>>;
 
     /// Total stored faces.
     fn face_count(&self) -> Result<u64>;

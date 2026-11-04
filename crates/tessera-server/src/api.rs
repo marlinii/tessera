@@ -1084,14 +1084,30 @@ async fn get_person(
         else {
             return Ok(None);
         };
-        Ok(Some((person, store.person_photos(id)?)))
+        // The paired hubs the owner said are theirs, while faces are on.
+        let mut hubs = Vec::new();
+        if tessera_core::faces_permitted(store.as_ref())? {
+            for anchor in store.peer_anchors()? {
+                if anchor.person.as_ref().is_some_and(|p| p.cluster_id == id) {
+                    if let Some(peer) =
+                        tessera_core::ShareStore::get_peer(store.as_ref(), anchor.peer)?
+                    {
+                        if !peer.endpoint.starts_with("unpaired:") {
+                            hubs.push(json!({ "id": peer.id.0, "name": peer.name }));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Some((person, store.person_photos(id)?, hubs)))
     })
     .await?;
     match out {
         None => Err(ApiError::NotFound(format!("person {id}"))),
-        Some((person, photos)) => Ok(Json(json!({
+        Some((person, photos, hubs)) => Ok(Json(json!({
             "person": person,
             "photo_ids": photos.into_iter().map(|p| p.0).collect::<Vec<_>>(),
+            "hubs": hubs,
         }))),
     }
 }

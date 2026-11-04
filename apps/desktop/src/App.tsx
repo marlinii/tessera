@@ -18,6 +18,7 @@ import type {
   SourceFolder,
   TilePhoto,
   Vault,
+  PairedHub,
 } from './types';
 import { go, href, onPlaceChange, parse, type Place, type Route } from './route';
 import { ForgottenGems } from './components/ForgottenGems';
@@ -49,7 +50,7 @@ type View =
   | { kind: 'search'; query: string }
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
-  | { kind: 'person'; person: Person }
+  | { kind: 'person'; person: Person; hubs?: PairedHub[] }
   // The circles (spec §10.3), and a tie in them: two people's photos together.
   | { kind: 'circles' }
   | { kind: 'together'; a: number; b: number }
@@ -251,7 +252,7 @@ export default function App() {
       .then((res) => {
         setPhotos(res.photo_ids.map((pid) => ({ id: pid })));
         setMore(null);
-        setView({ kind: 'person', person: res.person });
+        setView({ kind: 'person', person: res.person, hubs: res.hubs });
       })
       .catch(() => undefined);
   }, []);
@@ -319,7 +320,11 @@ export default function App() {
             window.setTimeout(() => setScan(null), 6000);
             go(href({ kind: 'person', id: r.into }));
           } else {
-            setView({ kind: 'person', person: { ...person, display_name: name } });
+            setView((v) => ({
+              kind: 'person',
+              person: { ...person, display_name: name },
+              hubs: v.kind === 'person' ? v.hubs : undefined,
+            }));
           }
         })
         .catch(() => undefined);
@@ -924,6 +929,18 @@ export default function App() {
                 Cancel
               </button>
             </div>
+          ) : null}
+          {view.kind === 'person' && view.hubs && view.hubs.length > 0 ? (
+            <p className="event-summary">
+              {view.hubs.length === 1 ? 'Their hub' : 'Their hubs'}:{' '}
+              {view.hubs.map((h, i) => (
+                <span key={h.id}>
+                  {i > 0 ? ', ' : ''}
+                  <Link to={href({ kind: 'sharing' })}>{h.name}</Link>
+                </span>
+              ))}{' '}
+              — paired; what you share with them is on the Sharing screen.
+            </p>
           ) : null}
           {view.kind === 'person' ? (
             <PersonFaces

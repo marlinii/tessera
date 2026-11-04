@@ -6,7 +6,7 @@
 //! never anyone's to read but its owner's.
 
 use tessera_core::{
-    BrainStore, ContentHash, FaceStore, NewFace, NewPhoto, PhotoStore, PolicyStore,
+    BrainStore, ContentHash, FaceStore, NewFace, NewPhoto, PhotoStore, PolicyStore, ShareStore,
 };
 use tessera_store::SqliteStore;
 
@@ -79,6 +79,17 @@ fn turning_faces_off_leaves_nothing_of_them_in_the_file() {
     store.assign_cluster(f, 1).unwrap();
     let name = "Zebediah Quuxworth";
     store.name_person(1, name).unwrap();
+    // Two paired hubs: one is Zebediah's, the owner said; the other no one's.
+    let key = store.named_people().unwrap()[0].key.clone();
+    let his = store
+        .pin_peer("aa".repeat(32).as_str(), "Hub one", None)
+        .unwrap();
+    let nobodys = store
+        .pin_peer("bb".repeat(32).as_str(), "Hub two", None)
+        .unwrap();
+    store.anchor_peer(his, Some(&key)).unwrap();
+    store.anchor_peer(nobodys, None).unwrap();
+    assert_eq!(store.peer_anchors().unwrap().len(), 2);
     store
         .record_correction(
             "person:1",
@@ -156,7 +167,10 @@ fn turning_faces_off_leaves_nothing_of_them_in_the_file() {
     assert_eq!((gone.faces, gone.names), (1, 1));
     assert!(gone.scrubbed, "nothing else held the database open");
 
-    // Out of every table that said who is who.
+    // Out of every table that said who is who — whose a hub is included;
+    // the hubs themselves stay paired.
+    assert!(store.peer_anchors().unwrap().is_empty());
+    assert_eq!(store.list_peers().unwrap().len(), 2);
     assert!(store.corrections_for("person:").unwrap().is_empty());
     assert!(store
         .corrections_for("suggestion:faded:")
@@ -186,6 +200,7 @@ fn turning_faces_off_leaves_nothing_of_them_in_the_file() {
         ("the live template", bytes_of(&second)),
         ("the template deleted at the re-scan", bytes_of(&first)),
         ("the name", name.as_bytes().to_vec()),
+        ("the key a hub was anchored by", key.as_bytes().to_vec()),
         ("the box", b"[11,22,33,44]".to_vec()),
     ] {
         assert!(

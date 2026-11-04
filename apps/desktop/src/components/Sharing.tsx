@@ -329,10 +329,15 @@ function RelayCard({
  *
  * The invite is the whole pairing ceremony: it goes to the other person by
  * whatever channel the owner trusts, and the first hub to redeem it is pinned.
- * So this shows it plainly, says how long it lasts, and says when it was used.
+ * So this shows it plainly — as text, as a QR code to point a camera at, and
+ * as four words to read aloud, all the same invite — says how long it lasts,
+ * and says when it was used.
  */
 function Invite({ peersBefore, onPaired }: { peersBefore: number; onPaired: () => void }) {
   const [invite, setInvite] = useState<string | null>(null);
+  const [qr, setQr] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
+  const [codeFailed, setCodeFailed] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -354,12 +359,39 @@ function Invite({ peersBefore, onPaired }: { peersBefore: number; onPaired: () =
     return () => window.clearInterval(timer);
   }, [invite, peersBefore, onPaired]);
 
+  // The QR code and the four words, made for this invite once it is out.
+  useEffect(() => {
+    setQr(null);
+    setCode(null);
+    setCodeFailed(null);
+    if (!invite) return undefined;
+    let live = true;
+    let url: string | null = null;
+    api
+      .qrCode(invite)
+      .then((u) => {
+        url = u;
+        if (live) setQr(u);
+        else URL.revokeObjectURL(u);
+      })
+      .catch(() => undefined);
+    api
+      .createCode(invite)
+      .then((r) => live && setCode(r.code))
+      .catch((e) => live && setCodeFailed(message(e)));
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [invite]);
+
   if (!invite) {
     return (
       <div className="share-invite">
         <button
           onClick={() => {
             setFailed(null);
+            setCopied(false);
             api
               .createInvite()
               .then((r) => setInvite(r.invite))
@@ -375,11 +407,31 @@ function Invite({ peersBefore, onPaired }: { peersBefore: number; onPaired: () =
   return (
     <div className="share-invite open">
       <p>
-        Send this to the person you want to pair with, by a channel you trust. It works{' '}
-        <strong>once</strong>, for <strong>ten minutes</strong>. Whoever uses it first becomes a
-        peer — nobody sees anything until you share something with them.
+        Give this to the person you want to pair with, by a channel you trust. It works{' '}
+        <strong>once</strong>, for <strong>ten minutes</strong> — whichever form they use. Whoever
+        uses it first becomes a peer; nobody sees anything until you share something with them.
       </p>
-      <textarea readOnly value={invite} rows={4} onFocus={(e) => e.currentTarget.select()} />
+      <div className="share-invite-forms">
+        {qr ? (
+          <figure className="share-qr">
+            <img src={qr} alt="The invite as a QR code" width={200} height={200} />
+            <figcaption>Point their camera here</figcaption>
+          </figure>
+        ) : null}
+        <div className="share-invite-text">
+          <div className="share-code" aria-live="polite">
+            <span className="share-code-label">Or read out</span>
+            {code ? (
+              <strong className="share-code-words">{code.split('-').join(' ')}</strong>
+            ) : codeFailed ? (
+              <span className="share-failed">No words this time: {codeFailed}</span>
+            ) : (
+              <span className="share-waiting">Making four words…</span>
+            )}
+          </div>
+          <textarea readOnly value={invite} rows={4} onFocus={(e) => e.currentTarget.select()} />
+        </div>
+      </div>
       <div className="share-actions">
         <button
           onClick={() => {
@@ -395,38 +447,162 @@ function Invite({ peersBefore, onPaired }: { peersBefore: number; onPaired: () =
   );
 }
 
+/**
+ * Pointing this computer's camera at an invite's QR code. Frames are read
+ * by the hub, on this machine, a couple of times a second until one holds a
+ * code; nothing is kept.
+ */
+function Scanner({ onRead, onClose }: { onRead: (text: string) => void; onClose: () => void }) {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  useEffect(() => {
+    let stream: MediaStream | null = null;
+    let timer: number | undefined;
+    let busy = false;
+    let live = true;
+    const canvas = document.createElement('canvas');
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+      .then((s) => {
+        if (!live) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        if (video.current) {
+          video.current.srcObject = s;
+          void video.current.play();
+        }
+        timer = window.setInterval(() => {
+          const v = video.current;
+          if (busy || !v || v.videoWidth === 0) return;
+          canvas.width = v.videoWidth;
+          canvas.height = v.videoHeight;
+          canvas.getContext('2d')?.drawImage(v, 0, 0);
+          busy = true;
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) {
+                busy = false;
+                return;
+              }
+              api
+                .readQr(blob)
+                .then((r) => {
+                  if (live && r.text) onRead(r.text);
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  busy = false;
+                });
+            },
+            'image/jpeg',
+            0.85,
+          );
+        }, 500);
+      })
+      .catch((e) => live && setFailed(message(e)));
+    if (!navigator.mediaDevices) setFailed('this browser offers no camera here');
+    return () => {
+      live = false;
+      if (timer !== undefined) window.clearInterval(timer);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [onRead]);
+
+  return (
+    <div className="share-scanner">
+      {failed ? (
+        <span className="share-failed">No camera: {failed}</span>
+      ) : (
+        <video ref={video} muted playsInline aria-label="Camera, looking for a QR code" />
+      )}
+      <button type="button" onClick={onClose}>
+        Stop
+      </button>
+    </div>
+  );
+}
+
 function Join({ onPaired }: { onPaired: (peer: Peer) => void }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const picture = useRef<HTMLInputElement | null>(null);
+
+  const pair = useCallback(
+    (what: string): void => {
+      if (!what.trim()) return;
+      setBusy(true);
+      setFailed(null);
+      api
+        .pair(what.trim())
+        .then((r) => {
+          setText('');
+          onPaired(r.peer);
+        })
+        .catch((err) => setFailed(message(err)))
+        .finally(() => setBusy(false));
+    },
+    [onPaired],
+  );
+
+  // A QR code read is an invite in hand: paired at once, as if pasted.
+  const read = useCallback(
+    (found: string): void => {
+      setScanning(false);
+      setText(found);
+      pair(found);
+    },
+    [pair],
+  );
 
   const submit = (e: FormEvent): void => {
     e.preventDefault();
-    if (!text.trim()) return;
-    setBusy(true);
-    setFailed(null);
-    api
-      .pair(text.trim())
-      .then((r) => {
-        setText('');
-        onPaired(r.peer);
-      })
-      .catch((err) => setFailed(message(err)))
-      .finally(() => setBusy(false));
+    pair(text);
   };
 
   return (
     <form className="share-join" onSubmit={submit}>
       <textarea
-        placeholder="Paste an invite from another hub"
+        placeholder="Paste an invite, or type the four words you were told"
         value={text}
         rows={2}
         onChange={(e) => setText(e.target.value)}
       />
+      {scanning ? <Scanner onRead={read} onClose={() => setScanning(false)} /> : null}
       <div className="share-actions">
         <button type="submit" disabled={busy || !text.trim()}>
           {busy ? 'Pairing…' : 'Pair'}
         </button>
+        {!scanning ? (
+          <button type="button" onClick={() => setScanning(true)} disabled={busy}>
+            Scan a QR code
+          </button>
+        ) : null}
+        <button type="button" onClick={() => picture.current?.click()} disabled={busy}>
+          From a picture…
+        </button>
+        <input
+          ref={picture}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = '';
+            if (!file) return;
+            setFailed(null);
+            api
+              .readQr(file)
+              .then((r) =>
+                r.text ? read(r.text) : setFailed('No QR code could be read in that picture.'),
+              )
+              .catch((err) => setFailed(message(err)));
+          }}
+        />
         {failed ? <span className="share-failed">{failed}</span> : null}
       </div>
     </form>
@@ -1715,6 +1891,98 @@ function Spaces({
   );
 }
 
+/**
+ * Whose hub a peer is (spec §9.3, "a pairing anchors naturally to a
+ * contact"). Face-layer data: said by the owner, kept here, never sent to
+ * that hub or any other and never told to an agent; shown only while faces
+ * are on. A hub whose name matches someone named is asked about, not
+ * assumed.
+ */
+function Whose({
+  peer,
+  people,
+  onChanged,
+}: {
+  peer: Peer;
+  people: NamedPerson[];
+  onChanged: () => void;
+}) {
+  const [choosing, setChoosing] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const say = (person: string | null): void => {
+    setFailed(null);
+    api
+      .anchorPeer(peer.id, person)
+      .then(() => {
+        setChoosing(false);
+        onChanged();
+      })
+      .catch((e) => setFailed(message(e)));
+  };
+  const change = (): void => {
+    setFailed(null);
+    api
+      .unanchorPeer(peer.id)
+      .then(onChanged)
+      .catch((e) => setFailed(message(e)));
+  };
+
+  if (peer.anchored) {
+    return (
+      <p className="peer-whose">
+        {peer.person ? (
+          <>
+            This is the hub of{' '}
+            <Link to={href({ kind: 'person', id: peer.person.cluster_id })}>{peer.person.name}</Link>{' '}
+            in your photos.
+          </>
+        ) : (
+          <>This hub is no one in your photos.</>
+        )}{' '}
+        <button onClick={change}>Change</button>
+        {failed ? <span className="share-failed"> {failed}</span> : null}
+      </p>
+    );
+  }
+  const suggested = peer.suggested_person;
+  if (suggested && !choosing) {
+    return (
+      <p className="peer-whose">
+        Is this the hub of <strong>{suggested.name}</strong> in your photos?{' '}
+        <button onClick={() => say(suggested.key)}>Yes</button>{' '}
+        <button onClick={() => setChoosing(true)}>Someone else</button>{' '}
+        <button onClick={() => say(null)}>None of them</button>
+        {failed ? <span className="share-failed"> {failed}</span> : null}
+      </p>
+    );
+  }
+  if (people.length === 0) return null;
+  return (
+    <p className="peer-whose">
+      <label>
+        Whose hub is this?{' '}
+        <select
+          value=""
+          onChange={(e) => {
+            // Person keys are hex: a word cannot be one.
+            if (e.target.value === 'none') say(null);
+            else if (e.target.value) say(e.target.value);
+          }}
+        >
+          <option value="">Choose someone from your photos…</option>
+          {people.map((p) => (
+            <option key={p.key} value={p.key}>
+              {p.name}
+            </option>
+          ))}
+          <option value="none">None of them</option>
+        </select>
+      </label>
+      {failed ? <span className="share-failed"> {failed}</span> : null}
+    </p>
+  );
+}
+
 function PeerCard({
   peer,
   shares,
@@ -1784,6 +2052,10 @@ function PeerCard({
           Unpair
         </button>
       </div>
+
+      {peer.anchored !== undefined ? (
+        <Whose peer={peer} people={people} onChanged={onChanged} />
+      ) : null}
 
       <div className="side-h">You share with {peer.name}</div>
       {live.length === 0 && memberOf.length === 0 ? <p className="share-note">Nothing yet.</p> : null}

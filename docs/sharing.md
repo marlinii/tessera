@@ -19,6 +19,49 @@ secret works once and for ten minutes, and this hub keeps only its BLAKE3
 hash — a copy of the database cannot be used to pair. A used, expired and
 invented invite all get the same answer.
 
+The same invite goes three ways, and whichever is used first spends it:
+
+- **As text**, pasted.
+- **As a QR code**, drawn by the hub (`POST /api/share/qr`, an SVG) and read
+  by the other hub from its camera — frames twice a second — or from a
+  picture of the screen (`POST /api/share/qr/read`, decoded with `rqrr`,
+  pictures capped at 4096 px a side). Both are done on the machine itself;
+  no picture leaves it.
+- **As four words read aloud** — `top tiny clinic proof` (`code.rs`, spec
+  §9.3's "short-lived pairing string"). The words are BIP 39's: 2,048, each
+  told apart by its first four letters, which is all anyone has to type.
+  The first two say where to look: the inviting hub leaves its address in
+  the BitTorrent Mainline DHT under a key made from them (BEP 44, the same
+  DHT hubs are found by — no server of anyone's). The four together are a
+  SPAKE2 password: the hubs agree on a key only if both used the same words,
+  and the inviting hub hands over the invite sealed under it; the invite is
+  then redeemed as if pasted. Someone who learns the first two words can
+  read the hub's address — which the hub publishes under its own key anyway —
+  or write over it, but cannot test guesses at the rest on their own: each
+  try is a round with the inviting hub, which allows three per code and
+  writes each in its audit. The DHT's nodes see only the first two words'
+  key; the password is never put in the DHT at all, which is why the record
+  is not sealed with the code — a seal would be the very test of a guess.
+  `tests/codes.rs` runs it against a DHT of eight nodes on this machine; on
+  the real network a code was made and redeemed between two release hubs in
+  under two seconds each way. Codes need the internet: a hub on loopback
+  says so, unless given a DHT to use (`Hub::use_dht`,
+  `TESSERA_DHT_BOOTSTRAP`).
+
+**Whose hub it is.** A pairing anchors to a person (spec §9.3: "a pairing
+anchors naturally to a contact"): the owner says which of the people named
+in their photos a peer's hub is, or that it is none of them. A hub whose
+name is someone's — "Laura", "Laura's laptop" — is asked about, never
+assumed. The person page then lists their hubs. This is face-layer data
+(Design Law 7): the person is named by their `person_key`, so the anchor
+follows a merge and names no one once they are unnamed; it is shown and
+settable only while the owner's agreement to faces is current; it is never
+sent to that hub or any other and never told to an agent (agents' sign-ins
+reach `/mcp` only); unpairing forgets it, and turning faces off deletes it
+with the rest (migration **0035**, `tests/peer_person_tests.rs`,
+`withdrawal_tests.rs`). The consent text names it — what is collected, why,
+that it does not travel, and that it is deleted.
+
 ## What a peer can have
 
 Default deny. A **share** grants a scope of photos to one peer with the

@@ -1074,3 +1074,248 @@ async fn a_space_of_someone_through_the_api() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
 }
+
+/// A QR code's modules as a picture, the way a camera would see a screen.
+fn qr_png(text: &str) -> Vec<u8> {
+    let code = qrcode::QrCode::new(text.as_bytes()).unwrap();
+    let width = code.width();
+    let colors = code.to_colors();
+    let (scale, quiet) = (8u32, 4u32);
+    let side = (width as u32 + 2 * quiet) * scale;
+    let img = image::GrayImage::from_fn(side, side, |x, y| {
+        let (mx, my) = (x / scale, y / scale);
+        if mx < quiet || my < quiet || mx >= quiet + width as u32 || my >= quiet + width as u32 {
+            return image::Luma([255]);
+        }
+        let i = ((my - quiet) as usize) * width + (mx - quiet) as usize;
+        match colors[i] {
+            qrcode::Color::Dark => image::Luma([0]),
+            qrcode::Color::Light => image::Luma([255]),
+        }
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+#[tokio::test]
+async fn an_invite_goes_by_qr_code_or_by_four_words_through_the_api() {
+    let dht = n0_mainline::Testnet::new(8).await.unwrap();
+    let owner = daemon("Office").await;
+    let aunt = daemon("Laura").await;
+    let cousin = daemon("Sam").await;
+    for d in [&owner, &aunt, &cousin] {
+        d.state.hub.get().unwrap().use_dht(dht.bootstrap.clone());
+    }
+
+    // --- A QR code: drawn by the hub, read back from a picture of it.
+    let (status, made) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let invite = made["invite"].as_str().unwrap().to_string();
+    let resp = owner
+        .router
+        .clone()
+        .oneshot(
+            Request::post("/api/share/qr")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "text": invite }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["content-type"], "image/svg+xml");
+    let svg = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&svg).contains("<svg"));
+    let resp = aunt
+        .router
+        .clone()
+        .oneshot(
+            Request::post("/api/share/qr/read")
+                .body(Body::from(qr_png(&invite)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let read: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(read["text"], invite.as_str(), "read off the picture");
+    let (status, paired) = call(
+        &aunt,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": read["text"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{paired}");
+    assert_eq!(paired["peer"]["name"], "Office");
+
+    // A picture with no code in it says so.
+    let blank = {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::GrayImage::from_pixel(64, 64, image::Luma([255]))
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    };
+    let resp = aunt
+        .router
+        .clone()
+        .oneshot(
+            Request::post("/api/share/qr/read")
+                .body(Body::from(blank))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let read: Value = serde_json::from_slice(
+        &axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(read["text"].is_null());
+
+    // --- Four words: the same invite, read aloud.
+    let (_, made) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    let invite = made["invite"].as_str().unwrap();
+    let (status, offered) = call(
+        &owner,
+        "POST",
+        "/api/share/invites/code",
+        Some(json!({ "invite": invite })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{offered}");
+    let words = offered["code"].as_str().unwrap().replace('-', " ");
+    let (status, paired) = call(
+        &cousin,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": words })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{paired}");
+    assert_eq!(paired["peer"]["name"], "Office");
+    // Whichever way it went, it went once: the long form is spent too.
+    let stranger = daemon("Stranger").await;
+    let (status, _) = call(
+        &stranger,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": invite })),
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK);
+
+    // Someone else's invite cannot be dressed as this hub's words.
+    let (_, theirs) = call(&aunt, "POST", "/api/share/invites", Some(json!({}))).await;
+    let (status, _) = call(
+        &owner,
+        "POST",
+        "/api/share/invites/code",
+        Some(json!({ "invite": theirs["invite"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_agreed_to() {
+    use tessera_core::FaceStore;
+    let owner = daemon("Office").await;
+    let laura = daemon("Laura").await;
+    let store = owner.state.store.clone();
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
+    // Laura, named in the owner's photos.
+    let p = photo(&owner, 90, "laura.png");
+    store
+        .put_faces(
+            p,
+            1,
+            &[tessera_core::NewFace {
+                bbox: "[0,0,8,8]".into(),
+                embedding: vec![0.5; 4],
+            }],
+        )
+        .unwrap();
+    let face = store.faces_for(p).unwrap()[0].id;
+    store.assign_cluster(face, 7).unwrap();
+    store.name_person(7, "Laura").unwrap();
+
+    let (_, made) = call(&owner, "POST", "/api/share/invites", Some(json!({}))).await;
+    let (status, _) = call(
+        &laura,
+        "POST",
+        "/api/share/pair",
+        Some(json!({ "invite": made["invite"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Her hub's name says who she is: asked, not assumed.
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    let hub = &overview["peers"][0];
+    assert_eq!(hub["anchored"], false);
+    assert_eq!(hub["suggested_person"]["name"], "Laura");
+    let key = hub["suggested_person"]["key"].as_str().unwrap().to_string();
+    let id = hub["id"].as_i64().unwrap();
+
+    // Nobody named that: refused.
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        &format!("/api/share/peers/{id}/person"),
+        Some(json!({ "person": "nobody" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _) = call(
+        &owner,
+        "PUT",
+        &format!("/api/share/peers/{id}/person"),
+        Some(json!({ "person": key })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert_eq!(overview["peers"][0]["person"]["name"], "Laura");
+    assert!(overview["peers"][0]["suggested_person"].is_null());
+    let (_, person) = call(&owner, "GET", "/api/people/7", None).await;
+    assert_eq!(person["hubs"][0]["name"], "Laura");
+
+    // Nothing of it reaches her hub: what it is told of the owner's side is
+    // only what was always said.
+    let (_, hers) = call(&laura, "GET", "/api/share", None).await;
+    assert!(!hers.to_string().contains(&key));
+
+    // The agreement goes out of date: not shown, not settable.
+    store.record_face_consent("an-older-wording").unwrap();
+    let (_, overview) = call(&owner, "GET", "/api/share", None).await;
+    assert!(overview["peers"][0].get("anchored").is_none(), "{overview}");
+    assert!(overview["peers"][0].get("person").is_none());
+    let (_, person) = call(&owner, "GET", "/api/people/7", None).await;
+    assert_eq!(person["hubs"], json!([]));
+    let (status, _) = call(
+        &owner,
+        "DELETE",
+        &format!("/api/share/peers/{id}/person"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Faces turned off: gone, with the rest.
+    store.forget_faces().unwrap();
+    assert!(store.peer_anchors().unwrap().is_empty());
+}

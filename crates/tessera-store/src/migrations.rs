@@ -108,6 +108,8 @@ const MIGRATIONS: &[&str] = &[
     // v34 — what was left on which relay, for hubs that use more than one
     //       (§9.3).
     include_str!("sql/0034_relay_per_relay.sql"),
+    // v35 — which paired hub is whose: face-layer data (§9.3, Law 7).
+    include_str!("sql/0035_peer_person.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

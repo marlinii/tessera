@@ -1230,10 +1230,44 @@ hubs ask the relays they are carried through. Found on the way: a relay
 that asked itself would have counted as answers in its own numbers. See
 `docs/sharing.md`, "No one in the middle".
 
+### 59. Pairing by QR code and by four words — done
+
+The spec's pairing is "QR code or short-lived pairing string". An invite
+now also shows as a QR code, which the other hub reads from its camera or
+from a picture, and as four BIP 39 words to read aloud: the first two find
+the inviting hub through the Mainline DHT, the four are a SPAKE2 password
+under which the invite is handed over (three tries a code, each audited).
+All three forms are one invite, so it still works once. Checked against a
+local DHT in the tests, and on the real DHT between two release hubs in
+headless Chrome: the words came in under two seconds, and typing them on the
+other hub paired the two. The QR code is dense — an invite carries its
+hub's addresses — but read back exactly. See `docs/sharing.md`, "Pairing,
+not accounts".
+
+### 60. A pairing anchored to a person — done, its consent wording awaiting approval
+
+The owner says which named person a paired hub is (or no one); a hub named
+like someone is asked about. Face-layer data throughout: named by person
+key, hidden and refused while consent is not current, never sent or told to
+an agent, forgotten on unpair, deleted and scrubbed with faces. The consent
+text gained four clauses saying so, and carries the DRAFT line again until
+the owner approves them — its version changed, so every library asks again
+either way. See `docs/sharing.md`, "Whose hub it is".
+
+**Phase 4 is complete.** Against the spec's row: pairing (invite, QR, short
+code, anchored to a person), grants (role × content × memory × scope −
+exclusions), vault and sensitivity enforcement, the per-peer audit,
+`mcp_exposure` (the agents switch), encrypted collections, revocation,
+shared spaces and their first artifacts (stories), the circles with their
+time scrubber, rediscovery, and faces stripped from every payload. "Together
+tier ships" is answered by the owner's principle instead (see *No one in
+the middle*): no project-hosted relays, so sharing through one's own relay —
+or a friend's — is the whole of it, free. What `docs/sharing.md` still lists
+under "not built" are limits chosen and written down, not Phase 4 work left.
+
 ## Next, from this round
 
-- **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing
-  through a relay while one side is offline all work; `docs/sharing.md`
-  lists what does not yet.
+- **Phase 5.** Studio, provenance (C2PA), federated MCP passthrough and the
+  cross-hub graph, exports, and the enterprise backend — spec §16.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

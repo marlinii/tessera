@@ -73,6 +73,7 @@ pub(crate) const FACES_WIPED: &[&str] = &[
 pub(crate) const FORGOTTEN: &[&str] = &[
     "DELETE FROM face_scan",
     "DELETE FROM person_key",
+    "DELETE FROM peer_person",
     "DELETE FROM correction WHERE target LIKE 'person:%'",
     "DELETE FROM correction WHERE target LIKE 'faces:%'",
     "DELETE FROM correction WHERE target LIKE 'face:%'",

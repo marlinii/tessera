@@ -190,6 +190,8 @@ pub fn answer<S: ShareLibrary>(
             }
             Ok(reply)
         }
+        // Answered by the hub before any peer is looked up (see `code`).
+        Request::Code { .. } => Ok(Reply::refused("a pairing code is answered elsewhere")),
         Request::Shares => shares(store, peer),
         Request::List { share } => {
             let Some(share) = usable(store, peer, *share)? else {

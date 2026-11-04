@@ -45,6 +45,7 @@ import type {
   Vault,
   VaultContents,
   YouStats,
+  PairedHub,
 } from './types';
 
 // Same origin by default: the daemon serves this app, so the API is wherever
@@ -229,8 +230,14 @@ export const api = {
   entity: (id: number): Promise<{ entity: Entity; photos: PhotoSummary[] }> =>
     getJson(`/api/entities/${id}`),
   people: (): Promise<{ people: Person[] }> => getJson('/api/people'),
-  person: (id: number): Promise<{ person: Person; photo_ids: number[] }> =>
+  person: (id: number): Promise<{ person: Person; photo_ids: number[]; hubs?: PairedHub[] }> =>
     getJson(`/api/people/${id}`),
+  /** Say whose a paired hub is: a named person's key, or `null` for none of them. */
+  anchorPeer: (peer: number, person: string | null): Promise<unknown> =>
+    sendJson('PUT', `/api/share/peers/${peer}/person`, { person }),
+  /** Forget whose a paired hub is, so it is asked again. */
+  unanchorPeer: (peer: number): Promise<unknown> =>
+    sendJson('DELETE', `/api/share/peers/${peer}/person`),
   circles: (): Promise<Circles> => getJson('/api/circles'),
   you: (): Promise<YouStats> => getJson('/api/you'),
   faces: (): Promise<FacesStatus> => getJson('/api/faces'),
@@ -327,8 +334,29 @@ export const api = {
   sharing: (): Promise<SharingOverview> => sendJson('GET', '/api/share'),
   createInvite: (minutes = 10): Promise<{ invite: string; minutes: number }> =>
     sendJson('POST', '/api/share/invites', { minutes }),
+  /** An invite, or the four words of a pairing code: the server tells them apart. */
   pair: (invite: string): Promise<{ peer: Peer }> =>
     sendJson('POST', '/api/share/pair', { invite }),
+  /** Four words that hand over `invite` — the same invite, so it still works once. */
+  createCode: (invite: string, minutes = 10): Promise<{ code: string; minutes: number }> =>
+    sendJson('POST', '/api/share/invites/code', { invite, minutes }),
+  /** `text` drawn as a QR code (SVG), on this machine; an object URL to show it by. */
+  qrCode: async (text: string): Promise<string> => {
+    const res = await fetch(`${BASE}/api/share/qr`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    return URL.createObjectURL(await res.blob());
+  },
+  /** The text of the QR code in a picture — a camera frame or a file — read on this machine. */
+  readQr: (picture: Blob): Promise<{ text: string | null }> =>
+    fetch(`${BASE}/api/share/qr/read`, { method: 'POST', body: picture }).then(async (res) => {
+      const json = (await res.json().catch(() => ({}))) as { text?: string | null; error?: string };
+      if (!res.ok) throw new Error(json.error ?? `${res.status} ${res.statusText}`);
+      return { text: json.text ?? null };
+    }),
   unpair: (peer: number): Promise<unknown> => sendJson('DELETE', `/api/share/peers/${peer}`),
   peerAudit: (peer: number): Promise<{ entries: PeerAuditEntry[] }> =>
     sendJson('GET', `/api/share/peers/${peer}/audit`),
