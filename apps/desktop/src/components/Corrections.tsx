@@ -77,6 +77,15 @@ function sentence(c: Correction): { subject: string; said: string } {
             subject: `The photo in screenshot #${key}`,
             said: `is kept, as photo #${String(after.photo ?? '?')} (undoing moves it to the trash)`,
           };
+    case 'sensitivity': {
+      const word: Record<string, string> = {
+        'public-ish': 'not sensitive',
+        personal: 'personal',
+        sensitive: 'sensitive — held back from every share',
+      };
+      const tier = text(after.tier) ?? '?';
+      return { subject: `Photo #${key}`, said: `is ${word[tier] ?? tier}` };
+    }
     default:
       return { subject: c.target, said: c.after_json ?? '' };
   }

@@ -41,6 +41,7 @@ fn counting_a_50k_scope() {
             ..Selection::default()
         }],
         exclude: vec![],
+        ..Default::default()
     };
     let t = Instant::now();
     let held = holds(&store, &scope, Reach::Live).unwrap();

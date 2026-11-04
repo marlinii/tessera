@@ -303,6 +303,12 @@ pub struct Scope {
     /// Left out, whatever took it in.
     #[serde(default)]
     pub exclude: Vec<Selection>,
+    /// Sensitive photos the owner chose, one by one, to send through this
+    /// share anyway (spec §9.1: sensitive is excluded from every grant
+    /// unless explicitly added). Each is one the scope takes in; every other
+    /// sensitive photo stays held back. Never a vaulted photo.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensitive: Vec<PhotoId>,
 }
 
 impl Scope {
@@ -311,6 +317,7 @@ impl Scope {
         Scope {
             include: vec![Selection::album(album)],
             exclude: Vec::new(),
+            sensitive: Vec::new(),
         }
     }
 
@@ -321,9 +328,13 @@ impl Scope {
                 .map(Selection::normalised)
                 .collect::<std::result::Result<Vec<_>, String>>()
         };
+        let mut sensitive = self.sensitive.clone();
+        sensitive.sort_by_key(|p| p.0);
+        sensitive.dedup();
         let out = Scope {
             include: tidy(&self.include)?,
             exclude: tidy(&self.exclude)?,
+            sensitive,
         };
         if out.include.is_empty() {
             return Err("a share has to take something in".into());
@@ -347,6 +358,11 @@ impl Scope {
         };
         let mut out = lines('+', &self.include);
         out.extend(lines('-', &self.exclude));
+        // Sensitive photos let through are part of what it holds.
+        let mut sensitive: Vec<i64> = self.sensitive.iter().map(|p| p.0).collect();
+        sensitive.sort_unstable();
+        sensitive.dedup();
+        out.extend(sensitive.into_iter().map(|p| format!("!{p}")));
         out.join("\n")
     }
 

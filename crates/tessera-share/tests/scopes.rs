@@ -146,6 +146,7 @@ async fn a_place_less_a_tag_is_what_the_peer_sees_and_nothing_else() {
                     tag: Some("private".into()),
                     ..Selection::default()
                 }],
+                ..Default::default()
             },
         ),
     )
@@ -240,6 +241,7 @@ fn a_grant_is_checked_before_it_is_kept() {
         Scope {
             include: vec![belleville.clone()],
             exclude: vec![],
+            ..Default::default()
         },
     );
     g.role = Role::Contribute;
@@ -265,6 +267,7 @@ fn a_grant_is_checked_before_it_is_kept() {
     let out = Scope {
         include: vec![belleville.clone()],
         exclude: vec![Selection::album(missing)],
+        ..Default::default()
     };
     assert!(matches!(
         grant(&store, view(peer, out)),
@@ -298,6 +301,7 @@ fn a_grant_is_checked_before_it_is_kept() {
                 ..Selection::default()
             },
         ],
+        ..Default::default()
     };
     let id = grant(&store, view(peer, scope)).unwrap();
     assert_eq!(
@@ -347,6 +351,7 @@ async fn a_narrower_share_of_an_album_is_sealed_under_keys_of_its_own() {
             tag: Some("private".into()),
             ..Selection::default()
         }],
+        ..Default::default()
     }
     .normalised()
     .unwrap();

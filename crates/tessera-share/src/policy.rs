@@ -285,7 +285,7 @@ fn admits<S: ShareLibrary>(
     reach: Reach,
     unlocked: &[tessera_core::VaultId],
 ) -> CoreResult<bool> {
-    if !may_ever_leave(photo) {
+    if !may_ever_leave(photo) && !chosen_sensitive(scope, photo) {
         return Ok(false);
     }
     let Some(vault) = photo.vault else {
@@ -302,8 +302,33 @@ fn admits<S: ShareLibrary>(
             .cloned()
             .collect(),
         exclude: scope.exclude.clone(),
+        sensitive: scope.sensitive.clone(),
     };
     Ok(!into_vault.include.is_empty() && store.in_scope(&into_vault, photo.id)?)
+}
+
+/// A sensitive photo the owner chose, by itself, to send through this
+/// scope (spec §9.1) — and still in the library. Never a vaulted one.
+fn chosen_sensitive(scope: &Scope, photo: &Photo) -> bool {
+    photo.status == PhotoStatus::Active
+        && photo.sensitivity_tier == SensitivityTier::Sensitive
+        && scope.sensitive.contains(&photo.id)
+}
+
+/// The sensitive photos a scope takes in and holds back, because the owner
+/// has not chosen to send them — what the owner picks from, never a peer.
+/// A vault's are not among them: a vault decides for its own.
+pub fn sensitive_held<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Vec<Photo>> {
+    Ok(store
+        .scope_photos(scope)?
+        .into_iter()
+        .filter(|p| {
+            p.status == PhotoStatus::Active
+                && p.vault.is_none()
+                && p.sensitivity_tier == SensitivityTier::Sensitive
+                && !scope.sensitive.contains(&p.id)
+        })
+        .collect())
 }
 
 /// The photos a share holds, oldest first.
@@ -829,6 +854,24 @@ pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
     }
     for key in scope.people() {
         shareable_person(store, key)?;
+    }
+    // A sensitive photo goes only by the owner's choice, and only one the
+    // share takes in: the list cannot reach past the scope, nor into a vault.
+    for id in &scope.sensitive {
+        let ok = match store.get_photo(*id)? {
+            Some(p) => {
+                p.status == PhotoStatus::Active
+                    && p.vault.is_none()
+                    && p.sensitivity_tier == SensitivityTier::Sensitive
+                    && store.in_scope(&scope, p.id)?
+            }
+            None => false,
+        };
+        if !ok {
+            return Err(invalid(
+                "only a sensitive photo this share takes in can be sent anyway",
+            ));
+        }
     }
     // Taking someone in is a new use of the face layer, so it waits for
     // the owner's agreement to the wording as it reads now. Leaving someone

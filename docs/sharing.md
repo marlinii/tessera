@@ -45,7 +45,15 @@ it is asked (`policy.rs`, Design Law 5):
 3. **Which photos.** What the scope selects (below), less anything in a
    vault, anything tiered sensitive, and anything no longer in the library
    — no scope reaches past that, except into a vault it names, while that
-   vault is unlocked. Those are not refused; they are absent —
+   vault is unlocked, and a sensitive photo the owner chose for it (spec
+   §9.1, "unless explicitly added"): the share form shows the sensitive
+   photos the scope takes in, blurred and held back, and the owner picks
+   any to send — that photo, through that share alone. The choice is part
+   of the scope (`Scope.sensitive`, in its key, so a relay seals it apart),
+   and only a sensitive photo the scope takes in, outside any vault, can be
+   chosen. The tier itself is the owner's to override on the photo's
+   screen; their word is a correction, undoable, and no later pass marks
+   sensitive what they said is not. Those held back are not refused; they are absent —
    not listed, not counted, and not fetchable by hash (spec §9.5). Photos
    are named between hubs by content hash, never by the owner's row ids.
 4. **How much of each.** By the dials. Face and person data is never sent at
@@ -488,8 +496,6 @@ import.
   50,000 photos, the owner's "more while unlocked" count included
   (`tests/perf.rs`). The Sharing screen counts each live share, so a dozen
   whole-library shares would take a second to open.
-- **Sensitive photos, deliberately added.** §9.1 allows it; nothing here
-  does yet.
 - **Agents see previews, not originals.** A look is one preview at a
   time, asked live. An agent cannot fetch a share's originals, nor look at
   anything from a copy kept off the relay.

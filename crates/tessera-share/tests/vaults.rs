@@ -177,6 +177,7 @@ async fn a_shared_vault_is_seen_into_while_it_is_open_and_by_no_one_else() {
                     tag: Some("private".into()),
                     ..Selection::default()
                 }],
+                ..Default::default()
             },
         ),
     )
@@ -193,6 +194,7 @@ async fn a_shared_vault_is_seen_into_while_it_is_open_and_by_no_one_else() {
                     ..Selection::default()
                 }],
                 exclude: vec![],
+                ..Default::default()
             },
         ),
     )
@@ -334,7 +336,8 @@ fn a_vault_that_is_not_there_cannot_be_shared() {
                 peer,
                 Scope {
                     include: vec![in_vault(VaultId(9))],
-                    exclude: vec![]
+                    exclude: vec![],
+                    ..Default::default()
                 }
             )
         ),
@@ -348,6 +351,7 @@ fn a_vault_that_is_not_there_cannot_be_shared() {
             Scope {
                 include: vec![in_vault(v)],
                 exclude: vec![],
+                ..Default::default()
             },
         ),
     )

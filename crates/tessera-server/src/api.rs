@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -59,6 +59,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/on-this-day", get(on_this_day))
         .route("/api/forgotten-gems", get(forgotten_gems))
         .route("/api/photos/:id/viewed", post(photo_viewed))
+        .route("/api/photos/:id/sensitivity", put(set_photo_sensitivity))
         .route("/api/colors", get(colors))
         .route("/api/groups/:group", get(group_photos))
         .route("/api/photos/:id", get(photo_details))
@@ -450,6 +451,64 @@ async fn forgotten_gems(
     })
     .await?;
     Ok(Json(json!({ "gems": gems })))
+}
+
+#[derive(Deserialize)]
+struct SetSensitivity {
+    /// `public-ish`, `personal` or `sensitive`. A vault is its own thing.
+    tier: String,
+}
+
+/// The owner's word on a photo's tier (spec §9.1: automatic, overridable).
+/// A correction, so it is undone from the Corrections screen; and kept, so
+/// no pass marks sensitive what the owner said is not.
+async fn set_photo_sensitivity(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<SetSensitivity>,
+) -> Result<Json<Value>, ApiError> {
+    let tier = tessera_core::SensitivityTier::parse(req.tier.trim())
+        .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    if tier == tessera_core::SensitivityTier::Vaulted {
+        return Err(ApiError::BadRequest(
+            "a vault is chosen on the Vaults screen, not as a tier".into(),
+        ));
+    }
+    let store = st.store.clone();
+    let changed = blocking(move || {
+        let Some(photo) = store.get_photo(PhotoId(id))? else {
+            return Ok(None);
+        };
+        if photo.vault.is_some() || photo.sensitivity_tier == tessera_core::SensitivityTier::Vaulted
+        {
+            return Ok(Some(Err(())));
+        }
+        let before = photo.sensitivity_tier;
+        if before != tier {
+            store.set_sensitivity(photo.id, tier)?;
+        }
+        store.record_correction(
+            &tessera_core::sensitivity_target(photo.id),
+            Some(&json!({ "tier": before.as_str() }).to_string()),
+            Some(&json!({ "tier": tier.as_str() }).to_string()),
+            Some("owner"),
+        )?;
+        Ok(Some(Ok(before != tier)))
+    })
+    .await?;
+    match changed {
+        None => Err(ApiError::NotFound(format!("photo {id}"))),
+        Some(Err(())) => Err(ApiError::BadRequest(
+            "a photo in a vault keeps the vault's rules".into(),
+        )),
+        Some(Ok(changed)) => {
+            // What a share holds may have just changed.
+            if changed {
+                st.relay.nudge();
+            }
+            Ok(Json(json!({ "tier": req.tier.trim(), "changed": changed })))
+        }
+    }
 }
 
 /// The owner opened a photo: it is no longer forgotten.
@@ -1331,6 +1390,11 @@ async fn undo_correction(
             .corrections_for("rescue:")?
             .into_iter()
             .find(|c| c.id == id);
+        // A tier the owner set: back to the tier before it.
+        let tiering = store
+            .corrections_for("sensitivity:")?
+            .into_iter()
+            .find(|c| c.id == id);
         // A suggestion answered yes: its photos leave the album it made.
         let suggested = store
             .corrections_for(tessera_core::suggest::ANSWER)?
@@ -1393,6 +1457,9 @@ async fn undo_correction(
         if let Some(c) = suggested {
             tessera_core::suggest::undo(store.as_ref(), c.after_json.as_deref())?;
         }
+        if let Some(c) = tiering {
+            undo_sensitivity(store.as_ref(), &c)?;
+        }
         Ok((true, RollupEngine::new(store.as_ref()).run()?))
     })
     .await?;
@@ -1413,6 +1480,44 @@ async fn undo_correction(
         "events": report.events,
         "rollups": report.rollups,
     })))
+}
+
+/// Put a photo's tier back to what it was before the undone word — unless a
+/// later word of the owner's on it still stands, which then holds.
+fn undo_sensitivity<S: PhotoStore + BrainStore>(
+    store: &S,
+    undone: &tessera_core::Correction,
+) -> tessera_core::Result<()> {
+    let Some(photo) = undone
+        .target
+        .strip_prefix("sensitivity:")
+        .and_then(|p| p.parse::<i64>().ok())
+        .map(PhotoId)
+    else {
+        return Ok(());
+    };
+    let tier_of = |json: Option<&str>| {
+        json.and_then(|j| serde_json::from_str::<Value>(j).ok())
+            .and_then(|v| v["tier"].as_str().map(str::to_string))
+            .and_then(|t| tessera_core::SensitivityTier::parse(&t).ok())
+    };
+    let target = tessera_core::sensitivity_target(photo);
+    let later = store
+        .corrections_for(&target)?
+        .into_iter()
+        .rfind(|c| c.target == target);
+    let tier = match later {
+        Some(c) => tier_of(c.after_json.as_deref()),
+        None => tier_of(undone.before_json.as_deref()),
+    };
+    match (tier, store.get_photo(photo)?) {
+        (Some(tier), Some(p))
+            if p.vault.is_none() && tier != tessera_core::SensitivityTier::Vaulted =>
+        {
+            store.set_sensitivity(photo, tier)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Put a cluster's label back to what its remaining corrections say.

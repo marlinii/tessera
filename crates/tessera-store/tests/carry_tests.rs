@@ -143,6 +143,7 @@ fn of(key: &str) -> Scope {
             ..Selection::default()
         }],
         exclude: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -156,6 +157,7 @@ fn all_but(key: &str) -> Scope {
             person: Some(key.into()),
             ..Selection::default()
         }],
+        ..Default::default()
     }
 }
 

@@ -91,6 +91,49 @@ fn user_chosen_tiers_are_never_overridden() {
     assert_eq!(store.search("BANK", 10).unwrap(), vec![chosen]);
 }
 
+/// The owner said a passport scan is not sensitive — set back to the
+/// default tier, which is the one tier passes promote. Their word is on the
+/// record, so a re-read of the photo (a new text reader, a new decoder)
+/// leaves it as they said.
+#[test]
+fn the_owners_not_sensitive_holds_against_a_reread() {
+    use tessera_core::BrainStore;
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteStore::open_in_memory().unwrap();
+    let scan = add_photo(&store, dir.path(), 5, "scan [PASSPORT] [No 12345].png");
+    let reader = MockOcrReader::new();
+    OcrIndex::new(&reader, &store)
+        .index_pending(usize::MAX)
+        .unwrap();
+    assert_eq!(
+        store.get_photo(scan).unwrap().unwrap().sensitivity_tier,
+        SensitivityTier::Sensitive
+    );
+    // The owner's word, as their screen records it.
+    store
+        .set_sensitivity(scan, SensitivityTier::Personal)
+        .unwrap();
+    store
+        .record_correction(
+            &tessera_core::sensitivity_target(scan),
+            Some(r#"{"tier":"sensitive"}"#),
+            Some(r#"{"tier":"personal"}"#),
+            Some("owner"),
+        )
+        .unwrap();
+    // Read again from nothing, as a new reader would.
+    store.put_ocr(scan, 0, &[]).unwrap();
+    let report = OcrIndex::new(&reader, &store)
+        .index_pending(usize::MAX)
+        .unwrap();
+    assert_eq!(report.scanned, 1);
+    assert_eq!(report.tiered_sensitive, 0);
+    assert_eq!(
+        store.get_photo(scan).unwrap().unwrap().sensitivity_tier,
+        SensitivityTier::Personal
+    );
+}
+
 /// A reader that returns one real frame's recognised text, verbatim.
 ///
 /// The lines and their boxes are what `ocrs` actually produced for a pole

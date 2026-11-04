@@ -1065,6 +1065,37 @@ The consent text gained the sentence the owner approved — "Templates are
 stored encrypted, with their key in your system keychain, which turning
 faces off destroys." — so its version changed and it is agreed to again.
 
+### 50. A sensitive photo could never be shared, nor un-marked — done
+
+Spec §9.1: sensitive is excluded from every grant *unless explicitly
+added*, and tiers are automatic *and overridable*. Neither half existed:
+no share could carry a sensitive photo, and the owner's screen had no way
+to say a photo is not sensitive (only an agent's `set_sensitivity` did).
+
+- **Sent on purpose.** `Scope.sensitive` lists sensitive photos the owner
+  chose for one share; `policy::admits` lets exactly those through, and
+  `policy::sensitive_held` tells the share form which the scope holds
+  back. The form shows them blurred, "held back", and a tap sends one.
+  `grant` refuses a choice the scope does not take in, an ordinary photo,
+  or a vaulted one. The choice is in `Scope::key`, so a relay never seals
+  it under another share's keys (`tessera-share/tests/sensitive.rs`).
+- **Overridden on the photo.** `PUT /api/photos/:id/sensitivity` and a
+  control on the photo's screen; the owner's word is a `sensitivity:`
+  correction (owner-only — undoing it changes what shares hold), undone
+  back to the tier before, and the OCR and appearance passes no longer
+  promote a photo the owner tiered (`store::owner_tiered`;
+  `ocr_pass_tests::the_owners_not_sensitive_holds_against_a_reread`).
+
+Checked on two paired release daemons in headless Chrome: an album of
+three with one marked sensitive previewed as two, the sensitive one shown
+blurred and held back; chosen, the preview said three; shared, the
+spouse's hub listed three, and the share read "Insurance · 🔒 1 sensitive
+photo you chose".
+
+Also fixed on the way: the face-share note still said a share of someone
+is named after them unless renamed (no longer true since #46), and the
+doc comment of `BrainStore` had come to describe the owner-only list.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

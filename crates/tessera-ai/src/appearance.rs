@@ -479,7 +479,7 @@ pub struct AppearanceIndex<'a, A: ?Sized, S> {
 impl<'a, A, S> AppearanceIndex<'a, A, S>
 where
     A: AppearanceAnalyzer + ?Sized,
-    S: PhotoStore + AppearanceStore + OcrStore + RescueStore,
+    S: PhotoStore + AppearanceStore + OcrStore + RescueStore + tessera_core::BrainStore,
 {
     /// Create the appearance pass over `analyzer` and `store`.
     pub fn new(analyzer: &'a A, store: &'a S) -> Self {
@@ -598,9 +598,11 @@ where
             on_photo(id, &appearance);
 
             // Auto-tiering only ever promotes the default tier; a tier the
-            // user chose (or a vault) is never touched.
+            // user chose (or a vault) is never touched — nor one they set
+            // back to the default themselves.
             if photo.sensitivity_tier == SensitivityTier::Personal
                 && looks_sensitive(appearance.kind, ocr_regions)
+                && !tessera_core::store::owner_tiered(self.store, id)?
             {
                 self.store.set_sensitivity(id, SensitivityTier::Sensitive)?;
                 report.tiered_sensitive += 1;
