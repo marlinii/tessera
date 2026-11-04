@@ -333,11 +333,12 @@ async fn invite(
 ) -> ApiResult<Json<Value>> {
     let hub = hub(&st)?;
     let minutes = body.and_then(|b| b.minutes).unwrap_or(10).clamp(1, 60);
-    let text = tokio::task::spawn_blocking(move || {
-        hub.invite(std::time::Duration::from_secs(minutes * 60))
-    })
-    .await
-    .map_err(|e| ShareApiError::Internal(e.to_string()))??;
+    // Through the relay: it is told an invite is open (so a relay kept for
+    // named owners carries the newcomer while they pair), and the invite
+    // says where this hub is carried.
+    let text = hub
+        .invite_carried(std::time::Duration::from_secs(minutes * 60))
+        .await?;
     Ok(Json(json!({ "invite": text, "minutes": minutes })))
 }
 

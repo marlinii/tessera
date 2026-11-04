@@ -13,6 +13,9 @@ iroh = "1.2"
 # Mainline DHT across the internet, and mDNS on the local network.
 iroh-mainline-address-lookup = "0.6"
 iroh-mdns-address-lookup = "0.6"
+# The same machine also carries live connections two routers will not let
+# through: iroh's own relay server, run here rather than by anyone else.
+iroh-relay = { version = "1.2", default-features = false, features = ["server", "tls-ring"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

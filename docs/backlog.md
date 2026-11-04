@@ -1149,6 +1149,34 @@ shared live, the relay reached by key alone, no TCP connection held by
 either daemon. README and the package's README no longer promise project
 relays.
 
+### 54. Two hubs behind closed routers could not meet live — done
+
+With no third party's relays (#53), two hubs whose routers both refuse a
+direct path could share only through the owner's mailbox. The owner: yes,
+let the Tessera relay carry live connections — *and make it just work*.
+
+`tessera relay` now runs iroh's relay server (`iroh-relay`, `server`
+feature) beside the mailbox, on TCP 3340, and says where: the address it
+finds for itself, a public one first (`--host` when it is behind a
+router, `--live-port`, `--no-live`). A hub asks its relay (`Request::Live`,
+answered `None` by older relays), checks the port answers from here, and
+makes it its home relay — every relay turn, so nothing is set and a moved
+relay is followed. Every hub on the internet setting speaks relays with an
+empty list of its own, so a peer dials whichever relay the hub's address
+names — learned from the invite or the DHT. No domain and no certificate:
+the hop is plain HTTP, and what crosses it is the two hubs' own QUIC.
+A relay kept for named owners admits owners, the hubs they let in, itself
+(its mailbox is reached through it too — the first version shut it out,
+which `tests/live_relay.rs` caught), and newcomers while an owner's invite
+is open (`Request::Expect`, sent by `Hub::invite_carried`).
+
+Checked: `tests/live_relay.rs` with every endpoint reachable only through
+the relay (`Network::Relayed`) — paired, listed, fetched the original
+byte for byte; a newcomer refused nine times with no invite open, in once
+invited — and with release binaries on the internet setting: the relay
+said where it carries connections, the owner took it as its home relay
+unasked, its invite named it, and the peer, with nothing set, paired.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

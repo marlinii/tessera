@@ -13,9 +13,10 @@
 #   tessera token      print the owner's login token, for your own scripts
 #                      (Authorization: Bearer). It opens everything: give an
 #                      agent its own sign-in on the Agents screen instead
-#   tessera relay [--quota-gb N] [--owners FILE]
+#   tessera relay [--quota-gb N] [--owners FILE] [--host NAME]
 #                      run a relay: a mailbox that keeps your shares, sealed,
-#                      for peers while this computer is off. Run it on a
+#                      for peers while this computer is off, and carries live
+#                      connections routers block (TCP 3340). Run it on a
 #                      machine that stays on; it can read none of what it keeps
 #
 # Everything the library writes lives in one folder: $TESSERA_DATA, else

@@ -76,6 +76,10 @@ SHARING
 
     It prints an address; paste it into the Sharing screen. What it keeps
     is sealed to each peer — it can read no photo, place or album name.
+    The same relay carries live connections between hubs whose routers
+    will not let them meet directly; your hub and your peers use it by
+    themselves. On a machine behind a home router, forward TCP 3340 to it
+    and start it with --host and your public address; it says when.
 
 UNINSTALL
     ~/.local/opt/tessera/uninstall.sh

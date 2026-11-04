@@ -93,6 +93,17 @@ impl Mailroom {
     }
 
     /// Whether `endpoint` may `access` `owner`'s `queue`.
+    /// Whether `endpoint` keeps a queue here or is let into one.
+    pub fn mentions(&self, endpoint: &str) -> rusqlite::Result<bool> {
+        let db = self.db.lock().unwrap_or_else(|e| e.into_inner());
+        db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM item WHERE owner = ?1)
+                 OR EXISTS (SELECT 1 FROM access WHERE owner = ?1 OR endpoint = ?1)",
+            [endpoint],
+            |r| r.get(0),
+        )
+    }
+
     pub fn allowed(
         &self,
         owner: &str,
