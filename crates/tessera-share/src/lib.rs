@@ -29,7 +29,7 @@ pub use hub::{
     load_or_create_key, Answer, Hub, HubConfig, Member, Network, RemotePhoto, RemoteShare,
 };
 pub use policy::{grant, Grant, Places, ShareLibrary};
-pub use relay::{Manifest, Mirror, PublishReport, SyncReport};
+pub use relay::{Kept, Manifest, Mirror, PublishReport, SyncReport};
 pub use tessera_relay::{Relay, RelayConfig};
 pub use wire::{Question, Size};
 

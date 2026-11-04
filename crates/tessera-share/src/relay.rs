@@ -208,6 +208,22 @@ pub struct SyncReport {
     pub previews: usize,
     /// Shares that were withdrawn and are gone from here too.
     pub removed: usize,
+    /// Originals collected for shares kept here to look through offline.
+    #[serde(default)]
+    pub originals: usize,
+}
+
+/// What a share kept offline holds here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    /// Whether its originals are collected ahead, not only when opened.
+    pub keep: bool,
+    /// Originals here now.
+    pub originals: usize,
+    /// Their size, bytes.
+    pub bytes: u64,
+    /// Originals the share carries that are not here yet.
+    pub missing: usize,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -900,6 +916,72 @@ impl Mirror {
         }
     }
 
+    fn offline_path(&self, peer: &Peer, share: i64) -> PathBuf {
+        self.dir(peer).join(format!("offline-{share}"))
+    }
+
+    /// Whether this share's originals are kept here ahead (spec §9.2,
+    /// "cached or stream-only"): collected at every sync, not only when one
+    /// is opened — so the share can be looked through in full with its
+    /// owner away and the relay out of reach.
+    pub fn keeps_originals(&self, peer: &Peer, share: i64) -> bool {
+        self.offline_path(peer, share).exists()
+    }
+
+    /// Keep this share's originals here ahead, or stop. Stopping takes away
+    /// the originals only it named; previews stay, as for every share.
+    pub fn keep_originals(&self, peer: &Peer, share: i64, keep: bool) -> Result<(), ShareError> {
+        let path = self.offline_path(peer, share);
+        if keep {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::write(&path, b"")?;
+            return Ok(());
+        }
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        let Some(manifest) = self.manifest(peer, share)? else {
+            return Ok(());
+        };
+        // What another share kept here names stays.
+        let others: HashSet<String> = self
+            .manifests(peer)?
+            .into_iter()
+            .filter(|m| m.share.id != share && self.keeps_originals(peer, m.share.id))
+            .flat_map(|m| m.photos.into_iter().filter_map(|p| p.full.map(|b| b.name)))
+            .collect();
+        for blob in manifest.photos.iter().filter_map(|p| p.full.as_ref()) {
+            if !others.contains(&blob.name) {
+                let _ = std::fs::remove_file(self.blob_path(peer, &blob.name));
+            }
+        }
+        Ok(())
+    }
+
+    /// What this share keeps here: whether its originals are kept ahead,
+    /// and how many are here.
+    pub fn kept(&self, peer: &Peer, share: i64) -> Result<Kept, ShareError> {
+        let mut kept = Kept {
+            keep: self.keeps_originals(peer, share),
+            ..Kept::default()
+        };
+        if let Some(manifest) = self.manifest(peer, share)? {
+            for blob in manifest.photos.iter().filter_map(|p| p.full.as_ref()) {
+                match std::fs::metadata(self.blob_path(peer, &blob.name)) {
+                    Ok(meta) => {
+                        kept.originals += 1;
+                        kept.bytes += meta.len();
+                    }
+                    Err(_) => kept.missing += 1,
+                }
+            }
+        }
+        Ok(kept)
+    }
+
     /// When this peer's shares were last collected, ms — `None` if never.
     pub fn synced_at(&self, peer: &Peer) -> Option<i64> {
         let text = std::fs::read_to_string(self.dir(peer).join("synced-at")).ok()?;
@@ -1024,6 +1106,7 @@ pub async fn sync(
     let manifests = mirror.manifests(owner)?;
     for m in manifests.iter().filter(|m| !current.contains(&m.share.id)) {
         std::fs::remove_file(mirror.manifest_path(owner, m.share.id))?;
+        let _ = std::fs::remove_file(mirror.offline_path(owner, m.share.id));
         report.removed += 1;
     }
     let manifests: Vec<Manifest> = manifests
@@ -1059,6 +1142,26 @@ pub async fn sync(
                     report.previews += 1;
                 }
                 // One missing or bad photo does not stop the rest.
+                Err(ShareError::Refused(_) | ShareError::Invalid(_)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    // Originals, for the shares kept here to look through offline.
+    for manifest in manifests
+        .iter()
+        .filter(|m| mirror.keeps_originals(owner, m.share.id))
+    {
+        for photo in &manifest.photos {
+            let Some(blob) = &photo.full else { continue };
+            if mirror.cached(owner, blob).is_some() {
+                continue;
+            }
+            match collect(mailbox, owner, manifest, blob, Size::Full).await {
+                Ok(bytes) => {
+                    mirror.keep(owner, &blob.name, &bytes)?;
+                    report.originals += 1;
+                }
                 Err(ShareError::Refused(_) | ShareError::Invalid(_)) => {}
                 Err(e) => return Err(e),
             }

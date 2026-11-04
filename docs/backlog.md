@@ -1119,6 +1119,19 @@ made to fit a QR code (base32, alphanumeric mode), but nothing here could
 read one — the companion app is Phase 3, and Firefox on Linux has no
 barcode reader.
 
+### 52. Originals came only when opened — done
+
+A peer could look through a share with its owner offline only as far as
+the relay allowed: previews were collected, originals fetched on demand.
+With the relay down too, an original never opened before could not open
+at all. Now a share that carries originals can be kept here: a switch
+under the share, stored in the mirror, makes every sync collect its
+originals ahead (`SyncReport.originals`); off, the originals only it
+kept go and the previews stay. See `docs/sharing.md`, "Kept offline".
+Found on the way: the screen showed "0 of 2 here" after the relay had
+already delivered both, because nothing looked again — it now does,
+every few seconds, while any are still missing.
+
 ## Next, from this round
 
 - **Phase 4 goes on.** Pairing, scoped shares, revocation, and sharing

@@ -277,3 +277,95 @@ fn a_change_is_checked_like_a_new_share_and_spaces_are_their_own() {
     let member = policy::add_member(&store, space, peer, Role::View).unwrap();
     assert!(policy::edit(&store, member, &Scope::album(other), None).is_err());
 }
+
+/// A share kept here to look through offline (spec §9.2, "cached or
+/// stream-only"): its originals are collected ahead at every sync, so they
+/// open with the owner away *and* the relay gone; stopping takes away the
+/// originals only it kept, previews staying as for every share; a share
+/// withdrawn takes its setting with it.
+#[tokio::test]
+async fn originals_kept_ahead_open_with_the_owner_and_the_relay_both_gone() {
+    let relay_dir = tempfile::tempdir().unwrap();
+    let relay = Relay::start(
+        relay_dir.path(),
+        iroh::SecretKey::generate(),
+        RelayConfig {
+            network: Network::Loopback,
+            ..RelayConfig::default()
+        },
+    )
+    .await
+    .unwrap();
+    let owner = hub("Office").await;
+    let peer = hub("Cabin laptop").await;
+    let store = owner.store.as_ref();
+    store
+        .set_relay_addr(Some(&serde_json::to_string(&relay.addr()).unwrap()))
+        .unwrap();
+    let album = store.create_album(&NewAlbum::manual("Trip")).unwrap();
+    let (a, a_hash) = photo(&owner, 10);
+    let (b, b_hash) = photo(&owner, 20);
+    store.add_photo_to_album(album, a, None).unwrap();
+    store.add_photo_to_album(album, b, None).unwrap();
+    let (owner_seen, cabin) = pair(&owner, &peer).await;
+    let share = grant(
+        store,
+        Grant {
+            name: None,
+            scope: Scope::album(album),
+            landing: None,
+            peer: cabin.id,
+            role: Role::View,
+            content: ContentLevel::Full,
+            memory: MemoryLevel::None,
+            agents: false,
+        },
+    )
+    .unwrap();
+    owner.hub.publish().await.unwrap().unwrap();
+    owner.hub.shutdown().await;
+
+    let mirror = peer.hub.mirror();
+    let first = peer.hub.sync(&owner_seen).await.unwrap().unwrap();
+    assert_eq!(
+        (first.previews, first.originals),
+        (2, 0),
+        "previews only, by default"
+    );
+    assert_eq!(mirror.kept(&owner_seen, share.0).unwrap().missing, 2);
+
+    mirror.keep_originals(&owner_seen, share.0, true).unwrap();
+    let ahead = peer.hub.sync(&owner_seen).await.unwrap().unwrap();
+    assert_eq!(ahead.originals, 2);
+    let kept = mirror.kept(&owner_seen, share.0).unwrap();
+    assert!(kept.keep);
+    assert_eq!((kept.originals, kept.missing), (2, 0));
+    assert!(kept.bytes > 0);
+    // Nothing new: nothing collected again.
+    assert_eq!(
+        peer.hub.sync(&owner_seen).await.unwrap().unwrap().originals,
+        0
+    );
+
+    // The relay goes too: the originals open from here.
+    relay.shutdown().await;
+    for hash in [&a_hash, &b_hash] {
+        let full = peer
+            .hub
+            .mirrored_fetch(&owner_seen, share.0, hash, Size::Full)
+            .await
+            .unwrap();
+        assert_eq!(blake3::hash(&full).to_hex().as_str(), hash.as_str());
+    }
+
+    // Stopped: the originals it kept go, the previews stay.
+    mirror.keep_originals(&owner_seen, share.0, false).unwrap();
+    let kept = mirror.kept(&owner_seen, share.0).unwrap();
+    assert!(!kept.keep);
+    assert_eq!(kept.originals, 0);
+    assert!(peer
+        .hub
+        .mirrored_fetch(&owner_seen, share.0, &a_hash, Size::Thumb)
+        .await
+        .is_ok());
+}

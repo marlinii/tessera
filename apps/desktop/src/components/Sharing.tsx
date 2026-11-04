@@ -5,6 +5,7 @@ import { href } from '../route';
 import { Link } from './Link';
 import type {
   Album,
+  Kept,
   NamedPerson,
   PeopleNote,
   OwnedSpace,
@@ -1722,6 +1723,21 @@ function PeerCard({
   const [audit, setAudit] = useState<PeerAuditEntry[] | null>(null);
   // The live share being changed in place, if one is.
   const [editing, setEditing] = useState<number | null>(null);
+  // What each of their shares keeps on this computer.
+  const [kept, setKept] = useState<Record<string, Kept>>({});
+  // While originals are being collected, look again now and then: they
+  // arrive with the relay's next turn, not with the click.
+  const collecting = Object.values(kept).some((k) => k.keep && k.missing > 0);
+  useEffect(() => {
+    if (!collecting) return undefined;
+    const timer = window.setTimeout(() => {
+      api
+        .remoteShares(peer.id)
+        .then((r) => setKept(r.kept ?? {}))
+        .catch(() => undefined);
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [collecting, kept, peer.id]);
 
   // A space's members are managed with the space, not one by one here.
   const own = shares.filter((s) => s.space === null);
@@ -1831,6 +1847,7 @@ function PeerCard({
                 .remoteShares(peer.id)
                 .then((r) => {
                   setIncoming(r.shares);
+                  setKept(r.kept ?? {});
                   setReached(r);
                 })
                 .catch((e) => setIncomingFailed(message(e)));
@@ -1862,6 +1879,31 @@ function PeerCard({
                 {open === s.id ? 'Close' : 'Open'}
               </button>
             </div>
+            {s.content === 'full' && peer.relay_hint ? (
+              <label
+                className="share-offline"
+                title={`Collect its originals from ${peer.name}’s relay ahead, so they open with ${peer.name} away and the relay out of reach`}
+              >
+                <input
+                  type="checkbox"
+                  checked={kept[String(s.id)]?.keep ?? false}
+                  onChange={(e) => {
+                    api
+                      .keepOffline(peer.id, s.id, e.target.checked)
+                      .then((r) => setKept({ ...kept, [String(s.id)]: r.kept }))
+                      .catch(() => undefined);
+                  }}
+                />
+                keep its originals on this computer
+                {kept[String(s.id)]?.keep
+                  ? kept[String(s.id)].missing > 0
+                    ? ` — ${kept[String(s.id)].originals} of ${
+                        kept[String(s.id)].originals + kept[String(s.id)].missing
+                      } here, collecting the rest`
+                    : ` — all ${kept[String(s.id)].originals} here, ${bytes(kept[String(s.id)].bytes)}`
+                  : ''}
+              </label>
+            ) : null}
             {open === s.id ? <RemoteAlbum peer={peer} share={s} albums={albums} saidOffline={reached.offline} /> : null}
           </div>
         ))
@@ -1892,8 +1934,9 @@ function PeerCard({
  * Sharing between hubs (spec §9.2–§9.3).
  *
  * Nothing leaves this library unless it is shared here, with one named peer,
- * on three dials the owner sets — and what is in a vault or marked sensitive
- * never leaves at all.
+ * on three dials the owner sets — and what is in a vault never leaves through
+ * a share that does not name it, nor what is marked sensitive unless chosen,
+ * one by one, for a share.
  */
 export function Sharing() {
   const [overview, setOverview] = useState<SharingOverview | null>(null);

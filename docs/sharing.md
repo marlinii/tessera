@@ -476,6 +476,24 @@ import.
 **Audit.** Leaving a manifest is recorded against the peer it was left for
 (`relay` in the log): it was not asked for, but it is what went where.
 
+## Kept offline
+
+A peer collects previews of every share at each sync; an original comes
+from the relay when it is opened, and is kept. A share that carries
+originals can also be **kept here** ("keep its originals on this
+computer", under what the peer shares with you): its originals are then
+collected ahead at every sync, so the whole share opens with the owner
+away *and* the relay out of reach (spec §9.2, "cached or stream-only").
+The setting lives in the mirror beside the share's manifest; switched
+off, the originals only it kept are deleted and its previews stay; a
+withdrawn share takes its setting with it. The screen says how many are
+here and their size, and looks again while the rest are being collected
+(`Mirror::{keep_originals, kept}`, `PUT
+/api/share/peers/:id/remote/:share/offline`; `tests/edit.rs`). Checked
+with two release daemons and a release relay: kept from the screen, then
+with both the owner and the relay stopped, both originals came back byte
+for byte.
+
 ## What is not built yet
 
 - **The audit keeps every request; the screen groups them.** A run of
@@ -488,9 +506,6 @@ import.
   import and preview together. Answering first would save a fraction of
   that and leave the sender guessing. One made while the owner is offline
   is queued in its inbox instead.
-- **Previews only, originals on demand.** A peer collects previews in the
-  background; an original comes from the relay when it is opened. An
-  "available offline" switch per share would collect originals ahead.
 - **One relay per hub.** The spec's project-hosted relays (the Together
   tier) and relay fail-over are not built; any self-hosted relay works.
 - **Rotation does not reseal what is already there.** Photos sealed under an
