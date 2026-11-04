@@ -40,10 +40,12 @@ WHERE THINGS ARE
 
 AGENTS
     For an agent harness that runs a command:     tessera mcp --agent NAME
-    For one that speaks MCP over HTTP: http://127.0.0.1:4321/mcp, with the
-    headers  X-Tessera-Agent: NAME  and  Authorization: Bearer <token>,
-    where the token is what  tessera token  prints. Each agent sees only
-    what you grant it on the Agents screen.
+    For one that speaks MCP over HTTP: http://127.0.0.1:4321/mcp, with
+    Authorization: Bearer <token>, where the token is the agent's own —
+    make it on the Agents screen. It makes the harness that agent and no
+    other, and opens MCP only, so each agent sees only what you grant it
+    there. (tessera token prints your own token, which opens everything:
+    keep it for your scripts.)
 
 COMMANDS
     tessera            start it if needed and open it

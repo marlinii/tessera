@@ -120,6 +120,8 @@ pub fn app(state: AppState) -> Router {
             get(list_mcp_grants).delete(clear_agent_grants),
         )
         .route("/api/mcp/audit", get(mcp_audit))
+        .route("/api/mcp/tokens", get(agent_tokens).post(issue_agent_token))
+        .route("/api/mcp/tokens/:agent", delete(revoke_agent_token))
         .route("/api/mcp/grants", post(set_mcp_grant))
         .route("/api/mcp/grants/:agent/:tool", delete(clear_mcp_grant))
         .route("/api/events", get(event_stream))
@@ -1743,6 +1745,68 @@ async fn mcp_agents(State(st): State<AppState>) -> Result<Json<Value>, ApiError>
         })
         .collect();
     Ok(Json(json!({ "agents": out })))
+}
+
+/// The agents with a sign-in of their own for MCP over HTTP, and since when
+/// — never the tokens, which are kept only as hashes.
+async fn agent_tokens(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let store = st.store.clone();
+    let tokens = blocking(move || store.agent_tokens()).await?;
+    let out: Vec<Value> = tokens
+        .into_iter()
+        .map(|(agent, _, at)| json!({ "agent": agent, "created_at": at.0 }))
+        .collect();
+    Ok(Json(json!({ "tokens": out })))
+}
+
+#[derive(Deserialize)]
+struct NewAgentToken {
+    agent: String,
+}
+
+/// Give an agent its own sign-in: a token that makes a harness *that*
+/// agent, whatever it calls itself, and reaches `/mcp` only. Shown once,
+/// here; kept only as a hash. Issuing again replaces the old one.
+async fn issue_agent_token(
+    State(st): State<AppState>,
+    Json(req): Json<NewAgentToken>,
+) -> Result<Json<Value>, ApiError> {
+    let agent = req.agent.trim().to_string();
+    let named = !agent.is_empty()
+        && agent.len() <= 64
+        && agent
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    if !named {
+        return Err(ApiError::BadRequest(
+            "an agent's name is up to 64 letters, digits, '-', '_' or '.'".into(),
+        ));
+    }
+    let Some(login) = st.login.clone() else {
+        return Err(ApiError::BadRequest(
+            "this daemon has no login to sign agents in with".into(),
+        ));
+    };
+    let (token, hash) = login
+        .issue_agent(&agent)
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let store = st.store.clone();
+    let name = agent.clone();
+    blocking(move || store.issue_agent_token(&name, &hash)).await?;
+    Ok(Json(json!({ "agent": agent, "token": token.as_str() })))
+}
+
+/// Take an agent's sign-in away; it is refused from its next request.
+async fn revoke_agent_token(
+    State(st): State<AppState>,
+    Path(agent): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if let Some(login) = &st.login {
+        login.revoke_agent(&agent);
+    }
+    let store = st.store.clone();
+    let gone = blocking(move || store.revoke_agent_token(&agent)).await?;
+    Ok(Json(json!({ "revoked": gone })))
 }
 
 /// Drop every rule the owner set for an agent, returning it to the defaults.

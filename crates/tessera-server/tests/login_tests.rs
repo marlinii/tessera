@@ -162,3 +162,122 @@ async fn a_connection_from_this_account_is_let_in_and_an_untraced_one_is_not() {
     stream.read_to_string(&mut reply).await.unwrap();
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
 }
+
+/// Each agent's own sign-in: it is that agent, whatever it calls itself; it
+/// reaches MCP and nothing else; another agent's session is not its to use;
+/// the library keeps only a hash; and revoking it locks it out at once.
+#[tokio::test]
+async fn an_agent_signed_in_as_itself_cannot_borrow_another_agents_grants() {
+    use tessera_core::PolicyStore;
+
+    let login = Login::with_token(TOKEN);
+    let st = state(login);
+    let store = st.store.clone();
+    // The owner let `trusted` see people; `reader`, nothing of the sort.
+    store
+        .set_grant("trusted", "get_person_clusters", true)
+        .unwrap();
+    let router = app(st);
+    let send = |req: Request<Body>| {
+        let router = router.clone();
+        async move {
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let headers = resp.headers().clone();
+            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            (
+                status,
+                headers,
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default(),
+            )
+        }
+    };
+    let owner = |req: axum::http::request::Builder| {
+        req.header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+            .header(header::CONTENT_TYPE, "application/json")
+    };
+    let issue = |agent: &str| {
+        owner(Request::post("/api/mcp/tokens"))
+            .body(Body::from(
+                serde_json::json!({ "agent": agent }).to_string(),
+            ))
+            .unwrap()
+    };
+    let (_, _, reader) = send(issue("reader")).await;
+    let reader = reader["token"].as_str().unwrap().to_string();
+    let (_, _, trusted) = send(issue("trusted")).await;
+    let trusted = trusted["token"].as_str().unwrap().to_string();
+    // Kept as a hash: the list names agents, never tokens; the store holds
+    // no token.
+    let (_, _, listed) = send(owner(get("/api/mcp/tokens")).body(Body::empty()).unwrap()).await;
+    assert!(!listed.to_string().contains(&reader));
+    assert!(store
+        .agent_tokens()
+        .unwrap()
+        .iter()
+        .all(|(_, hash, _)| hash != &reader && hash != &trusted));
+
+    let mcp = |token: &str, agent: Option<&str>, session: Option<&str>, body: serde_json::Value| {
+        let mut req = Request::post("/mcp")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(a) = agent {
+            req = req.header("x-tessera-agent", a);
+        }
+        if let Some(s) = session {
+            req = req.header("mcp-session-id", s);
+        }
+        req.body(Body::from(body.to_string())).unwrap()
+    };
+    let init = serde_json::json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } },
+    });
+    let people = serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": { "name": "get_person_clusters", "arguments": {} },
+    });
+
+    // The owner's screen is not an agent's way in.
+    let (status, _, _) = send(
+        get("/api/people")
+            .header(header::AUTHORIZATION, format!("Bearer {reader}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Calling itself `trusted` gets `reader` nothing but a refusal.
+    let (status, _, _) = send(mcp(&reader, Some("trusted"), None, init.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // As itself, it is `reader` — and `reader` was not let see people.
+    let (status, headers, _) = send(mcp(&reader, None, None, init.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    let reader_session = headers["mcp-session-id"].to_str().unwrap().to_string();
+    let (_, _, answer) = send(mcp(&reader, None, Some(&reader_session), people.clone())).await;
+    assert!(answer.to_string().contains("permission denied"), "{answer}");
+    // `trusted`'s session is `trusted`'s alone.
+    let (_, headers, _) = send(mcp(&trusted, Some("trusted"), None, init.clone())).await;
+    let trusted_session = headers["mcp-session-id"].to_str().unwrap().to_string();
+    let (status, _, _) = send(mcp(&reader, None, Some(&trusted_session), people.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, answer) = send(mcp(&trusted, None, Some(&trusted_session), people)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !answer.to_string().contains("permission denied"),
+        "{answer}"
+    );
+
+    // Revoked: refused from the next request on.
+    let (status, _, _) = send(
+        owner(Request::delete("/api/mcp/tokens/reader"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = send(mcp(&reader, None, Some(&reader_session), init)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

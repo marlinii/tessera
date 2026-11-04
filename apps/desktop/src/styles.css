@@ -2524,3 +2524,53 @@ button.danger {
 .signin-note {
   color: #f0b35b;
 }
+
+/* Each agent's own sign-in, above the grants it holds. */
+.agent-signins {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.agent-signins h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.agent-signins-note {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+
+.agent-signins-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.agent-signins-new input {
+  flex: 1 1 220px;
+}
+
+.agent-signins-made pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--bg, #0b0d10);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.agent-signins-list {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 0;
+}
+
+.agent-signins-list li {
+  padding: 4px 0;
+}

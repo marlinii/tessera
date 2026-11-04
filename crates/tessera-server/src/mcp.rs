@@ -418,10 +418,41 @@ impl IntoResponse for StaleSession {
 
 /// The agent a request speaks as: its session's identity, or the one it names
 /// in `X-Tessera-Agent`, or the shared `default` identity.
-fn agent_of(headers: &HeaderMap, state: &AppState) -> Result<String, StaleSession> {
-    match headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok()) {
-        Some(id) => state.mcp.touch(id).map(|s| s.agent).ok_or(StaleSession),
-        None => Ok(header_agent(headers)),
+///
+/// Signed in with an agent's own token, it is that agent and no other: a
+/// name in the header that is not the token's, or a session opened by
+/// another agent, is refused — so no harness borrows the grants the owner
+/// gave someone else (the face tools above all).
+fn agent_of(
+    headers: &HeaderMap,
+    state: &AppState,
+    signed_in: Option<&crate::login::SignedInAs>,
+) -> Result<String, Box<Response>> {
+    let bound = match signed_in {
+        Some(crate::login::SignedInAs(crate::login::Who::Agent(name))) => Some(name.as_str()),
+        _ => None,
+    };
+    let not_yours = |what: &str| {
+        (
+            StatusCode::FORBIDDEN,
+            Json(json!({ "error": format!("this sign-in is agent {}'s, not {what}", bound.unwrap_or("")) })),
+        )
+            .into_response()
+    };
+    let agent = match headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok()) {
+        Some(id) => state
+            .mcp
+            .touch(id)
+            .map(|s| s.agent)
+            .ok_or_else(|| Box::new(StaleSession.into_response()))?,
+        None => match (bound, headers.get(AGENT_HEADER)) {
+            (Some(name), None) => name.to_string(),
+            _ => header_agent(headers),
+        },
+    };
+    match bound {
+        Some(name) if name != agent => Err(Box::new(not_yours(&format!("{agent}'s")))),
+        _ => Ok(agent),
     }
 }
 
@@ -445,7 +476,12 @@ fn is_initialize(message: &Value) -> bool {
 }
 
 /// `POST /mcp` — one JSON-RPC message (or batch) in, its response out.
-pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+pub async fn post(
+    State(st): State<AppState>,
+    signed_in: Option<axum::Extension<crate::login::SignedInAs>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let message: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
@@ -461,9 +497,9 @@ pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
         }
     };
 
-    let agent = match agent_of(&headers, &st) {
+    let agent = match agent_of(&headers, &st, signed_in.as_deref()) {
         Ok(a) => a,
-        Err(stale) => return stale.into_response(),
+        Err(refused) => return *refused,
     };
     // A handshake always opens a fresh session, so a client that lost its id
     // recovers by doing what the protocol already tells it to do.
@@ -515,10 +551,14 @@ pub async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -
 }
 
 /// `GET /mcp` — the server→client SSE stream.
-pub async fn stream(State(st): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn stream(
+    State(st): State<AppState>,
+    signed_in: Option<axum::Extension<crate::login::SignedInAs>>,
+    headers: HeaderMap,
+) -> Response {
     // Validate the session if one is named; an anonymous listener is fine.
-    if let Err(stale) = agent_of(&headers, &st) {
-        return stale.into_response();
+    if let Err(refused) = agent_of(&headers, &st, signed_in.as_deref()) {
+        return *refused;
     }
     // Nothing is pushed yet — the stream exists so clients that require it
     // connect cleanly, and it is the channel presentation tools will use.
@@ -529,7 +569,11 @@ pub async fn stream(State(st): State<AppState>, headers: HeaderMap) -> Response 
 }
 
 /// `DELETE /mcp` — end a session.
-pub async fn end_session(State(st): State<AppState>, headers: HeaderMap) -> Response {
+pub async fn end_session(
+    State(st): State<AppState>,
+    signed_in: Option<axum::Extension<crate::login::SignedInAs>>,
+    headers: HeaderMap,
+) -> Response {
     let Some(id) = headers.get(SESSION_HEADER).and_then(|v| v.to_str().ok()) else {
         return (
             StatusCode::BAD_REQUEST,
@@ -537,6 +581,10 @@ pub async fn end_session(State(st): State<AppState>, headers: HeaderMap) -> Resp
         )
             .into_response();
     };
+    // Only its own agent ends a session.
+    if let Err(refused) = agent_of(&headers, &st, signed_in.as_deref()) {
+        return *refused;
+    }
     if st.mcp.close(id) {
         StatusCode::NO_CONTENT.into_response()
     } else {
