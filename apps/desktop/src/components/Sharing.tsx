@@ -300,9 +300,20 @@ function RelayCard({
       </form>
       {failed ? <p className="share-failed">{failed}</p> : null}
       {addr && summary ? <p className="share-note">{summary}</p> : null}
+      {addr && status?.live ? (
+        <p className="share-note">
+          {status.live.ok
+            ? status.live.home
+              ? 'It also carries live connections: peers whose routers — or yours — block a direct path reach you through it, with nothing for them to set.'
+              : 'It also carries live connections; connecting to it now…'
+            : `It carries live connections, but not from here: ${status.live.error}.`}
+        </p>
+      ) : null}
       {!addr ? (
         <p className="share-note">
-          No relay: peers see your shares only while this library is running.
+          No relay: peers see your shares only while this library is running, and reach you only
+          where your routers let them connect directly. Run <code>tessera relay</code> on a
+          machine that stays on, and give its address here.
         </p>
       ) : null}
     </div>

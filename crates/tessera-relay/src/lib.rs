@@ -79,6 +79,17 @@ pub enum Network {
     /// This machine only, no relays, no lookup: for tests and for several
     /// hubs on one box. Everyone must be dialled by an address they gave.
     Loopback,
+    /// This machine only, and reachable *only* through a relay: no direct
+    /// path at all, which is what two hubs behind routers that will not open
+    /// a port are to each other. For tests of carrying live connections.
+    Relayed,
+}
+
+impl Network {
+    /// Whether this is one of the this-machine-only settings.
+    pub fn is_local(self) -> bool {
+        !matches!(self, Network::Internet)
+    }
 }
 
 /// An iroh endpoint for `key` on `network`, not yet answering anything.
@@ -89,10 +100,20 @@ pub async fn bind(key: SecretKey, network: Network) -> Result<Endpoint, RelayErr
                 .secret_key(key)
                 .address_lookup(iroh_mainline_address_lookup::DhtAddressLookup::builder())
                 .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
-            if let Some(relays) = nat_relays()? {
-                builder = builder.relay_mode(iroh::RelayMode::Custom(relays));
-            }
+            // Relays are always spoken, so a peer's own relay can be dialled
+            // — a hub uses the ones it is given (its own relay's, learned
+            // from it; any the owner names), never a default list.
+            let relays = nat_relays()?.unwrap_or_else(iroh::RelayMap::empty);
+            builder = builder.relay_mode(iroh::RelayMode::Custom(relays));
             builder.bind().await
+        }
+        Network::Relayed => {
+            Endpoint::builder(presets::Minimal)
+                .secret_key(key)
+                .clear_ip_transports()
+                .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
+                .bind()
+                .await
         }
         Network::Loopback => {
             Endpoint::builder(presets::Minimal)
@@ -243,6 +264,17 @@ pub enum Request {
     },
     /// How much the asker is storing here, and how much it may.
     Usage,
+    /// Where this relay carries live connections, if it does: the URL of
+    /// its iroh relay, for a hub to use as its home relay.
+    Live,
+    /// An owner is inviting someone new: on a relay kept for named owners,
+    /// carry newcomers' live connections too for this many minutes (at most
+    /// an hour) — so they can pair through it — after which only owners
+    /// and the hubs they let in are carried again.
+    Expect {
+        /// How long the invite is good for.
+        minutes: u64,
+    },
 }
 
 /// How a relay is run.
@@ -257,7 +289,16 @@ pub struct RelayConfig {
     pub owners: Option<HashSet<String>>,
     /// Which network to join.
     pub network: Network,
+    /// Carry live connections too, on this TCP port — `None` to keep only
+    /// the mailbox. On a this-machine-only network, any free port.
+    pub live_port: Option<u16>,
+    /// The name or address hubs reach this machine by, when its own
+    /// addresses are not it — behind a router that forwards the port, say.
+    pub host: Option<String>,
 }
+
+/// The TCP port live connections are carried on unless told otherwise.
+pub const LIVE_PORT: u16 = 3340;
 
 impl Default for RelayConfig {
     fn default() -> Self {
@@ -265,6 +306,8 @@ impl Default for RelayConfig {
             quota_bytes: 10 * 1024 * 1024 * 1024,
             owners: None,
             network: Network::Internet,
+            live_port: Some(LIVE_PORT),
+            host: None,
         }
     }
 }
@@ -276,6 +319,13 @@ pub const NO_SUCH_QUEUE: &str = "no such queue";
 struct Service {
     mailroom: Mailroom,
     config: RelayConfig,
+    /// Where live connections are carried, once the server runs.
+    live: std::sync::OnceLock<String>,
+    /// Until when newcomers are carried, while an owner's invite is open.
+    open_until: std::sync::Mutex<Option<std::time::Instant>>,
+    /// The relay's own key: its mailbox is reached through its live relay
+    /// too, so it is always let in.
+    me: String,
 }
 
 impl std::fmt::Debug for Service {
@@ -410,7 +460,116 @@ impl Service {
                 "used": room.usage(asker)?,
                 "quota": self.config.quota_bytes,
             }))),
+            Request::Live => Ok(ok(json!({ "url": self.live.get() }))),
+            Request::Expect { minutes } => {
+                if !self.may_own(asker) {
+                    return refuse("this relay does not keep queues for you");
+                }
+                let until = std::time::Instant::now()
+                    + std::time::Duration::from_secs(minutes.min(60) * 60);
+                let mut open = self.open_until.lock().unwrap_or_else(|e| e.into_inner());
+                if open.is_none_or(|t| t < until) {
+                    *open = Some(until);
+                }
+                Ok(ok(json!({})))
+            }
         }
+    }
+
+    /// Whether `endpoint` may have its live connections carried here: on a
+    /// relay any hub may use, anyone — capped per connection; on one kept
+    /// for named owners, those owners and the hubs they let in.
+    fn admits(&self, endpoint: &str) -> bool {
+        if endpoint == self.me {
+            return true;
+        }
+        match &self.config.owners {
+            None => true,
+            Some(owners) => {
+                let inviting = self
+                    .open_until
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_some_and(|t| t > std::time::Instant::now());
+                inviting
+                    || owners.contains(endpoint)
+                    || self.mailroom.mentions(endpoint).unwrap_or(false)
+            }
+        }
+    }
+}
+
+/// The live relay's door (see [`Service::admits`]).
+#[derive(Debug)]
+struct Door(Arc<Service>);
+
+impl iroh_relay::server::AccessControl for Door {
+    async fn on_connect(
+        &self,
+        request: &iroh_relay::server::ClientRequest,
+    ) -> iroh_relay::server::Access {
+        let id = request.endpoint_id().to_string();
+        let service = self.0.clone();
+        let admitted = tokio::task::spawn_blocking(move || service.admits(&id))
+            .await
+            .unwrap_or(false);
+        if admitted {
+            iroh_relay::server::Access::Allow
+        } else {
+            iroh_relay::server::Access::Deny {
+                reason: Some("this relay carries only the hubs it keeps queues for".into()),
+            }
+        }
+    }
+}
+
+/// What one client may send through the live relay each second: enough for
+/// photos, not enough to make the machine someone else's free pipe.
+const LIVE_BYTES_PER_SECOND: u32 = 16 * 1024 * 1024;
+
+/// The address this machine's live relay is reached at: the owner's word
+/// for it, else the endpoint's own — a public address first, then one on
+/// the local network — and on a this-machine-only network, loopback.
+async fn live_host(endpoint: &Endpoint, config: &RelayConfig) -> String {
+    if let Some(host) = config.host.as_deref().filter(|h| !h.is_empty()) {
+        return host.to_string();
+    }
+    if config.network.is_local() {
+        return "127.0.0.1".into();
+    }
+    // The endpoint learns its interfaces' addresses as it comes up.
+    let mut best: Option<std::net::IpAddr> = None;
+    for _ in 0..20 {
+        let ips: Vec<std::net::IpAddr> = endpoint
+            .addr()
+            .ip_addrs()
+            .map(|a| a.ip())
+            .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+            .collect();
+        let public = |ip: &std::net::IpAddr| match ip {
+            std::net::IpAddr::V4(v4) => {
+                // 100.64.0.0/10 is a carrier's NAT, not the internet.
+                let cgnat = v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64;
+                !v4.is_private() && !v4.is_link_local() && !cgnat
+            }
+            std::net::IpAddr::V6(v6) => !v6.is_unicast_link_local() && !v6.is_unique_local(),
+        };
+        best = ips
+            .iter()
+            .find(|ip| ip.is_ipv4() && public(ip))
+            .or_else(|| ips.iter().find(|ip| public(ip)))
+            .or_else(|| ips.iter().find(|ip| ip.is_ipv4()))
+            .or(ips.first())
+            .copied();
+        if best.is_some_and(|ip| public(&ip)) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    match best {
+        Some(std::net::IpAddr::V6(v6)) => format!("[{v6}]"),
+        Some(ip) => ip.to_string(),
+        None => "127.0.0.1".into(),
     }
 }
 
@@ -446,6 +605,9 @@ impl ProtocolHandler for Handler {
 /// A running relay.
 pub struct Relay {
     router: Router,
+    /// The live relay server, while it runs.
+    live: Option<iroh_relay::server::Server>,
+    service: Arc<Service>,
 }
 
 impl std::fmt::Debug for Relay {
@@ -464,11 +626,63 @@ impl Relay {
         std::fs::create_dir_all(dir)?;
         let mailroom = Mailroom::open(&dir.join("relay.db"))?;
         let endpoint = bind(key, config.network).await?;
-        let service = Arc::new(Service { mailroom, config });
+        let service = Arc::new(Service {
+            mailroom,
+            config: config.clone(),
+            live: std::sync::OnceLock::new(),
+            open_until: std::sync::Mutex::new(None),
+            me: endpoint.id().to_string(),
+        });
+        let live = match config.live_port {
+            None => None,
+            Some(port) => {
+                let bind: std::net::SocketAddr = if config.network.is_local() {
+                    ([127, 0, 0, 1], 0).into()
+                } else {
+                    ([0, 0, 0, 0], port).into()
+                };
+                let mut relay = iroh_relay::server::RelayConfig::new(bind);
+                relay.access = Arc::new(Door(service.clone()));
+                if let Some(rate) = std::num::NonZeroU32::new(LIVE_BYTES_PER_SECOND) {
+                    relay.limits.client_rx = Some(iroh_relay::server::ClientRateLimit::new(rate));
+                }
+                let mut server_config = iroh_relay::server::ServerConfig::default();
+                server_config.relay = Some(relay);
+                let server = iroh_relay::server::Server::spawn(server_config)
+                    .await
+                    .map_err(|e| RelayError::Transport(format!("live relay: {e}")))?;
+                let port = server
+                    .http_addr()
+                    .map(|a| a.port())
+                    .ok_or_else(|| RelayError::Transport("live relay has no address".into()))?;
+                let url = format!("http://{}:{port}", live_host(&endpoint, &config).await);
+                let parsed: iroh::RelayUrl = url
+                    .parse()
+                    .map_err(|e| RelayError::Transport(format!("live relay {url}: {e}")))?;
+                // The relay's own mailbox is reached through it too.
+                endpoint
+                    .insert_relay(
+                        parsed.clone(),
+                        Arc::new(iroh::RelayConfig::new(parsed, None)),
+                    )
+                    .await;
+                let _ = service.live.set(url);
+                Some(server)
+            }
+        };
         let router = Router::builder(endpoint)
-            .accept(ALPN, Handler(service))
+            .accept(ALPN, Handler(service.clone()))
             .spawn();
-        Ok(Relay { router })
+        Ok(Relay {
+            router,
+            live,
+            service,
+        })
+    }
+
+    /// Where this relay carries live connections, if it does.
+    pub fn live_url(&self) -> Option<String> {
+        self.service.live.get().cloned()
     }
 
     /// The relay's key, hex.
@@ -484,6 +698,9 @@ impl Relay {
     /// Stop answering.
     pub async fn shutdown(self) {
         let _ = self.router.shutdown().await;
+        if let Some(live) = self.live {
+            let _ = live.shutdown().await;
+        }
     }
 }
 
@@ -672,6 +889,33 @@ impl Mailbox {
             reply["used"].as_u64().unwrap_or(0),
             reply["quota"].as_u64().unwrap_or(0),
         ))
+    }
+
+    /// Say an invite is open for `minutes`, so a relay kept for named owners
+    /// carries the newcomer's connections while they pair. A relay from
+    /// before that, which does not know the question, is fine without it.
+    pub async fn expect(&self, minutes: u64) -> Result<(), RelayError> {
+        match self.call(&Request::Expect { minutes }, &[]).await {
+            Ok(_) | Err(RelayError::Refused(_)) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Where the relay carries live connections, if it does. A relay from
+    /// before that, which does not know the question, answers `None`.
+    pub async fn live(&self) -> Result<Option<iroh::RelayUrl>, RelayError> {
+        let reply = match self.call(&Request::Live, &[]).await {
+            Ok((reply, _)) => reply,
+            Err(RelayError::Refused(_)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        reply["url"]
+            .as_str()
+            .map(|u| {
+                u.parse::<iroh::RelayUrl>()
+                    .map_err(|e| RelayError::Invalid(format!("live relay {u}: {e}")))
+            })
+            .transpose()
     }
 }
 

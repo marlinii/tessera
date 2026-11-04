@@ -389,16 +389,27 @@ a company's, is needed for hubs to find each other, connect, or share.
   (`iroh-mainline-address-lookup`, `iroh-mdns-address-lookup`;
   `tessera_relay::bind`). An invite carries the addresses it was made at
   too, so pairing needs neither.
-- **Connecting** is direct: hub to hub over QUIC, the router asked to open
-  a port where it will (UPnP, NAT-PMP, PCP). Two hubs that are both behind
-  routers that will not open one cannot reach each other live; a share
-  still reaches its peer through a relay (next).
+- **Connecting** is direct where it can be: hub to hub over QUIC, the
+  router asked to open a port where it will (UPnP, NAT-PMP, PCP).
 - **While one side is off**, shares wait, sealed, on a relay an owner runs
   themselves (`tessera relay`, on any machine that stays on and can be
   reached) — or a friend's: a relay reads nothing it keeps.
-- **Relays for crossing routers** (iroh relays, which carry a live
-  connection two routers will not let through) are used only when the owner
-  names them, in `TESSERA_NAT_RELAYS` — their own, or one they chose.
+- **Where routers block a direct path**, the same relay carries the live
+  connection. `tessera relay` runs iroh's relay server beside its mailbox
+  (TCP 3340 by default); a hub asks its relay where (`Request::Live`),
+  checks it can reach that, and makes it its home relay
+  (`Hub::carry_through_relay`, every relay turn) — so its address, in
+  every invite and in the DHT, says where it can be reached. A peer needs
+  nothing: every hub speaks relays, and dials the one a peer's address
+  names. Plain HTTP, no domain, no certificate: what crosses it is QUIC
+  between the two hubs, encrypted end to end and authenticated by their
+  keys; the hop to the relay shows only which keys talk, and how much.
+  A relay any hub may use carries anyone's connections, capped per
+  connection; one kept for named owners (`--owners`) carries them, the
+  hubs they let in, and — while an owner's invite is open — newcomers, so
+  they can pair through it (`Request::Expect`; `tests/live_relay.rs`, with
+  every endpoint reachable *only* through the relay). Other iroh relays
+  are used only when the owner names them, in `TESSERA_NAT_RELAYS`.
   Tessera ships with none.
 
 Until 2026-11-03 the internet mode used iroh's `N0` preset: Number 0's DNS
@@ -541,12 +552,13 @@ for byte.
 - **One relay per hub.** A hub leaves its shares on one relay; fail-over
   to a second is not built. There are no project-hosted relays — by design
   (see *No one in the middle*), not for want of building them.
-- **Two hubs behind closed routers meet only through a relay.** With no
-  third party's relay in the middle, two hubs whose routers will not open a
-  port cannot connect live; they share through the owner's mailbox relay,
-  or live through an iroh relay one of them names. A Tessera relay that
-  also carried live connections would make the one machine an owner runs
-  do both — it would need a name and a TLS certificate, and is not built.
+- **A relay at home needs one forwarded port.** On a machine with a public
+  address (a rented server, most often) the relay finds it and everything
+  just works. Behind a home router it finds only a local-network address,
+  which hubs elsewhere cannot reach: it says so when it starts, and works
+  once the router forwards TCP 3340 to it and `--host` names the public
+  address. No hub with no relay at all, and no peer of one, can cross two
+  closed routers — that is the price of nobody's server in the middle.
 - **Rotation does not reseal what is already there.** Photos sealed under an
   old epoch stay under it; a revoked peer that kept those keys and colludes
   with the relay could read photos it had access to anyway.

@@ -264,6 +264,11 @@ pub struct Hub<S> {
     mailboxes: std::sync::Mutex<HashMap<String, Arc<Mailbox>>>,
     /// Hubs that recently did not answer, and when.
     unreachable: std::sync::Mutex<HashMap<EndpointId, Instant>>,
+    /// Which network it joined.
+    network: Network,
+    /// The live relay it carries its connections through, once its own
+    /// relay offered one (see [`Hub::carry_through_relay`]).
+    carried: tokio::sync::Mutex<Option<iroh::RelayUrl>>,
 }
 
 impl<S> std::fmt::Debug for Hub<S> {
@@ -281,7 +286,8 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         key: SecretKey,
         config: HubConfig,
     ) -> Result<Self, ShareError> {
-        let endpoint = tessera_relay::bind(key.clone(), config.network).await?;
+        let network = config.network;
+        let endpoint = tessera_relay::bind(key.clone(), network).await?;
         let service = Arc::new(Service {
             store,
             places: config.places,
@@ -296,7 +302,85 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             service,
             mailboxes: std::sync::Mutex::new(HashMap::new()),
             unreachable: std::sync::Mutex::new(HashMap::new()),
+            network,
+            carried: tokio::sync::Mutex::new(None),
         })
+    }
+
+    /// Carry this hub's live connections through its own relay, when that
+    /// relay does so: asked of the relay, checked to be reachable from here,
+    /// and made this hub's home relay. A peer that cannot reach the hub
+    /// directly then reaches it there — it learns where from the hub's
+    /// address, in an invite or the DHT — with nothing set on either side.
+    /// `None` when there is no relay, or it carries no live connections.
+    pub async fn carry_through_relay(&self) -> Result<Option<iroh::RelayUrl>, ShareError> {
+        if self.network == Network::Loopback {
+            // Direct on this machine, and no relays spoken at all.
+            return Ok(None);
+        }
+        let Some(mailbox) = self.own_relay().await? else {
+            return Ok(None);
+        };
+        let Some(url) = mailbox.live().await? else {
+            return Ok(None);
+        };
+        if !reachable(&url).await {
+            return Err(ShareError::Transport(format!(
+                "the relay carries live connections at {url}, which this computer cannot reach"
+            )));
+        }
+        let mut carried = self.carried.lock().await;
+        if carried.as_ref() != Some(&url) {
+            let endpoint = self.router.endpoint();
+            if let Some(old) = carried.take() {
+                endpoint.remove_relay(&old).await;
+            }
+            endpoint
+                .insert_relay(
+                    url.clone(),
+                    std::sync::Arc::new(iroh::RelayConfig::new(url.clone(), None)),
+                )
+                .await;
+            *carried = Some(url.clone());
+        }
+        Ok(Some(url))
+    }
+
+    /// An invite, after telling this hub's relay one is open — so a relay
+    /// kept for named owners carries the newcomer while they pair through
+    /// it — and once this hub is reachable through its relay, if it carries
+    /// live connections, so the invite says where. What the app makes.
+    pub async fn invite_carried(&self, ttl: Duration) -> Result<String, ShareError> {
+        if self.network != Network::Loopback {
+            if let Ok(Some(mailbox)) = self.own_relay().await {
+                let minutes = ttl.as_secs().div_ceil(60).max(1);
+                let _ = mailbox.expect(minutes).await;
+            }
+            if self.carried.lock().await.is_some() {
+                self.wait_for_home_relay(Duration::from_secs(5)).await;
+            }
+        }
+        self.invite(ttl)
+    }
+
+    /// The relay this hub is reachable through right now, if any.
+    pub fn home_relay(&self) -> Option<iroh::RelayUrl> {
+        self.router.endpoint().addr().relay_urls().next().cloned()
+    }
+
+    /// Wait, up to `limit`, for this hub to be reachable through a relay —
+    /// so an invite made now says where.
+    pub async fn wait_for_home_relay(&self, limit: Duration) -> Option<iroh::RelayUrl> {
+        let until = Instant::now() + limit;
+        loop {
+            if let Some(url) = self.home_relay() {
+                return Some(url);
+            }
+            if Instant::now() >= until {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     /// This hub's public key, hex: its identity to every peer.
@@ -751,4 +835,23 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| ShareError::Invalid(e.to_string()))?
+}
+
+/// Whether a live relay's port answers from here — a TCP connection is
+/// enough to know a hub could keep one open to it.
+async fn reachable(url: &iroh::RelayUrl) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
+    let port = url.port_or_known_default().unwrap_or(80);
+    tokio::time::timeout(
+        Duration::from_secs(4),
+        tokio::net::TcpStream::connect((host.as_str(), port)),
+    )
+    .await
+    .is_ok_and(|r| r.is_ok())
 }

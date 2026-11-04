@@ -686,6 +686,12 @@ export interface RelayStatus {
   error?: string;
   /** `null` when this library has no relay set. */
   publish?: { ok: true; report: PublishReport } | { ok: false; error: string } | null;
+  /**
+   * Live connections carried through the relay: `null` when it carries
+   * none (or there is no relay). `home` is set once this hub is reachable
+   * through it.
+   */
+  live?: { ok: true; url: string; home: string | null } | { ok: false; error: string } | null;
   collected?: Array<
     { peer: number; ok: true; report: SyncReport } | { peer: number; ok: false; error: string }
   >;

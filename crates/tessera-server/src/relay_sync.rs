@@ -73,6 +73,17 @@ pub(crate) async fn turn(state: &AppState) -> Value {
         Ok(None) => json!(null),
         Err(e) => json!({ "ok": false, "error": e.to_string() }),
     };
+    // Live connections through the same relay, when it carries them: this
+    // hub is then reachable through it by peers whose routers, or its own,
+    // block a direct path. Asked every turn, so a relay that starts
+    // carrying them — or moves — is followed with no setting.
+    let live = match hub.carry_through_relay().await {
+        Ok(Some(url)) => {
+            json!({ "ok": true, "url": url.to_string(), "home": hub.home_relay().map(|u| u.to_string()) })
+        }
+        Ok(None) => json!(null),
+        Err(e) => json!({ "ok": false, "error": e.to_string() }),
+    };
     let store = state.store.clone();
     let peers = tokio::task::spawn_blocking(move || store.list_peers())
         .await
@@ -94,6 +105,7 @@ pub(crate) async fn turn(state: &AppState) -> Value {
     let status = json!({
         "at": Timestamp::now().0,
         "publish": publish,
+        "live": live,
         "collected": collected,
     });
     state.relay.set_status(status.clone());

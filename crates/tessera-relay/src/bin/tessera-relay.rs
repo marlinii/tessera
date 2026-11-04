@@ -1,24 +1,33 @@
 //! `tessera-relay` — run a mailbox for hubs (spec §9.3).
 //!
 //! ```text
-//! tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--loopback]
+//! tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--host NAME]
+//!               [--live-port N | --no-live] [--loopback]
 //! ```
 //!
 //! Prints the relay's address; give it to each hub as `TESSERA_RELAY`. The
-//! relay holds only sealed items and can read none of them.
+//! relay holds only sealed items and can read none of them — and carries
+//! live connections between hubs whose routers will not let them meet
+//! directly, end-to-end encrypted, which hubs find out about by themselves.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
 
 use tessera_relay::{load_or_create_key, Network, Relay, RelayConfig};
 
-const USAGE: &str = "usage: tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--loopback]
+const USAGE: &str = "usage: tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--host NAME]
+                     [--live-port N | --no-live] [--loopback]
 
   --data DIR      where the relay keeps its key and items
                   (default: $XDG_DATA_HOME/tessera-relay or ~/.local/share/tessera-relay)
   --quota-gb N    the most one hub may keep here (default 10)
-  --owners FILE   only these hub keys, one per line, may keep queues here
-                  (default: any hub that knows the address)
+  --owners FILE   only these hub keys, one per line, may keep queues here, and
+                  only they and the hubs they share with have live connections
+                  carried (default: any hub that knows the address)
+  --live-port N   the TCP port live connections are carried on (default 3340)
+  --no-live       keep the mailbox only; carry no live connections
+  --host NAME     the name or address hubs reach this machine by, when it is
+                  not one of its own (behind a router that forwards the ports)
   --loopback      this machine only: no internet, for testing";
 
 fn default_dir() -> PathBuf {
@@ -67,6 +76,17 @@ async fn main() {
                 config.owners = Some(owners);
             }
             "--loopback" => config.network = Network::Loopback,
+            "--live-port" => {
+                config.live_port = Some(
+                    args.next()
+                        .and_then(|n| n.parse().ok())
+                        .unwrap_or_else(|| fail("--live-port needs a port number")),
+                )
+            }
+            "--no-live" => config.live_port = None,
+            "--host" => {
+                config.host = Some(args.next().unwrap_or_else(|| fail("--host needs a name")))
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return;
@@ -90,9 +110,48 @@ async fn main() {
             None => "any hub may keep queues".into(),
         }
     );
+    match relay.live_url() {
+        Some(url) => println!(
+            "  live:  carries live connections at {url} — hubs use it by themselves{}",
+            if config.network.is_local() {
+                String::new()
+            } else {
+                format!(
+                    " (TCP port {} must be reachable)",
+                    config.live_port.unwrap_or_default()
+                )
+            }
+        ),
+        None => println!("  live:  off — the mailbox only"),
+    }
+    // A local-network address reaches only hubs on that network: said, with
+    // what it would take to reach the rest.
+    if let Some(host) = relay
+        .live_url()
+        .and_then(|u| u.parse::<iroh::RelayUrl>().ok())
+        .and_then(|u| u.host_str().map(str::to_string))
+    {
+        let private = host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| match ip {
+                std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback(),
+                std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local(),
+            });
+        if private && !config.network.is_local() {
+            println!(
+                "         {host} is a local-network address: hubs elsewhere reach it once your \
+                 router forwards TCP {} here and you give --host your public address or name",
+                config.live_port.unwrap_or_default()
+            );
+        }
+    }
     match config.network {
         Network::Internet => println!("Give hubs this: TESSERA_RELAY={}", relay.id()),
-        Network::Loopback => println!("Give hubs this: TESSERA_RELAY='{addr}'"),
+        Network::Loopback | Network::Relayed => {
+            println!("Give hubs this: TESSERA_RELAY='{addr}'")
+        }
     }
     let _ = tokio::signal::ctrl_c().await;
     relay.shutdown().await;
