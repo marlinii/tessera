@@ -191,6 +191,7 @@ fn person_scopes_at_50k() {
         .scope_photos(&Scope {
             include: vec![mom.clone()],
             exclude: vec![],
+            ..Default::default()
         })
         .unwrap();
     let take_t = t.elapsed();
@@ -199,6 +200,7 @@ fn person_scopes_at_50k() {
         .scope_photos(&Scope {
             include: vec![all],
             exclude: vec![mom],
+            ..Default::default()
         })
         .unwrap();
     let leave_t = t.elapsed();

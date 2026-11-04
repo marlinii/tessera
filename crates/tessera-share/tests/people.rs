@@ -164,6 +164,7 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
                 scope: Scope {
                     include: vec![person(&mom.key)],
                     exclude: vec![],
+                    ..Default::default()
                 },
                 landing: None,
                 peer: family_seen.id,
@@ -237,6 +238,7 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
         Scope {
             include: vec![everything],
             exclude: vec![person(&kit.key)],
+            ..Default::default()
         },
         Some("Office photos"),
     );
@@ -331,6 +333,7 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
             scope: Scope {
                 include: vec![person(&mom.key)],
                 exclude: vec![],
+                ..Default::default()
             },
             landing: None,
             peer: family_seen.id,
@@ -372,6 +375,7 @@ fn only_a_named_person_can_be_shared() {
                     ..Selection::default()
                 }],
                 exclude: vec![],
+                ..Default::default()
             },
             landing: None,
             peer,

@@ -184,7 +184,7 @@ pub struct OcrIndex<'a, R: ?Sized, S> {
 impl<'a, R, S> OcrIndex<'a, R, S>
 where
     R: OcrReader + ?Sized,
-    S: PhotoStore + OcrStore,
+    S: PhotoStore + OcrStore + tessera_core::BrainStore,
 {
     /// Create an OCR pass over `reader` and `store`.
     pub fn new(reader: &'a R, store: &'a S) -> Self {
@@ -243,8 +243,12 @@ where
             }
             on_text(id, &regions);
             // Auto-tiering only ever promotes the default tier; a tier the
-            // user set (or a vault) is never touched.
-            if photo.sensitivity_tier == SensitivityTier::Personal && looks_sensitive(&regions) {
+            // user set (or a vault) is never touched — nor one they set back
+            // to the default themselves.
+            if photo.sensitivity_tier == SensitivityTier::Personal
+                && looks_sensitive(&regions)
+                && !tessera_core::store::owner_tiered(self.store, id)?
+            {
                 self.store.set_sensitivity(id, SensitivityTier::Sensitive)?;
                 report.tiered_sensitive += 1;
             }

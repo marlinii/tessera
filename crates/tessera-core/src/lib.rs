@@ -37,8 +37,8 @@ pub use appearance::{
     Appearance, AppearanceStore, ColorCount, Gem, KindCount, MediaKind, NewAppearance, Swatch,
 };
 pub use brain::{
-    owner_only_correction, BrainStore, Correction, Entity, EntityId, EntityKind, EntityTally,
-    Event, EventId, EventKind, Rollup, RollupScope,
+    owner_only_correction, sensitivity_target, BrainStore, Correction, Entity, EntityId,
+    EntityKind, EntityTally, Event, EventId, EventKind, Rollup, RollupScope,
 };
 pub use caption::{Caption, CaptionStore};
 pub use config::Config;

@@ -416,6 +416,34 @@ export function PhotoDetail({
               </dl>
 
               {/*
+                * Sensitivity is set automatically and overridden here (spec
+                * §9.1). Sensitive is held back from every share unless the
+                * owner sends it through one; the owner's word holds against
+                * every later pass. A vaulted photo keeps the vault's rules.
+                */}
+              {details.photo.vault == null ? (
+                <div className="addrow">
+                  <select
+                    value={details.photo.sensitivity_tier}
+                    disabled={!fresh}
+                    title="Sensitive photos are held back from every share unless you choose one for a share"
+                    onChange={(e) => {
+                      const tier = e.target.value;
+                      api
+                        .setSensitivity(id, tier)
+                        .then(() => api.photo(id))
+                        .then(setDetails)
+                        .catch(() => undefined);
+                    }}
+                  >
+                    <option value="public-ish">Not sensitive — fine to share widely</option>
+                    <option value="personal">Personal — shared only where you share it</option>
+                    <option value="sensitive">🔒 Sensitive — held back from every share</option>
+                  </select>
+                </div>
+              ) : null}
+
+              {/*
                 * Putting a photo away is one control, not a menu of them:
                 * which vault, or none. A photo can only be put into a vault
                 * that is open — putting it somewhere sealed would mean

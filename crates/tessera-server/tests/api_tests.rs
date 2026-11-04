@@ -3092,6 +3092,7 @@ async fn the_face_layer_is_guarded_at_the_door() {
         "person:1",
         "suggestion:faded:x",
         "rescue:1",
+        "sensitivity:1",
     ] {
         let resp = send(
             Request::post("/api/corrections")
@@ -3260,4 +3261,68 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
     keys.unavailable.store(false, Ordering::SeqCst);
     let (_store, _state) = daemon(keys.clone());
     assert!(keys.is_empty());
+}
+
+/// The owner's word on a photo's tier (spec §9.1: automatic, overridable):
+/// set from their screen, on the record, undone back to what it was — and
+/// never onto a vaulted photo.
+#[tokio::test]
+async fn the_owner_sets_a_photos_tier_and_takes_it_back() {
+    use tessera_core::{BrainStore, SensitivityTier, VaultStore};
+
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let p = store.insert_photo(&photo(1, "/lib/passport.jpg")).unwrap();
+    store
+        .set_sensitivity(p, SensitivityTier::Sensitive)
+        .unwrap();
+    let router = app(AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    ));
+    let set = |id: i64, tier: &str| {
+        Request::put(format!("/api/photos/{id}/sensitivity"))
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::json!({ "tier": tier }).to_string()))
+            .unwrap()
+    };
+    let tier = |store: &SqliteStore| store.get_photo(p).unwrap().unwrap().sensitivity_tier;
+
+    let resp = router.clone().oneshot(set(p.0, "personal")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(tier(&store), SensitivityTier::Personal);
+    assert!(tessera_core::store::owner_tiered(store.as_ref(), p).unwrap());
+    let said = store.corrections_for("sensitivity:").unwrap();
+    assert_eq!(said.len(), 1);
+
+    // A vault is not a tier.
+    let resp = router.clone().oneshot(set(p.0, "vaulted")).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Undone: sensitive again, and no longer the owner's word.
+    let resp = router
+        .clone()
+        .oneshot(
+            Request::delete(format!("/api/corrections/{}", said[0].id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(tier(&store), SensitivityTier::Sensitive);
+    assert!(!tessera_core::store::owner_tiered(store.as_ref(), p).unwrap());
+
+    // A photo in a vault keeps the vault's rules.
+    let v = store.create_vault("Private").unwrap();
+    store.put_in_vault(p, Some(v)).unwrap();
+    let resp = router
+        .clone()
+        .oneshot(set(p.0, "public-ish"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }

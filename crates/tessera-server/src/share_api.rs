@@ -436,11 +436,12 @@ async fn preview(
 ) -> ApiResult<Json<Value>> {
     let scope = req.scope.normalised().map_err(ShareApiError::Bad)?;
     let store = st.store.clone();
-    let (photos, sealed, name, people) = blocking(move || {
+    let (photos, sealed, name, people, held) = blocking(move || {
         let (photos, sealed) = tessera_share::policy::holds_and_sealed(store.as_ref(), &scope)?;
         let name = tessera_share::policy::default_name(store.as_ref(), &scope)?;
         let people = people_note(store.as_ref(), &scope, photos.len())?;
-        Ok((photos, sealed, name, people))
+        let held = tessera_share::policy::sensitive_held(store.as_ref(), &scope)?;
+        Ok((photos, sealed, name, people, held))
     })
     .await?;
     let sample: Vec<i64> = photos.iter().rev().take(12).map(|p| p.id.0).collect();
@@ -450,6 +451,9 @@ async fn preview(
         "sample": sample,
         "name": name,
         "people": people,
+        // Sensitive photos it takes in and holds back — the owner's to
+        // send anyway, one by one (spec §9.1).
+        "sensitive_held": held.iter().map(|p| p.id.0).collect::<Vec<_>>(),
     })))
 }
 

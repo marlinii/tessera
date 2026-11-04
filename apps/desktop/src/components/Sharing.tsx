@@ -467,8 +467,11 @@ function describeSelection(
 
 function describeScope(scope: Scope, albums: Album[], vaults: Vault[], people: NamedPerson[] = []): string {
   const taken = scope.include.map((s) => describeSelection(s, albums, vaults, people)).join(' + ');
-  if (scope.exclude.length === 0) return taken;
-  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums, vaults, people)).join(', ')}`;
+  const chosen = scope.sensitive?.length
+    ? ` · 🔒 ${plural(scope.sensitive.length, 'sensitive photo')} you chose`
+    : '';
+  if (scope.exclude.length === 0) return taken + chosen;
+  return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums, vaults, people)).join(', ')}${chosen}`;
 }
 
 /** Everyone the owner has named — who a scope can choose photos by. */
@@ -809,15 +812,23 @@ function NewShare({
     sealed: number;
     name: string;
     people: PeopleNote | null;
+    sensitive_held: number[];
   } | null>(null);
+  // Sensitive photos the owner chose to send anyway, one by one (§9.1).
+  const [chosen, setChosen] = useState<number[]>([]);
   const people = useNamedPeople();
   const [previewFailed, setPreviewFailed] = useState<string | null>(null);
   const suggestions = useScopeSuggestions();
 
-  const scope: Scope = {
+  const selected: Scope = {
     include: include.map(selectionOf).filter((s): s is Selection => s !== null),
     exclude: exclude.map(selectionOf).filter((s): s is Selection => s !== null),
   };
+  // What is chosen is chosen from what the conditions take in: change them,
+  // and the choice starts again.
+  const selectedKey = JSON.stringify(selected);
+  useEffect(() => setChosen([]), [selectedKey]);
+  const scope: Scope = chosen.length > 0 ? { ...selected, sensitive: chosen } : selected;
   const key = JSON.stringify(scope);
   const empty = scope.include.length === 0;
   // A share that takes someone in goes only by a name the owner writes: the
@@ -927,17 +938,47 @@ function NewShare({
             : preview
               ? `${plural(preview.photos, 'photo')} now${
                   preview.sealed ? ` (${preview.sealed} more while the vault is unlocked)` : ''
-                }, and whatever else comes to match. Sensitive photos are never included${
-                  scope.include.some((s) => s.vault !== undefined) ? '' : ', nor anything in a vault'
+                }, and whatever else comes to match. Sensitive photos go only if you choose them below${
+                  scope.include.some((s) => s.vault !== undefined) ? '' : ', and nothing in a vault'
                 }.`
               : 'Counting…'}
       </p>
+      {preview && preview.sensitive_held.length + chosen.length > 0 ? (
+        <div className="share-sensitive">
+          <p className="share-note">
+            🔒{' '}
+            {preview.sensitive_held.length > 0
+              ? `${plural(preview.sensitive_held.length, 'sensitive photo')} this takes in ${
+                  preview.sensitive_held.length === 1 ? 'is' : 'are'
+                } held back. `
+              : ''}
+            {chosen.length > 0 ? `${chosen.length} chosen to send anyway. ` : ''}
+            Choose one to send it to {peer.name} too — only that one, and only through this share.
+          </p>
+          <div className="share-sensitive-grid">
+            {[...chosen, ...preview.sensitive_held].map((id) => {
+              const on = chosen.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`share-sensitive-tile ${on ? 'on' : ''}`}
+                  title={on ? 'Will be sent — choose again to hold it back' : 'Held back — choose to send it anyway'}
+                  onClick={() => setChosen(on ? chosen.filter((c) => c !== id) : [...chosen, id])}
+                >
+                  <img src={api.thumbUrl(id)} alt="" loading="lazy" />
+                  <span>{on ? 'sent' : 'held back'}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
       {preview?.people ? <PeopleSay note={preview.people} people={people} /> : null}
       {scope.include.some((s) => s.person !== undefined) ? (
         <p className="share-note">
-          👤 {peer.name} receives the photos — never the faces or where in each photo they are. They
-          see this share by its name{preview ? `: “${name.trim() || preview.name}”` : ''}
-          {name.trim() ? '' : ', which is your name for them unless you write another'}.
+          👤 {peer.name} receives the photos — never the faces, where in each photo they are, or your
+          name for them. They see this share only by the name you write{name.trim() ? `: “${name.trim()}”` : ''}.
           {scope.include.some((s) => s.unconfirmed)
             ? ' You chose to send photos the library matches before you confirm them: a mistaken match goes too.'
             : ''}

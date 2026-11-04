@@ -596,6 +596,8 @@ export interface PersonFace {
 export interface Scope {
   include: Selection[];
   exclude: Selection[];
+  /** Sensitive photos the owner chose, one by one, to send anyway (§9.1). */
+  sensitive?: number[];
 }
 
 /** What this library shares with a peer. */

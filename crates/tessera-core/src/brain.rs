@@ -214,20 +214,25 @@ pub struct Correction {
     pub created_at: Timestamp,
 }
 
-/// Storage for the derived knowledge graph. Pass 4 regenerates this layer, so
-/// writes are wipe-and-rebuild ([`BrainStore::clear_brain`] then inserts);
-/// user-authored data never lives here.
 /// Correction targets only the owner's own screen may write.
 ///
 /// Each is undone by more than deleting a row — undoing `face:` puts a face
 /// back into a person, `faces:` takes confirmation away, `person:` settles
-/// a name, `suggestion:` empties an album, `rescue:` trashes a photo — so a
-/// correction written by anyone else would be an instruction the owner
-/// carries out by pressing undo. An agent's `record_correction` and the
-/// generic corrections route refuse them: the face layer changes only by
-/// the owner's hand, or a granted agent's face tool (Design Law 7).
-pub const OWNER_ONLY_CORRECTIONS: &[&str] =
-    &["person:", "face:", "faces:", "suggestion:", "rescue:"];
+/// a name, `suggestion:` empties an album, `rescue:` trashes a photo,
+/// `sensitivity:` puts a photo's tier back — so a correction written by
+/// anyone else would be an instruction the owner carries out by pressing
+/// undo. An agent's `record_correction` and the generic corrections route
+/// refuse them: the face layer changes only by the owner's hand, or a
+/// granted agent's face tool (Design Law 7), and what is held back from
+/// sharing only by the owner's (Design Law 6).
+pub const OWNER_ONLY_CORRECTIONS: &[&str] = &[
+    "person:",
+    "face:",
+    "faces:",
+    "suggestion:",
+    "rescue:",
+    "sensitivity:",
+];
 
 /// Whether `target` is one of [`OWNER_ONLY_CORRECTIONS`].
 pub fn owner_only_correction(target: &str) -> bool {
@@ -237,6 +242,14 @@ pub fn owner_only_correction(target: &str) -> bool {
         .any(|prefix| target.starts_with(prefix))
 }
 
+/// The target of the owner's word on a photo's sensitivity tier.
+pub fn sensitivity_target(photo: crate::model::PhotoId) -> String {
+    format!("sensitivity:{}", photo.0)
+}
+
+/// Storage for the derived knowledge graph. Pass 4 regenerates this layer, so
+/// writes are wipe-and-rebuild ([`BrainStore::clear_brain`] then inserts);
+/// user-authored data never lives here.
 pub trait BrainStore {
     /// Wipe all derived rows (entities, appearances, events, rollups) ahead of
     /// a Pass 4 rebuild. Corrections are user signal and are never cleared.

@@ -186,6 +186,9 @@ export const api = {
   lockVault: (id: number): Promise<{ status: string }> => postJson(`/api/vaults/${id}/lock`, {}),
   /** Seal everything — the one button for "I am done looking". */
   lockAllVaults: (): Promise<{ status: string }> => postJson('/api/vaults/lock', {}),
+  /** The owner's word on a photo's tier — kept against every later pass. */
+  setSensitivity: (photoId: number, tier: string): Promise<{ tier: string; changed: boolean }> =>
+    sendJson('PUT', `/api/photos/${photoId}/sensitivity`, { tier }),
   putInVault: (id: number, photoId: number): Promise<{ status: string }> =>
     postJson(`/api/vaults/${id}/photos`, { photo_id: photoId }),
   takeOutOfVault: (id: number, photoId: number): Promise<unknown> =>
@@ -341,8 +344,15 @@ export const api = {
     sendJson('PUT', `/api/share/shares/${share}/agents`, { allowed }),
   previewShare: (
     scope: Scope,
-  ): Promise<{ photos: number; sealed: number; sample: number[]; name: string; people: PeopleNote | null }> =>
-    sendJson('POST', '/api/share/preview', { scope }),
+  ): Promise<{
+    photos: number;
+    sealed: number;
+    sample: number[];
+    name: string;
+    people: PeopleNote | null;
+    /** Sensitive photos it takes in and holds back, for the owner to send anyway. */
+    sensitive_held: number[];
+  }> => sendJson('POST', '/api/share/preview', { scope }),
   tags: (limit = 300): Promise<{ tags: { tag: string; photos: number }[] }> =>
     getJson(`/api/tags?limit=${limit}`),
   revokeShare: (share: number): Promise<unknown> =>

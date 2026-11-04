@@ -39,7 +39,13 @@ fn sel() -> Selection {
 }
 
 fn scope(include: Vec<Selection>, exclude: Vec<Selection>) -> Scope {
-    Scope { include, exclude }.normalised().unwrap()
+    Scope {
+        include,
+        exclude,
+        ..Default::default()
+    }
+    .normalised()
+    .unwrap()
 }
 
 struct Library {
@@ -237,7 +243,8 @@ fn a_scope_is_tidied_and_refused_when_it_names_nothing() {
     assert!(
         Scope {
             include: vec![sel()],
-            exclude: vec![]
+            exclude: vec![],
+            ..Default::default()
         }
         .normalised()
         .is_err(),
@@ -250,6 +257,7 @@ fn a_scope_is_tidied_and_refused_when_it_names_nothing() {
             ..sel()
         }],
         exclude: vec![],
+        ..Default::default()
     }
     .normalised()
     .is_err());

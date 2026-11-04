@@ -143,3 +143,17 @@ pub trait AlbumStore {
     /// `false` if it was not in the album.
     fn remove_photo_from_album(&self, album: AlbumId, photo: PhotoId) -> Result<bool>;
 }
+
+/// Whether the owner has set this photo's sensitivity tier themselves — so
+/// no pass second-guesses them, a "not sensitive" included (spec §9.1:
+/// tiers are automatic, *and overridable*).
+pub fn owner_tiered<S: crate::brain::BrainStore + ?Sized>(
+    store: &S,
+    photo: crate::model::PhotoId,
+) -> crate::error::Result<bool> {
+    let target = crate::brain::sensitivity_target(photo);
+    Ok(store
+        .corrections_for(&target)?
+        .iter()
+        .any(|c| c.target == target))
+}
