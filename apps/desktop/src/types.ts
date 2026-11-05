@@ -288,12 +288,26 @@ export interface FacesStatus {
   /** When the owner turned faces off; `null` while they are on. */
   off: number | null;
   /**
-   * On, but the detector is not running — and why: it is loading (the
-   * first time, downloading its models), the face key could not be read,
-   * it did not load, or this build has none. Nothing new is scanned
-   * meanwhile; turning faces off still deletes.
+   * On, but the detector is not running — and why: the owner has not said
+   * where they live, or lives in Illinois and has not taken on the consent
+   * of the people in their photos; it is loading (the first time,
+   * downloading its models), the face key could not be read, it did not
+   * load, or this build has none. Nothing new is scanned meanwhile;
+   * turning faces off still deletes.
    */
-  paused: 'loading' | 'key_unavailable' | 'not_loaded' | 'not_built' | null;
+  paused: 'region' | 'illinois' | 'loading' | 'key_unavailable' | 'not_loaded' | 'not_built' | null;
+  /** Where the owner said they live. */
+  region: string | null;
+  /** In Illinois: the owner's statement that consent is theirs to get. */
+  responsible: { version: string; at: number } | null;
+  responsibility_text: string;
+  responsibility_version: string;
+  /** Years templates of people never named are kept. */
+  retention_years: number;
+  /** The published biometric data policy. */
+  policy: string;
+  /** The record of face data destroyed: dates and counts only. */
+  destroyed: { at: number; reason: 'schedule' | 'person' | 'faces_off'; templates: number; people: number }[];
   /** Anything is kept — an agreement, faces or names — that turning off deletes. */
   kept: boolean;
   /** Templates are sealed at rest, under a key kept in `key_place`. */

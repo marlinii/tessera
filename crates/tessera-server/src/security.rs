@@ -70,7 +70,9 @@ struct Typed {
 /// The owner typed three of the words back: they are written down.
 async fn confirmed(State(st): State<AppState>, Json(req): Json<Typed>) -> ApiResult<Json<Value>> {
     let Some(words) = st.store.recovery_words() else {
-        return Err(ShareApiError::Bad("this library has no recovery words yet".into()));
+        return Err(ShareApiError::Bad(
+            "this library has no recovery words yet".into(),
+        ));
     };
     let list: Vec<&str> = words.split(' ').collect();
     if req.answers.len() < 3 {
@@ -91,8 +93,10 @@ async fn confirmed(State(st): State<AppState>, Json(req): Json<Typed>) -> ApiRes
     }
     let s = st.clone();
     let out = blocking(move || {
-        s.store
-            .set_meta(CONFIRMED, Some(&tessera_core::Timestamp::now().0.to_string()))?;
+        s.store.set_meta(
+            CONFIRMED,
+            Some(&tessera_core::Timestamp::now().0.to_string()),
+        )?;
         describe(&s)
     })
     .await?;

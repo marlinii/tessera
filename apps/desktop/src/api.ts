@@ -250,6 +250,13 @@ export const api = {
   facesAgree: (version: string): Promise<FacesStatus> =>
     sendJson('POST', '/api/faces/consent', { version }),
   facesOff: (): Promise<FacesStatus> => sendJson('DELETE', '/api/faces'),
+  facesRegion: (region: string): Promise<FacesStatus> => sendJson('POST', '/api/faces/region', { region }),
+  facesResponsible: (version: string): Promise<FacesStatus> =>
+    sendJson('POST', '/api/faces/responsible', { version }),
+  facesRetention: (years: number): Promise<FacesStatus> => sendJson('POST', '/api/faces/retention', { years }),
+  forgetPerson: (cluster: number): Promise<{ forgotten: { templates: number; anchors: number } }> =>
+    sendJson('POST', `/api/people/${cluster}/forget`),
+  personExportUrl: (cluster: number): string => `${BASE}/api/people/${cluster}/export`,
   together: (a: number, b: number): Promise<{ photo_ids: number[] }> =>
     getJson(`/api/people/${a}/with/${b}`),
   /**

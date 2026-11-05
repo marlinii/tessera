@@ -565,7 +565,10 @@ fn resources_serve_context_dumps_under_policy() {
     // about people.
     use tessera_core::FaceStore;
     let off = read_resource(&server, "memory://people");
-    assert!(off["error"].as_str().unwrap().contains("not agreed"), "{off}");
+    assert!(
+        off["error"].as_str().unwrap().contains("not agreed"),
+        "{off}"
+    );
     server
         .store()
         .record_face_consent(&tessera_core::consent_version())

@@ -179,7 +179,10 @@ fn census(conn: &Connection, schema: &str) -> Result<Vec<(String, i64)>> {
     for t in tables {
         let n: i64 = conn
             .query_row(
-                &format!("SELECT count(*) FROM {schema}.\"{}\"", t.replace('"', "\"\"")),
+                &format!(
+                    "SELECT count(*) FROM {schema}.\"{}\"",
+                    t.replace('"', "\"\"")
+                ),
                 [],
                 |r| r.get(0),
             )
@@ -316,8 +319,7 @@ pub fn unlock_library(
     let secret = LibrarySecret::from_words(words)?;
     let store = SqliteStore::open_encrypted(path, secret.clone())?.ok_or_else(|| {
         Error::InvalidData(
-            "those are recovery words, but not this library's — another library's, perhaps"
-                .into(),
+            "those are recovery words, but not this library's — another library's, perhaps".into(),
         )
     })?;
     let id = key_id(path)?;

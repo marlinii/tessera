@@ -26,11 +26,11 @@ pub mod relay;
 pub mod seal;
 pub mod wire;
 
-pub use iroh::SecretKey;
 pub use hub::{
     key_from_hex, key_to_hex, load_or_create_key, new_key, Answer, Hub, HubConfig, Member, Network,
     RemotePhoto, RemoteShare,
 };
+pub use iroh::SecretKey;
 pub use policy::{grant, Grant, Places, ShareLibrary};
 pub use relay::{Kept, Manifest, Mirror, PublishReport, SyncReport};
 pub use tessera_relay::{Relay, RelayConfig};

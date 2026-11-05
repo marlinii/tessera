@@ -110,6 +110,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0034_relay_per_relay.sql"),
     // v35 — which paired hub is whose: face-layer data (§9.3, Law 7).
     include_str!("sql/0035_peer_person.sql"),
+    // v36 — the record of face data destroyed: dates and counts only, kept
+    //       through turning faces off, as proof the retention schedule ran.
+    include_str!("sql/0036_face_destruction.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

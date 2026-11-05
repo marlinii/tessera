@@ -2790,3 +2790,24 @@ ol.words {
   width: 100%;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+/* Forgetting and exporting one person (their page). */
+.forget-person {
+  margin: 12px 0 18px;
+  font-size: 13px;
+}
+
+a.button-link {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 10px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+ul.destroyed {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 6px 0 10px;
+}

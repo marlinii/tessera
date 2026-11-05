@@ -104,8 +104,8 @@ impl LibrarySecret {
                 words.len()
             )));
         }
-        let mnemonic = Mnemonic::parse_in_normalized(Language::English, &words.join(" "))
-            .map_err(|_| {
+        let mnemonic =
+            Mnemonic::parse_in_normalized(Language::English, &words.join(" ")).map_err(|_| {
                 Error::InvalidData(
                     "those words do not add up — one is wrong, or two are swapped".into(),
                 )

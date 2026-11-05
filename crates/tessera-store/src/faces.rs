@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use tessera_core::{
     CirclePerson, CircleTie, Circles, EarlierFaces, Error, Face, FaceCluster, FaceConsent,
-    FaceEmbedding, FaceId, FaceStore, FacesForgotten, Merged, NamedPerson, NewFace, PhotoId,
-    Result, Timestamp, YearCount,
+    FaceDestruction, FaceEmbedding, FaceId, FaceStore, FacesForgotten, FacesResponsibility, Merged,
+    NamedPerson, NewFace, PersonForgotten, PhotoId, Result, Timestamp, YearCount,
 };
 
 use crate::carry::{self, Bounds, SHAPED};
@@ -41,6 +41,32 @@ const CONSENT_VERSION: &str = "faces_consent_version";
 const CONSENT_AT: &str = "faces_consent_at";
 /// When the owner turned faces off: faces are on unless this is set.
 const FACES_OFF: &str = "faces_off_at";
+/// Where the owner lives — not face data, so it outlives turning faces off.
+const REGION: &str = "owner_region";
+/// The owner's statement that consent is theirs to get, where the law
+/// needs it.
+const RESPONSIBLE_VERSION: &str = "faces_responsibility_version";
+const RESPONSIBLE_AT: &str = "faces_responsibility_at";
+/// Years templates of people never named are kept.
+const RETENTION: &str = "faces_retention_years";
+
+/// Note a destruction in the record (see migration 0036).
+fn record_destruction(
+    conn: &rusqlite::Connection,
+    reason: &str,
+    templates: u64,
+    people: u64,
+) -> Result<()> {
+    if templates == 0 && people == 0 {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO face_destruction (at, reason, templates, people) VALUES (?1, ?2, ?3, ?4)",
+        params![Timestamp::now().0, reason, templates as i64, people as i64],
+    )
+    .map_err(Error::storage)?;
+    Ok(())
+}
 
 impl FaceStore for SqliteStore {
     /// The same question as the query above, asked for a number. The
@@ -840,6 +866,176 @@ impl FaceStore for SqliteStore {
         Ok(())
     }
 
+    fn owner_region(&self) -> Result<Option<String>> {
+        meta(&self.lock(), REGION)
+    }
+
+    fn set_owner_region(&self, region: &str) -> Result<()> {
+        if !tessera_core::region::ALL.contains(&region) {
+            return Err(Error::InvalidData(format!(
+                "not a region Tessera knows: {region}"
+            )));
+        }
+        self.set_meta(REGION, Some(region))
+    }
+
+    fn faces_responsibility(&self) -> Result<Option<FacesResponsibility>> {
+        let conn = self.lock();
+        let (Some(version), Some(at)) = (
+            meta(&conn, RESPONSIBLE_VERSION)?,
+            meta(&conn, RESPONSIBLE_AT)?,
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some(FacesResponsibility {
+            version,
+            at: Timestamp(at.parse().unwrap_or(0)),
+        }))
+    }
+
+    fn record_faces_responsibility(&self, version: &str) -> Result<FacesResponsibility> {
+        let at = Timestamp::now();
+        self.set_meta(RESPONSIBLE_VERSION, Some(version))?;
+        self.set_meta(RESPONSIBLE_AT, Some(&at.0.to_string()))?;
+        Ok(FacesResponsibility {
+            version: version.to_string(),
+            at,
+        })
+    }
+
+    fn retention_years(&self) -> Result<u32> {
+        Ok(meta(&self.lock(), RETENTION)?
+            .and_then(|y| y.parse().ok())
+            .filter(|y| matches!(y, 1 | 3))
+            .unwrap_or(tessera_core::DEFAULT_RETENTION_YEARS))
+    }
+
+    fn set_retention_years(&self, years: u32) -> Result<()> {
+        if !matches!(years, 1 | 3) {
+            return Err(Error::InvalidData(
+                "templates of people never named are kept one year or three".into(),
+            ));
+        }
+        self.set_meta(RETENTION, Some(&years.to_string()))
+    }
+
+    fn expire_unnamed_faces(&self, before: Timestamp) -> Result<u64> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        // Each person never named, by when they were last found.
+        let clusters: Vec<i64> = tx
+            .prepare(
+                "SELECT f.cluster_id FROM face f JOIN face_scan s ON s.photo_id = f.photo_id
+                 WHERE f.cluster_id IS NOT NULL
+                   AND f.cluster_id NOT IN (SELECT cluster_id FROM person)
+                 GROUP BY f.cluster_id HAVING MAX(s.scanned_at) < ?1",
+            )
+            .and_then(|mut st| {
+                st.query_map([before.0], |r| r.get(0))?
+                    .collect::<rusqlite::Result<Vec<i64>>>()
+            })
+            .map_err(Error::storage)?;
+        let mut gone = 0u64;
+        for c in &clusters {
+            gone += tx
+                .execute("DELETE FROM face WHERE cluster_id = ?1", [c])
+                .map_err(Error::storage)? as u64;
+        }
+        // Faces never grouped with anyone, found as long ago.
+        let loose = tx
+            .execute(
+                "DELETE FROM face WHERE cluster_id IS NULL AND photo_id IN
+                   (SELECT photo_id FROM face_scan WHERE scanned_at < ?1)",
+                [before.0],
+            )
+            .map_err(Error::storage)? as u64;
+        gone += loose;
+        record_destruction(&tx, "schedule", gone, clusters.len() as u64)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(gone)
+    }
+
+    fn forget_person(&self, cluster_id: i64) -> Result<PersonForgotten> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let key: Option<String> = tx
+            .query_row(
+                "SELECT key FROM person_key WHERE cluster_id = ?1",
+                [cluster_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        let templates = tx
+            .execute("DELETE FROM face WHERE cluster_id = ?1", [cluster_id])
+            .map_err(Error::storage)? as u64;
+        tx.execute("DELETE FROM person WHERE cluster_id = ?1", [cluster_id])
+            .map_err(Error::storage)?;
+        tx.execute("DELETE FROM person_key WHERE cluster_id = ?1", [cluster_id])
+            .map_err(Error::storage)?;
+        tx.execute(
+            "DELETE FROM correction WHERE target = ?1",
+            [format!("person:{cluster_id}")],
+        )
+        .map_err(Error::storage)?;
+        let mut anchors = 0;
+        if let Some(key) = &key {
+            anchors = tx
+                .execute("DELETE FROM peer_person WHERE person_key = ?1", [key])
+                .map_err(Error::storage)? as u64;
+            // Suggestions about them, answered: their keys name them.
+            tx.execute(
+                "DELETE FROM correction WHERE target = ?1 OR target LIKE ?2 OR target LIKE ?3",
+                params![
+                    format!("suggestion:faded:{key}"),
+                    format!("suggestion:together:{key}+%"),
+                    format!("suggestion:together:%+{key}"),
+                ],
+            )
+            .map_err(Error::storage)?;
+        }
+        // What agents asked about them, in the audit log.
+        tx.execute(
+            "UPDATE mcp_audit SET args_json = '{\"forgotten\":\"a person was forgotten\"}'
+             WHERE json_valid(args_json)
+               AND ((tool IN ('get_person', 'label_cluster')
+                     AND json_extract(args_json, '$.cluster_id') = ?1)
+                 OR (tool = 'navigate_to'
+                     AND lower(trim(json_extract(args_json, '$.target'))) IN (?2, ?3)))",
+            params![
+                cluster_id,
+                format!("person/{cluster_id}"),
+                format!("person:{cluster_id}")
+            ],
+        )
+        .map_err(Error::storage)?;
+        record_destruction(&tx, "person", templates, 1)?;
+        tx.commit().map_err(Error::storage)?;
+        Ok(PersonForgotten { templates, anchors })
+    }
+
+    fn face_destructions(&self, limit: usize) -> Result<Vec<FaceDestruction>> {
+        let conn = self.lock();
+        let mut st = conn
+            .prepare(
+                "SELECT at, reason, templates, people FROM face_destruction
+                 ORDER BY id DESC LIMIT ?1",
+            )
+            .map_err(Error::storage)?;
+        let rows = st
+            .query_map([limit as i64], |r| {
+                Ok(FaceDestruction {
+                    at: Timestamp(r.get(0)?),
+                    reason: r.get(1)?,
+                    templates: r.get::<_, i64>(2)? as u64,
+                    people: r.get::<_, i64>(3)? as u64,
+                })
+            })
+            .map_err(Error::storage)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Error::storage)
+    }
+
     fn forget_faces(&self) -> Result<FacesForgotten> {
         let (faces, names) = {
             let mut conn = self.lock();
@@ -854,9 +1050,12 @@ impl FaceStore for SqliteStore {
             for statement in carry::FORGOTTEN {
                 tx.execute(statement, []).map_err(Error::storage)?;
             }
+            record_destruction(&tx, "faces_off", faces, names)?;
             for key in [
                 CONSENT_VERSION,
                 CONSENT_AT,
+                RESPONSIBLE_VERSION,
+                RESPONSIBLE_AT,
                 "provider:faces",
                 seal::SEALED,
                 seal::KEY_ID,

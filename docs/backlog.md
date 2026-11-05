@@ -1329,6 +1329,41 @@ identity kept), then a copy restored into an empty folder with an empty
 keychain — locked, unlocked in the app with the words typed in capitals, the
 name given before the backup there.
 
+### 63. Faces follow the law where the owner lives — done
+
+The owner's choice (2026-11-04): ask where the owner lives; in Illinois faces
+start off, and "place the responsibility on the user to get the consent".
+
+- **Where you live**, asked once in the app (a guess from the time zone only
+  where one is safe — never in the Americas, where it cannot tell Illinois
+  from Texas). Until it is said, no photo is scanned (`paused: "region"`), and
+  every screen says so. Changeable; moving to Illinois stops the detector.
+- **Illinois**: off until the owner confirms `docs/faces-illinois.md` — that
+  getting each person's written release is theirs to do, that they keep the
+  releases and forget whoever asks. Recorded with its version and time;
+  deleted with the rest when faces are turned off, so turning them on again
+  there asks again.
+- **Retention schedule**: people never named are destroyed three years after
+  they were last found (or one, the owner's choice), checked every six hours
+  under the pass lock. Photos stay scanned, so they are not found again until
+  a new detector reads them.
+- **Forget a person** (their page): every face, the name, their key, the hubs
+  said to be theirs, the corrections and suggestion answers naming them, and
+  what agents asked about them. **Export** what is known of them as JSON —
+  never a template or a face position.
+- **The record of destruction** (migration **0036**): dates, reasons and
+  counts, never a name; kept through turning faces off, as proof.
+- **`docs/biometric-policy.md`**: the published retention and destruction
+  policy, shown in the app.
+- The share form says that showing photos of someone needs their consent in
+  some places (right to one's image).
+
+`docs/compliance.md` is the checklist for the rest — what is done, what the
+enterprise tier needs, and what has to be settled before selling.
+Test: `faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule`.
+On a release build: a library from before waited for its region, paused in
+Illinois with its 19 faces kept, and ran again once the owner confirmed.
+
 ## Next, from this round
 
 - **Phase 5.** Studio, provenance (C2PA), federated MCP passthrough and the

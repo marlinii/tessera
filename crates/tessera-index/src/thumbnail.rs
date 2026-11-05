@@ -260,7 +260,8 @@ mod tests {
         let plain = ThumbnailCache::new(dir.path(), 64);
         let old = plain.ensure_from_image(&hash, &img).unwrap();
 
-        let cache = ThumbnailCache::new(dir.path(), 64).with_key(Some(FileKey::from_bytes([3; 32])));
+        let cache =
+            ThumbnailCache::new(dir.path(), 64).with_key(Some(FileKey::from_bytes([3; 32])));
         assert_eq!(cache.seal_earlier().unwrap(), 1);
         assert!(!old.exists());
         let path = cache.path_for(&hash);
@@ -277,7 +278,8 @@ mod tests {
         assert!(is_sealed(&std::fs::read(cache.path_for(&other)).unwrap()));
         assert!(image::load_from_memory(&cache.bytes(&other).unwrap()).is_ok());
         // Another library's key opens none of them.
-        let stranger = ThumbnailCache::new(dir.path(), 64).with_key(Some(FileKey::from_bytes([4; 32])));
+        let stranger =
+            ThumbnailCache::new(dir.path(), 64).with_key(Some(FileKey::from_bytes([4; 32])));
         assert!(stranger.load(&other).is_none());
     }
 }

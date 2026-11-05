@@ -1,10 +1,112 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../api';
+import { href } from '../route';
 import type { FacesStatus } from '../types';
+import { Link } from './Link';
+
+/** Where the owner can say they live: the law there decides whether faces start by themselves. */
+const REGIONS: [string, string][] = [
+  ['us-il', 'Illinois, USA'],
+  ['us-tx', 'Texas, USA'],
+  ['us-wa', 'Washington State, USA'],
+  ['us', 'Elsewhere in the USA'],
+  ['eu', 'The EU, EEA, UK or Switzerland'],
+  ['ca-qc', 'Quebec, Canada'],
+  ['other', 'Somewhere else'],
+];
+
+/** A first guess from the computer's time zone — only where one is safe to make. */
+function guessRegion(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
+    if (zone.startsWith('Europe/')) return 'eu';
+    // In the Americas the time zone cannot tell Illinois from Texas: ask.
+    if (zone.startsWith('America/')) return '';
+    return zone ? 'other' : '';
+  } catch {
+    return '';
+  }
+}
+
+const DESTROYED: Record<FacesStatus['destroyed'][number]['reason'], string> = {
+  schedule: 'of people never named, past the retention period',
+  person: 'when you forgot someone',
+  faces_off: 'when faces were turned off',
+};
+
+/** Where the owner lives, asked once — and changeable. */
+function RegionPicker({ status, onSaved }: { status: FacesStatus; onSaved: (s: FacesStatus) => void }) {
+  const [region, setRegion] = useState(status.region ?? guessRegion());
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="faces-actions">
+      <label>
+        Where do you live?{' '}
+        <select value={region} onChange={(e) => setRegion(e.target.value)}>
+          <option value="">Choose…</option>
+          {REGIONS.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>{' '}
+      <button
+        type="button"
+        disabled={region === '' || region === status.region}
+        onClick={() => {
+          setError(null);
+          api
+            .facesRegion(region)
+            .then(onSaved)
+            .catch((e: Error) => setError(e.message));
+        }}
+      >
+        Save
+      </button>
+      {error ? <p className="faces-error">{error}</p> : null}
+    </div>
+  );
+}
+
+/** In Illinois: the owner takes on the consent of the people in their photos, or faces stay off. */
+function Responsibility({ status, onDone }: { status: FacesStatus; onDone: (s: FacesStatus) => void }) {
+  const [read, setRead] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="share-agreement">
+      <article className="faces-text">
+        <Paragraphs text={status.responsibility_text} />
+      </article>
+      <label className="faces-agree">
+        <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} /> I have read this,
+        and getting the consent of the people in my photos is my responsibility.
+      </label>
+      <button
+        type="button"
+        disabled={!read}
+        onClick={() => {
+          setError(null);
+          api
+            .facesResponsible(status.responsibility_version)
+            .then(onDone)
+            .catch((e: Error) => setError(e.message));
+        }}
+      >
+        Turn faces on
+      </button>
+      {error ? <p className="faces-error">{error}</p> : null}
+    </div>
+  );
+}
 
 /** Why faces are on but not running, in the owner's words. */
 const PAUSED: Record<NonNullable<FacesStatus['paused']>, string> = {
+  region:
+    'Faces start once you say where you live: in some places the law asks you to get the consent of the people in your photos first.',
+  illinois:
+    'You live in Illinois, where the law needs the written consent of each person whose face is scanned. Faces stay off until you take that on.',
   loading: 'Faces are starting. The first time, Tessera downloads the face models (about 39 MB).',
   key_unavailable:
     'The key the face templates are sealed under could not be read from the system keychain — is it locked? Faces stay paused until it can; restart Tessera once it is unlocked.',
@@ -41,6 +143,21 @@ export function useFaces(follow = true): [FacesStatus | null, (s: FacesStatus) =
     return () => window.clearInterval(timer);
   }, [busy]);
   return [status, setStatus, error];
+}
+
+/**
+ * Faces waiting to hear where the owner lives say so on every screen: the
+ * law there decides whether they may start.
+ */
+export function FacesReminder() {
+  const [status] = useFaces(false);
+  if (!status || status.off !== null || status.paused !== 'region') return null;
+  return (
+    <p className="security-banner">
+      👤 Faces are waiting for you to say where you live — the law there decides whether they may start.{' '}
+      <Link to={href({ kind: 'faces' })}>Faces</Link>
+    </p>
+  );
 }
 
 /** A text from the daemon, a paragraph at a time; a short opening sentence ("Why.") in bold. */
@@ -207,8 +324,18 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
         </div>
       ) : (
         <div className="faces-state paused">
-          <strong>{status.paused === 'loading' ? 'Faces are on.' : 'Faces are paused.'}</strong>{' '}
+          <strong>
+            {status.paused === 'loading'
+              ? 'Faces are on.'
+              : status.paused === 'region'
+                ? 'Faces are waiting.'
+                : status.paused === 'illinois'
+                  ? 'Faces are off.'
+                  : 'Faces are paused.'}
+          </strong>{' '}
           {PAUSED[status.paused ?? 'not_loaded']}
+          {status.paused === 'region' ? <RegionPicker status={status} onSaved={setStatus} /> : null}
+          {status.paused === 'illinois' ? <Responsibility status={status} onDone={setStatus} /> : null}
           {status.paused === 'not_built' && !status.kept ? (
             <>
               {' '}
@@ -253,7 +380,64 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
         <Paragraphs text={status.notice} />
       </article>
 
-      {status.off === null ? (
+      {status.off === null && status.paused !== 'region' ? (
+        <section className="faces-sharing">
+          <h3>Where you live</h3>
+          <p>
+            {REGIONS.find(([v]) => v === status.region)?.[1] ?? 'Not said yet'}
+            {status.responsible ? (
+              <> · you confirmed on {when(status.responsible.at)} that the consent of the people in your photos is yours to get</>
+            ) : null}
+          </p>
+          <RegionPicker status={status} onSaved={setStatus} />
+        </section>
+      ) : null}
+
+      <section className="faces-sharing">
+        <h3>How long faces are kept</h3>
+        <p>
+          People you have not named are forgotten — their faces and templates deleted — {status.retention_years}{' '}
+          {status.retention_years === 1 ? 'year' : 'years'} after Tessera last found them in a photo. Name someone to
+          keep them. Forget anyone, any time, from their page.
+        </p>
+        <label>
+          Forget people never named after{' '}
+          <select
+            value={status.retention_years}
+            onChange={(e) => {
+              api
+                .facesRetention(Number(e.target.value))
+                .then(setStatus)
+                .catch((err: Error) => setError(err.message));
+            }}
+          >
+            <option value={3}>3 years</option>
+            <option value={1}>1 year</option>
+          </select>
+        </label>
+        {status.destroyed.length > 0 ? (
+          <>
+            <p>What has been deleted — dates and counts only, kept so the schedule can be shown to have run:</p>
+            <ul className="destroyed">
+              {status.destroyed.map((d, i) => (
+                <li key={i}>
+                  {when(d.at)}: {d.templates.toLocaleString()} {d.templates === 1 ? 'face' : 'faces'}
+                  {d.people > 0 && d.reason !== 'person' ? ` of ${d.people} ${d.people === 1 ? 'person' : 'people'}` : ''},{' '}
+                  {DESTROYED[d.reason]}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        <details>
+          <summary>The biometric data policy</summary>
+          <article className="faces-text">
+            <Paragraphs text={status.policy} />
+          </article>
+        </details>
+      </section>
+
+      {status.off === null && status.paused !== 'region' && status.paused !== 'illinois' ? (
         <section className="faces-sharing">
           <h3>Sharing people</h3>
           {status.agreed ? (
