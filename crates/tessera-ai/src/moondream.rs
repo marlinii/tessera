@@ -23,6 +23,12 @@ use crate::caption::Captioner;
 const MODEL_ID: &str = "moondream2-q4_0";
 const PASS_VERSION: i64 = 1;
 const HF_REPO: &str = "santiagomed/candle-moondream";
+/// The revision these fingerprints are of, and the fingerprints (see
+/// `fingerprint`): nothing changed upstream or on disk runs here.
+#[allow(dead_code)]
+const REVISION: &str = "79c9146a2371130ebf1d890ab7ed06d7dfff55be";
+const WEIGHTS_SHA256: &str = "cdde43dcf5f4249111ad36cadd8810ea88bf3aabb33de2bab0146e50a31d78c0";
+const TOKENIZER_SHA256: &str = "337da36be7a71a6e88aa9148967a7bc8736f4b47c7de8e19ba92b89e80734cfc";
 const IMAGE_SIZE: u32 = 378;
 const PROMPT: &str = "Describe this image in one sentence.";
 const MAX_TOKENS: usize = 64;
@@ -53,11 +59,18 @@ impl std::fmt::Debug for MoondreamCaptioner {
 
 impl MoondreamCaptioner {
     /// Download (cached) the quantized weights + tokenizer from Hugging Face.
+    ///
+    /// Each file checked against its fingerprint.
     pub fn load() -> Result<Self> {
         let api = hf_hub::api::sync::Api::new().map_err(vlm_err)?;
+        // The cached copy when there is one — so a library starts offline —
+        // and either way only the pinned files: a changed upstream file is
+        // refused, never run.
         let repo = api.model(HF_REPO.to_string());
         let weights = repo.get("model-q4_0.gguf").map_err(vlm_err)?;
+        crate::fingerprint::check(&weights, WEIGHTS_SHA256)?;
         let tokenizer = repo.get("tokenizer.json").map_err(vlm_err)?;
+        crate::fingerprint::check(&tokenizer, TOKENIZER_SHA256)?;
         Self::from_files(&weights, &tokenizer)
     }
 

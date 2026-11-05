@@ -17,6 +17,12 @@ use crate::embedder::Embedder;
 
 const MODEL_ID: &str = "clip-vit-base-patch32";
 const HF_REPO: &str = "openai/clip-vit-base-patch32";
+/// The revision these fingerprints are of, and the fingerprints (see
+/// `fingerprint`): nothing changed upstream or on disk runs here.
+#[allow(dead_code)]
+const REVISION: &str = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268";
+const WEIGHTS_SHA256: &str = "a63082132ba4f97a80bea76823f544493bffa8082296d62d71581a4feff1576f";
+const TOKENIZER_SHA256: &str = "b556ac8c99757ffb677208af34bc8c6721572114111a6e0aaf5fa69ff0b8d842";
 const IMAGE_SIZE: u32 = 224;
 const EMBED_DIM: usize = 512;
 const CONTEXT_LEN: usize = 77;
@@ -47,12 +53,18 @@ impl std::fmt::Debug for ClipEmbedder {
 }
 
 impl ClipEmbedder {
-    /// Download (cached) the weights + tokenizer from Hugging Face and load them.
+    /// Download (cached) the weights + tokenizer from Hugging Face — each
+    /// file checked against its fingerprint — and load them.
     pub fn load() -> Result<Self> {
         let api = hf_hub::api::sync::Api::new().map_err(clip_err)?;
+        // The cached copy when there is one — so a library starts offline —
+        // and either way only the pinned files: a changed upstream file is
+        // refused, never run.
         let repo = api.model(HF_REPO.to_string());
         let weights = repo.get("pytorch_model.bin").map_err(clip_err)?;
+        crate::fingerprint::check(&weights, WEIGHTS_SHA256)?;
         let tokenizer = repo.get("tokenizer.json").map_err(clip_err)?;
+        crate::fingerprint::check(&tokenizer, TOKENIZER_SHA256)?;
         Self::from_files(&weights, &tokenizer)
     }
 

@@ -47,6 +47,7 @@ clip = [
     "dep:candle-transformers",
     "dep:tokenizers",
     "dep:hf-hub",
+    "dep:sha2",
 ]
 # Real Moondream 2 captioner (quantized, pure-Rust candle, CPU) — the VLM
 # floor for the caption pass (spec §6 Pass 3). Same dependency tree as `clip`.
@@ -56,10 +57,11 @@ moondream = [
     "dep:candle-transformers",
     "dep:tokenizers",
     "dep:hf-hub",
+    "dep:sha2",
 ]
 # Real OCR reader (ocrs, pure-Rust rten runtime, CPU) for the deep-scan pass
 # (spec §6 Pass 2). Small models (~20MB), downloaded on first use and cached.
-ocr = ["dep:ocrs", "dep:rten", "dep:ureq"]
+ocr = ["dep:ocrs", "dep:rten", "dep:ureq", "dep:sha2"]
 # Real face pass (spec §6 Pass 2, opt-in): YuNet detection (MIT) + SFace
 # identity embeddings (Apache-2.0), both from the OpenCV model zoo, run as
 # ONNX on the pure-Rust rten runtime, CPU-only. ~39MB, downloaded on first

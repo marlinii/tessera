@@ -79,12 +79,17 @@ pub struct AppState {
     /// Where the key face templates are sealed under is kept — the system
     /// keychain in the daemon (see `keychain`). `None`: faces cannot be
     /// turned on, and nothing is sealed.
-    pub face_keys: Option<Arc<dyn crate::keychain::FaceKeyring>>,
+    pub face_keys: Option<Arc<dyn crate::keychain::Keyring>>,
     /// Why the face key could not be loaded, when it could not: faces are
     /// paused until it can.
     pub face_key_problem: Arc<std::sync::Mutex<Option<String>>>,
     /// The detector is loading — the first time, downloading its models.
     pub face_loading: Arc<std::sync::atomic::AtomicBool>,
+    /// Where the library key is kept, when the library is encrypted.
+    pub library_key_place: Option<String>,
+    /// What opening the library had to say: it was just encrypted, or why
+    /// it could not be.
+    pub library_note: Option<Arc<String>>,
     /// Who may use the API (see `login`). `None` — a test's router — lets
     /// everyone in; the daemon always sets one.
     pub login: Option<crate::login::Login>,
@@ -139,6 +144,8 @@ impl AppState {
             face_keys: None,
             face_key_problem: Arc::default(),
             face_loading: Arc::default(),
+            library_key_place: None,
+            library_note: None,
             login: None,
             hub: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
@@ -152,13 +159,43 @@ impl AppState {
     /// start; it is the library's identity to every peer. Received photos go
     /// to `received/` beside it — never into the owner's photo folders — and
     /// what peers share with us, collected from their relays, to `mirror/`.
+    /// The hub's key, kept in the library's database — encrypted with
+    /// everything else, and restored with it from a backup, so peers know
+    /// a restored library as the one they paired with. A key a library
+    /// from before kept in `hub.key` beside the database is moved in, and
+    /// the file overwritten and removed.
+    fn hub_key(
+        &self,
+        file: &std::path::Path,
+    ) -> Result<tessera_share::SecretKey, tessera_share::ShareError> {
+        const HUB_KEY: &str = "hub_key";
+        let fail = |e: tessera_core::Error| tessera_share::ShareError::Invalid(e.to_string());
+        if let Some(hex) = self.store.meta(HUB_KEY).map_err(fail)? {
+            return tessera_share::key_from_hex(&hex);
+        }
+        let key = if file.exists() {
+            tessera_share::load_or_create_key(file)?
+        } else {
+            tessera_share::new_key()
+        };
+        self.store
+            .set_meta(HUB_KEY, Some(&tessera_share::key_to_hex(&key)))
+            .map_err(fail)?;
+        if file.exists() {
+            let len = std::fs::metadata(file).map(|m| m.len()).unwrap_or(32);
+            let _ = std::fs::write(file, vec![0u8; len as usize]);
+            let _ = std::fs::remove_file(file);
+        }
+        Ok(key)
+    }
+
     pub async fn start_hub(
         &self,
         library_root: &std::path::Path,
         name: String,
         network: tessera_share::Network,
     ) -> Result<(), tessera_share::ShareError> {
-        let key = tessera_share::load_or_create_key(&library_root.join("hub.key"))?;
+        let key = self.hub_key(&library_root.join("hub.key"))?;
         let hub = tessera_share::Hub::start(
             self.store.clone(),
             key,
@@ -239,6 +276,13 @@ impl AppState {
         self
     }
 
+    /// Say where the library key is kept, and what opening it had to say.
+    pub fn with_library(mut self, key_place: Option<String>, note: Option<String>) -> Self {
+        self.library_key_place = key_place;
+        self.library_note = note.map(Arc::new);
+        self
+    }
+
     /// Say how a real detector is made, so faces can run.
     pub fn with_face_loader(mut self, loader: FaceLoader) -> Self {
         self.face_loader = Some(loader);
@@ -246,7 +290,7 @@ impl AppState {
     }
 
     /// Say where the face key is kept, so faces can be turned on — sealed.
-    pub fn with_face_keyring(mut self, keys: Arc<dyn crate::keychain::FaceKeyring>) -> Self {
+    pub fn with_face_keyring(mut self, keys: Arc<dyn crate::keychain::Keyring>) -> Self {
         self.face_keys = Some(keys);
         self
     }

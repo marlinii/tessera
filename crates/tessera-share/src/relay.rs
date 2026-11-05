@@ -517,13 +517,13 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
         for (name, size, path, hash) in &plan.uploads {
             let (p, path, hash, size) = (places.clone(), path.clone(), hash.clone(), *size);
             let bytes = blocking(move || {
-                let path = match size {
+                match size {
                     Size::Thumb => p
                         .thumbs
-                        .ensure_from_file(&tessera_core::ContentHash::from_hex(&hash)?, &path)?,
-                    Size::Full => path,
-                };
-                Ok(std::fs::read(path)?)
+                        .jpeg_from_file(&tessera_core::ContentHash::from_hex(&hash)?, &path)
+                        .map_err(Into::into),
+                    Size::Full => Ok::<Vec<u8>, ShareError>(std::fs::read(path)?),
+                }
             })
             .await;
             // A file that went missing since it was indexed is skipped, not

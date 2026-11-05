@@ -25,6 +25,7 @@ pub mod policy;
 pub mod provider;
 pub mod quality;
 pub mod rescue;
+pub mod sealed;
 pub mod share;
 pub mod source;
 pub mod store;

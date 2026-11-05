@@ -878,8 +878,7 @@ impl FaceStore for SqliteStore {
             )
             .map_err(Error::storage)?;
             tx.commit().map_err(Error::storage)?;
-            conn.execute_batch("PRAGMA secure_delete = OFF;")
-                .map_err(Error::storage)?;
+            // Left on: every delete in the library overwrites (see `sqlite`).
             (faces, names)
         };
         self.set_face_key(None);

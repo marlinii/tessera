@@ -26,6 +26,8 @@ export type Route =
   | { kind: 'you' }
   // Faces on and off, and the agreement to share people (Design Law 7).
   | { kind: 'faces' }
+  // The library's encryption and recovery words.
+  | { kind: 'security' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -74,6 +76,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'you' };
       case 'faces':
         return { kind: 'faces' };
+      case 'security':
+        return { kind: 'security' };
       case 'together': {
         const a = id(tail);
         const b = id(third);

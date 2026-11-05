@@ -36,6 +36,10 @@ pub struct SqliteStore {
     /// use it (see `seal`). Never on disk here: the daemon brings it from
     /// the system keychain.
     face_key: RwLock<Option<std::sync::Arc<crate::seal::FaceKey>>>,
+    /// The library key the database was opened with — `None` for one that
+    /// is not encrypted (an in-memory one, a test's, or a library whose
+    /// keychain could not keep a key yet).
+    library: Option<crate::library_key::LibrarySecret>,
 }
 
 impl SqliteStore {
@@ -50,20 +54,69 @@ impl SqliteStore {
         let path = path.as_ref();
         private::create(path)?;
         let conn = Connection::open(path).map_err(Error::storage)?;
-        let store = Self::init(conn)?;
+        let store = Self::init(conn, None)?;
         private::tighten(path)?;
         Ok(store)
+    }
+
+    /// Open (creating if needed) a database encrypted under `secret` (see
+    /// `library_key`). `None` when the key does not open it — another
+    /// library's words, or a key for a database since replaced.
+    pub fn open_encrypted(
+        path: impl AsRef<std::path::Path>,
+        secret: crate::library_key::LibrarySecret,
+    ) -> Result<Option<Self>> {
+        let path = path.as_ref();
+        private::create(path)?;
+        let conn = Connection::open(path).map_err(Error::storage)?;
+        key(&conn, &secret)?;
+        // The key is only tried at the first read: a wrong one reads as a
+        // file that is not a database.
+        match conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        }) {
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(e, _))
+                if e.code == rusqlite::ErrorCode::NotADatabase =>
+            {
+                return Ok(None)
+            }
+            Err(e) => return Err(Error::storage(e)),
+        }
+        let store = Self::init(conn, Some(secret))?;
+        private::tighten(path)?;
+        Ok(Some(store))
+    }
+
+    /// Whether the database is encrypted.
+    pub fn encrypted(&self) -> bool {
+        self.library.is_some()
+    }
+
+    /// The recovery words of the key the database was opened with.
+    pub fn recovery_words(&self) -> Option<zeroize::Zeroizing<String>> {
+        self.library.as_ref().map(|s| s.words())
+    }
+
+    /// The key the library's own files are sealed under, when the database
+    /// is encrypted.
+    pub fn file_key(&self) -> Option<tessera_core::sealed::FileKey> {
+        self.library.as_ref().map(|s| s.file_key())
     }
 
     /// Open a private in-memory database (used by tests and the example).
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory().map_err(Error::storage)?;
-        Self::init(conn)
+        Self::init(conn, None)
     }
 
-    fn init(conn: Connection) -> Result<Self> {
-        conn.execute_batch("PRAGMA foreign_keys = ON;\nPRAGMA journal_mode = WAL;")
-            .map_err(Error::storage)?;
+    fn init(conn: Connection, library: Option<crate::library_key::LibrarySecret>) -> Result<Self> {
+        // Deleted content is overwritten, not merely unlinked — everything,
+        // not only faces: what the owner deletes is gone from the file too.
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;\nPRAGMA journal_mode = WAL;\nPRAGMA secure_delete = ON;",
+        )
+        .map_err(Error::storage)?;
         register_functions(&conn)?;
         migrations::run(&conn)?;
         // A withdrawal of faces whose rewrite could not finish is finished
@@ -87,6 +140,7 @@ impl SqliteStore {
             conn: Mutex::new(conn),
             unlocked: RwLock::new(open),
             face_key: RwLock::new(None),
+            library,
         })
     }
 
@@ -140,6 +194,31 @@ impl SqliteStore {
             "(+{alias}.vault_id IS NULL OR +{alias}.vault_id IN ({}))",
             ids.join(",")
         )
+    }
+
+    /// Rewrite the database file, so nothing deleted is left in its free
+    /// space or its write-ahead log. Returns whether it could: another
+    /// program holding the file open stops it, and the next open tries
+    /// again.
+    pub fn scrub(&self) -> Result<bool> {
+        let conn = self.lock();
+        conn.execute(
+            "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, '1')",
+            [crate::carry::SCRUB_PENDING],
+        )
+        .map_err(Error::storage)?;
+        crate::faces::scrub(&conn)
+    }
+
+    /// Fold the write-ahead log into the database and empty it, so the
+    /// page images it keeps of what was since deleted go too. Cheap; the
+    /// daemon does it every few minutes. Returns whether it could empty it.
+    pub fn checkpoint(&self) -> Result<bool> {
+        let blocked: i64 = self
+            .lock()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))
+            .map_err(Error::storage)?;
+        Ok(blocked == 0)
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, Connection> {
@@ -978,7 +1057,7 @@ mod fts_tests {
 }
 
 /// Keeping the database file to its owner (see [`SqliteStore::open`]).
-mod private {
+pub(crate) mod private {
     use std::path::Path;
 
     #[cfg(unix)]
@@ -997,7 +1076,7 @@ mod private {
     /// is never readable by others even for the moment before the first
     /// write. An existing file is left to [`tighten`].
     #[cfg(unix)]
-    pub(super) fn create(path: &Path) -> Result<()> {
+    pub(crate) fn create(path: &Path) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         if !is_file(path) {
             return Ok(());
@@ -1017,7 +1096,7 @@ mod private {
     /// Take group and other permissions off the database and its companion
     /// files, where they have any.
     #[cfg(unix)]
-    pub(super) fn tighten(path: &Path) -> Result<()> {
+    pub(crate) fn tighten(path: &Path) -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         if !is_file(path) {
             return Ok(());
@@ -1043,12 +1122,21 @@ mod private {
     }
 
     #[cfg(not(unix))]
-    pub(super) fn create(_path: &Path) -> Result<()> {
+    pub(crate) fn create(_path: &Path) -> Result<()> {
         Ok(())
     }
 
     #[cfg(not(unix))]
-    pub(super) fn tighten(_path: &Path) -> Result<()> {
+    pub(crate) fn tighten(_path: &Path) -> Result<()> {
         Ok(())
     }
+}
+
+/// Give an encrypted database its key: the first thing done to it.
+pub(crate) fn key(conn: &Connection, secret: &crate::library_key::LibrarySecret) -> Result<()> {
+    let statement = zeroize::Zeroizing::new(format!(
+        "PRAGMA key = \"{}\";",
+        secret.database_key().as_str()
+    ));
+    conn.execute_batch(&statement).map_err(Error::storage)
 }
