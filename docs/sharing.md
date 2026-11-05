@@ -55,12 +55,13 @@ name is someone's — "Laura", "Laura's laptop" — is asked about, never
 assumed. The person page then lists their hubs. This is face-layer data
 (Design Law 7): the person is named by their `person_key`, so the anchor
 follows a merge and names no one once they are unnamed; it is shown and
-settable only while the owner's agreement to faces is current; it is never
+settable only while faces are on — it never leaves this computer, so it
+needs no agreement to share people; it is never
 sent to that hub or any other and never told to an agent (agents' sign-ins
 reach `/mcp` only); unpairing forgets it, and turning faces off deletes it
 with the rest (migration **0035**, `tests/peer_person_tests.rs`,
-`withdrawal_tests.rs`). The consent text names it — what is collected, why,
-that it does not travel, and that it is deleted.
+`withdrawal_tests.rs`). `docs/faces.md` names it — what is kept, why, that
+it does not travel, and that it is deleted.
 
 ## What a peer can have
 
@@ -177,12 +178,15 @@ writes for it — there is no default name, because a peer sees the name.
 Checked on the wire at the richest memory and fullest content there is
 (`tessera-share/tests/people.rs`).
 
-Every new use waits for the owner's agreement to the consent text as it
-reads now (`tessera_core::faces_permitted`): while it is not — the wording
-changed since they agreed — faces are **paused**, and a new share or space
-that takes someone in, or a new member of a space of someone, is refused.
-Leaving someone out is always allowed: it only holds photos back. Shares
-already made go on as they are.
+Faces on the owner's own computer ask nothing: they are on unless the
+owner turns them off (`tessera_core::faces_on`). What **leaves** it waits
+for the owner's agreement to share people (`docs/faces-consent.md`,
+`tessera_core::may_share_people`), asked once — on the Faces screen, or
+inline the first time a share or space takes someone in — and kept until
+faces are turned off; a restart or a later edit to the wording never asks
+again. Until it is given, a new share or space that takes someone in, or a
+new member of a space of someone, is refused. Leaving someone out is always
+allowed: it only holds photos back. Shares already made go on as they are.
 
 - **Only someone the owner named**, and only someone the face layer still
   knows. A share names a person by a random **key**, never a cluster

@@ -1,16 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../api';
 import type { FacesStatus } from '../types';
 
-/** Why faces are paused, in the owner's words. */
+/** Why faces are on but not running, in the owner's words. */
 const PAUSED: Record<NonNullable<FacesStatus['paused']>, string> = {
-  wording: 'The wording below changed since you agreed, so nothing new happens until you read it again.',
+  loading: 'Faces are starting. The first time, Tessera downloads the face models (about 39 MB).',
   key_unavailable:
     'The key the face templates are sealed under could not be read from the system keychain — is it locked? Faces stay paused until it can; restart Tessera once it is unlocked.',
-  not_loaded: 'The face detector did not load when Tessera started (see its log); agreeing again tries once more.',
+  not_loaded: 'The face detector did not load (see Tessera’s log).',
   not_built: 'This build of Tessera has no face detector, so none runs.',
-  no_consent: 'There is no agreement on record for the face data this library holds.',
 };
 
 function when(ms: number): string {
@@ -18,60 +17,133 @@ function when(ms: number): string {
 }
 
 /**
- * Faces, on and off (Design Law 7). Off until the owner has read the consent
- * text and agreed to it; the version agreed to is recorded with the time.
- * Turning them off destroys every face template and name at once — and says
- * so before, and what went after.
- *
- * The text is the daemon's, not this screen's: what is shown is exactly what
- * the recorded version names.
+ * Where faces stand — with `follow`, kept current: re-read every few seconds
+ * while the pass is finding faces or the detector is loading.
  */
-export function Faces({ onChanged }: { onChanged: () => void }) {
+export function useFaces(follow = true): [FacesStatus | null, (s: FacesStatus) => void, string | null] {
   const [status, setStatus] = useState<FacesStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [agreed, setAgreed] = useState(false);
-  const [confirmOff, setConfirmOff] = useState(false);
-  const [deleted, setDeleted] = useState<FacesStatus['deleted'] | null>(null);
-
   useEffect(() => {
     api
       .faces()
       .then(setStatus)
       .catch((e: Error) => setError(e.message));
   }, []);
-
-  // While faces are on, the counts climb as the pass works through the
-  // library; keep them current rather than showing the moment it started.
-  const on = status?.on ?? false;
+  const busy = follow && ((status?.on ?? false) || status?.paused === 'loading');
   useEffect(() => {
-    if (!on) return;
+    if (!busy) return undefined;
     const timer = window.setInterval(() => {
       api
         .faces()
         .then(setStatus)
         .catch(() => undefined);
-    }, 4000);
+    }, 3000);
     return () => window.clearInterval(timer);
-  }, [on]);
+  }, [busy]);
+  return [status, setStatus, error];
+}
 
-  if (error && !status) return <p className="empty">Could not read the face settings: {error}</p>;
+/** A text from the daemon, a paragraph at a time; a short opening sentence ("Why.") in bold. */
+function Paragraphs({ text }: { text: string }) {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return (
+    <>
+      {paragraphs.map((p, i) => {
+        const [first, ...rest] = p.split(/(?<=\.)\s/);
+        return i > 0 && first.length <= 32 ? (
+          <p key={i}>
+            <strong>{first}</strong> {rest.join(' ')}
+          </p>
+        ) : (
+          <p key={i} className={i === 0 ? 'faces-title' : undefined}>
+            {p}
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * The agreement to share people (Design Law 7): asked once, the first time
+ * something about people would leave this computer — a share or space that
+ * takes someone in, or an agent granted the face tools — and kept until
+ * faces are turned off. The text is the daemon's, exactly as recorded.
+ */
+export function ShareAgreement({
+  status,
+  onAgreed,
+  why,
+}: {
+  status: FacesStatus;
+  onAgreed: (s: FacesStatus) => void;
+  /** What the owner is about to do that needs it, if anything. */
+  why?: string;
+}) {
+  const [read, setRead] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const agree = useCallback(() => {
+    setBusy(true);
+    setError(null);
+    api
+      .facesAgree(status.version)
+      .then(onAgreed)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  }, [status.version, onAgreed]);
+  return (
+    <div className="share-agreement">
+      {why ? <p className="share-note">{why}</p> : null}
+      <article className="faces-text">
+        <Paragraphs text={status.text} />
+      </article>
+      <label className="faces-agree">
+        <input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} /> I have read this
+        and agree.
+      </label>
+      <button type="button" disabled={!read || busy} onClick={agree}>
+        {busy ? 'Agreeing…' : 'Agree'}
+      </button>
+      {error ? <p className="faces-error">{error}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Faces, on and off (Design Law 7). On unless the owner turns them off:
+ * nothing about them leaves this computer, so using them here asks nothing.
+ * Turning them off destroys every face template and name at once — saying
+ * so before, and what went after — and they stay off until turned on again.
+ * What does leave waits for the agreement to share people, asked once.
+ */
+export function Faces({ onChanged }: { onChanged: () => void }) {
+  const [status, setStatus, loadError] = useFaces();
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const [deleted, setDeleted] = useState<FacesStatus['deleted'] | null>(null);
+
+  if (loadError && !status) return <p className="empty">Could not read the face settings: {loadError}</p>;
   if (!status) return <p className="empty">Loading…</p>;
-
-  const paragraphs = status.text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-  const draft = paragraphs[0]?.startsWith('DRAFT') ? paragraphs.shift() : null;
 
   const turnOn = (): void => {
     setBusy(true);
     setError(null);
     api
-      .facesOn(status.version)
+      .facesOn()
       .then((s) => {
         setStatus(s);
         setDeleted(null);
         onChanged();
       })
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setError(e.message);
+        api.faces().then(setStatus).catch(() => undefined);
+      })
       .finally(() => setBusy(false));
   };
   const turnOff = (): void => {
@@ -83,20 +155,20 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
         setStatus(s);
         setDeleted(s.deleted ?? null);
         setConfirmOff(false);
-        setAgreed(false);
         onChanged();
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
   };
+  const turnOnLabel = busy ? 'Turning on — the first time downloads the models (about 39 MB)…' : 'Turn faces on';
 
   return (
     <div className="faces">
       {status.on ? (
         <div className="faces-state on">
           <strong>Faces are on.</strong> {status.faces.toLocaleString()} faces found,{' '}
-          {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'} so far
-          {status.consent ? <> · you agreed on {when(status.consent.at)}</> : null}.
+          {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'} so far. Nothing about them
+          leaves this computer unless you share it.
           {status.stand_in ? <span className="faces-warn"> Running on a stand-in detector.</span> : null}
           {status.sealed && status.key_place ? (
             <p className="faces-carry">
@@ -122,18 +194,42 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
             </p>
           ) : null}
         </div>
-      ) : status.kept ? (
-        <div className="faces-state paused">
-          <strong>Faces are paused.</strong> {PAUSED[status.paused ?? 'no_consent']}{' '}
-          {status.consent && status.paused === 'wording' ? <>You agreed on {when(status.consent.at)}. </> : null}
-          Kept meanwhile: {status.faces.toLocaleString()} {status.faces === 1 ? 'face' : 'faces'} and{' '}
-          {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'}. Nothing new is scanned,
-          no new share chooses photos by person, and agents are told nothing about people; shares you
-          already made go on as they are. Turning faces off deletes it all.
+      ) : status.off !== null ? (
+        <div className="faces-state">
+          <strong>Faces are off</strong> — since {when(status.off)}. No face is looked for, and none is kept.
+          {status.available ? (
+            <div className="faces-actions">
+              <button type="button" disabled={busy} onClick={turnOn}>
+                {turnOnLabel}
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : (
-        <div className="faces-state">
-          <strong>Faces are off.</strong> No face is looked for, and none is kept.
+        <div className="faces-state paused">
+          <strong>{status.paused === 'loading' ? 'Faces are on.' : 'Faces are paused.'}</strong>{' '}
+          {PAUSED[status.paused ?? 'not_loaded']}
+          {status.paused === 'not_built' && !status.kept ? (
+            <>
+              {' '}
+              Rebuild the daemon with <code>--features faces</code> to run one.
+            </>
+          ) : null}
+          {status.kept && status.paused !== 'loading' ? (
+            <>
+              {' '}
+              Kept meanwhile: {status.faces.toLocaleString()} {status.faces === 1 ? 'face' : 'faces'} and{' '}
+              {status.people.toLocaleString()} {status.people === 1 ? 'person' : 'people'}. Nothing new is
+              scanned; turning faces off deletes it all.
+            </>
+          ) : null}
+          {status.paused === 'not_loaded' ? (
+            <div className="faces-actions">
+              <button type="button" disabled={busy} onClick={turnOn}>
+                {busy ? 'Trying…' : 'Try again'}
+              </button>
+            </div>
+          ) : null}
         </div>
       )}
 
@@ -146,60 +242,50 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
             : 'Another program has the database open, so it could not be rewritten yet; Tessera finishes that the next time it starts.'}{' '}
           {deleted.key_destroyed
             ? 'Their key was destroyed first, so no copy of the database anywhere can be read for them.'
-            : 'Their key could not be taken out of the keychain yet (is it locked?); Tessera destroys it the next time it starts.'}
+            : 'Their key could not be taken out of the keychain yet (is it locked?); Tessera destroys it the next time it starts.'}{' '}
+          Faces stay off until you turn them on again.
         </p>
       ) : null}
-
-      {draft ? <p className="faces-draft">{draft}</p> : null}
-
-      <article className="faces-text">
-        {paragraphs.map((p, i) => {
-          const [first, ...rest] = p.split(/(?<=\.)\s/);
-          // A paragraph that opens with a short heading sentence ("Why.")
-          // shows it in bold, so the text can be scanned.
-          return i > 0 && first.length <= 32 ? (
-            <p key={i}>
-              <strong>{first}</strong> {rest.join(' ')}
-            </p>
-          ) : (
-            <p key={i} className={i === 0 ? 'faces-title' : undefined}>
-              {p}
-            </p>
-          );
-        })}
-        <p className="faces-version">Consent text version {status.version}</p>
-      </article>
 
       {error ? <p className="faces-error">{error}</p> : null}
 
-      {status.available && !status.on ? (
-        <div className="faces-actions">
-          <label className="faces-agree">
-            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I have read
-            this and agree.
-          </label>
-          <button type="button" disabled={!agreed || busy} onClick={turnOn}>
-            {busy
-              ? 'Turning on — the first time downloads the models (about 39 MB)…'
-              : status.kept
-                ? 'Agree and turn faces back on'
-                : 'Turn faces on'}
-          </button>
-        </div>
-      ) : null}
-      {!status.available && !status.kept ? (
-        <p className="empty">
-          This build of Tessera has no face detector. Rebuild the daemon with <code>--features faces</code> to
-          offer it.
-        </p>
+      <article className="faces-text">
+        <Paragraphs text={status.notice} />
+      </article>
+
+      {status.off === null ? (
+        <section className="faces-sharing">
+          <h3>Sharing people</h3>
+          {status.agreed ? (
+            <>
+              <p>
+                You agreed on {when(status.agreed.at)} to share people: a share or space can take in photos of
+                someone, and agents you grant the face tools can be told about people. It stands until you turn
+                faces off.
+              </p>
+              <details>
+                <summary>What you agreed to</summary>
+                <article className="faces-text">
+                  <Paragraphs text={status.text} />
+                </article>
+              </details>
+            </>
+          ) : (
+            <ShareAgreement
+              status={status}
+              onAgreed={setStatus}
+              why="Nothing about people has left this computer. Before a share takes someone in, or an agent you grant the face tools is told about people, Tessera asks you this — once. You can agree now, or when you first share."
+            />
+          )}
+        </section>
       ) : null}
 
-      {status.on || status.kept ? (
+      {status.off === null ? (
         confirmOff ? (
           <div className="faces-actions">
             <p>
               This deletes {status.faces.toLocaleString()} face templates and every name you have given a
-              person, now and for good. Photos stay.
+              person, now and for good. Photos stay. Faces then stay off until you turn them on again.
             </p>
             {status.person_shares.taking_in > 0 ? (
               <p className="faces-warn">
@@ -220,7 +306,7 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
               {busy ? 'Deleting…' : 'Turn off and delete'}
             </button>{' '}
             <button type="button" disabled={busy} onClick={() => setConfirmOff(false)}>
-              {status.on ? 'Keep faces on' : 'Keep them'}
+              Keep faces on
             </button>
           </div>
         ) : (

@@ -250,9 +250,9 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             let people = people_note(store.as_ref(), &scope, now.len())?;
             spaces.push((space, album.map(|a| a.name), now.len(), added_by, people));
         }
-        // Whose each hub is — face-layer data, so only while the owner's
-        // agreement to faces stands (Design Law 7).
-        let people = if tessera_core::faces_permitted(store.as_ref())? {
+        // Whose each hub is — face-layer data, kept on this computer and
+        // shown only while faces are on (Design Law 7).
+        let people = if tessera_core::faces_on(store.as_ref())? {
             Some((store.peer_anchors()?, store.named_people()?))
         } else {
             None
@@ -353,14 +353,15 @@ struct AnchorRequest {
     person: Option<String>,
 }
 
-/// Faces must be on, and their agreement current, to say whose a hub is.
+/// Faces must be on to say whose a hub is. It never leaves this computer,
+/// so it needs no agreement beyond that.
 async fn faces_on(st: &AppState) -> ApiResult<()> {
     let store = st.store.clone();
-    if blocking(move || tessera_core::faces_permitted(store.as_ref())).await? {
+    if blocking(move || tessera_core::faces_on(store.as_ref())).await? {
         Ok(())
     } else {
         Err(ShareApiError::Bad(
-            "faces are off or paused: whose a hub is belongs to them".into(),
+            "faces are off: whose a hub is belongs to them".into(),
         ))
     }
 }

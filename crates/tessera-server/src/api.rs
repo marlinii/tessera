@@ -1086,7 +1086,7 @@ async fn get_person(
         };
         // The paired hubs the owner said are theirs, while faces are on.
         let mut hubs = Vec::new();
-        if tessera_core::faces_permitted(store.as_ref())? {
+        if tessera_core::faces_on(store.as_ref())? {
             for anchor in store.peer_anchors()? {
                 if anchor.person.as_ref().is_some_and(|p| p.cluster_id == id) {
                     if let Some(peer) =

@@ -153,9 +153,8 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
         ..Selection::default()
     };
 
-    // --- "Photos of Mom". Taking someone in is a new use of the face
-    //     layer: not while faces are paused — no agreement on record to the
-    //     consent as it reads now.
+    // --- "Photos of Mom". Taking someone in tells the peer who is in
+    //     what: not until the owner has agreed to share people.
     let of_mom = |name: Option<&str>| {
         grant(
             store,
@@ -175,8 +174,8 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
             },
         )
     };
-    let paused = of_mom(Some("Mom")).unwrap_err().to_string();
-    assert!(paused.contains("paused"), "{paused}");
+    let waits = of_mom(Some("Mom")).unwrap_err().to_string();
+    assert!(waits.contains("agreement to share people"), "{waits}");
     store
         .record_face_consent(&tessera_core::consent_version())
         .unwrap();

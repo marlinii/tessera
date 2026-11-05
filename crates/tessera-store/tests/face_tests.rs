@@ -177,12 +177,18 @@ fn circles_count_people_and_ties_year_by_year() {
 }
 
 #[test]
-fn withdrawing_consent_destroys_every_face_and_name() {
+fn turning_faces_off_destroys_every_face_and_name_and_stays_off() {
     use tessera_core::BrainStore;
     let store = SqliteStore::open_in_memory().unwrap();
+    // On from the start, with nothing agreed to: on this computer, faces
+    // need no agreement — only sharing people does.
+    assert!(tessera_core::faces_on(&store).unwrap());
+    assert!(store.faces_turned_off().unwrap().is_none());
     assert!(store.face_consent().unwrap().is_none());
+    assert!(!tessera_core::may_share_people(&store).unwrap());
     let consent = store.record_face_consent("2026-11-draft").unwrap();
     assert_eq!(store.face_consent().unwrap(), Some(consent));
+    assert!(tessera_core::may_share_people(&store).unwrap());
 
     let p = store
         .insert_photo(&photo_at(1, "/x/a.jpg", 1_000, None))
@@ -219,6 +225,15 @@ fn withdrawing_consent_destroys_every_face_and_name() {
     // The photo, and corrections that are not about faces, stay.
     assert_eq!(store.count().unwrap(), 1);
     assert_eq!(store.corrections_for("pole").unwrap().len(), 1);
-    // And the pass would scan the photo again from nothing.
+    // Off, and remembered so: nothing of faces may be used, and the
+    // agreement to share people went with the rest.
+    assert!(store.faces_turned_off().unwrap().is_some());
+    assert!(!tessera_core::faces_on(&store).unwrap());
+    assert!(!tessera_core::may_share_people(&store).unwrap());
+    // Turned on again: the pass would scan the photo again from nothing,
+    // and sharing people waits for a new agreement.
+    store.turn_faces_on().unwrap();
+    assert!(tessera_core::faces_on(&store).unwrap());
+    assert!(!tessera_core::may_share_people(&store).unwrap());
     assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![p]);
 }

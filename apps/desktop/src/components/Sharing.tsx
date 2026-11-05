@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 
 import { api } from '../api';
 import { href } from '../route';
+import { ShareAgreement, useFaces } from './Faces';
 import { Link } from './Link';
 import type {
   Album,
@@ -1034,6 +1035,7 @@ function NewShare({
   // Sensitive photos the owner chose to send anyway, one by one (§9.1).
   const [chosen, setChosen] = useState<number[]>(editing?.scope.sensitive ?? []);
   const people = useNamedPeople();
+  const [faces, setFaces] = useFaces(false);
   const [previewFailed, setPreviewFailed] = useState<string | null>(null);
   const suggestions = useScopeSuggestions();
 
@@ -1056,6 +1058,9 @@ function NewShare({
   // names they gave people never leave this hub (Design Law 7).
   const takesSomeoneIn = scope.include.some((s) => s.person !== undefined);
   const unnamed = takesSomeoneIn && name.trim() === '';
+  // What leaves this computer about people waits for the owner's agreement,
+  // asked once, here if not before.
+  const mustAgree = takesSomeoneIn && faces !== null && faces.agreed === null;
 
   // What it would share, asked a moment after the owner stops typing.
   useEffect(() => {
@@ -1219,6 +1224,14 @@ function NewShare({
         </p>
       ) : null}
 
+      {mustAgree && faces ? (
+        <ShareAgreement
+          status={faces}
+          onAgreed={setFaces}
+          why={`Choosing photos by who is in them tells ${peer.name} who is in them. Tessera asks you this once, before anything about people leaves this computer.`}
+        />
+      ) : null}
+
       <div className="share-dials-row">
         <input
           className="share-name"
@@ -1264,7 +1277,7 @@ function NewShare({
             </label>
           </>
         )}
-        <button type="submit" disabled={empty || unnamed || previewFailed !== null}>
+        <button type="submit" disabled={empty || unnamed || mustAgree || previewFailed !== null}>
           {editing ? 'Save' : 'Share'}
         </button>
         {editing && onCancel ? (
@@ -1603,6 +1616,9 @@ function SpaceCard({
   const [peer, setPeer] = useState<number | ''>('');
   const [role, setRole] = useState<ShareRole>('view');
   const [failed, setFailed] = useState<string | null>(null);
+  const [faces, setFaces] = useFaces(false);
+  // A new member of a space of someone is told who is in what.
+  const mustAgree = space.person !== null && faces !== null && faces.agreed === null;
   const name = space.name ?? 'A space';
   const outside = peers.filter((p) => !space.members.some((m) => m.peer === p.id));
   const peerName = (id: number): string => peers.find((p) => p.id === id)?.name ?? 'A peer';
@@ -1722,6 +1738,13 @@ function SpaceCard({
           <button onClick={() => act(api.revokeShare(m.share))}>Remove from space</button>
         </div>
       ))}
+      {outside.length > 0 && mustAgree && faces ? (
+        <ShareAgreement
+          status={faces}
+          onAgreed={setFaces}
+          why="Whoever you add to a space of someone learns which photos show them. Tessera asks you this once, before anything about people leaves this computer."
+        />
+      ) : null}
       {outside.length > 0 ? (
         <div className="share-actions">
           <select value={peer} onChange={(e) => setPeer(e.target.value ? Number(e.target.value) : '')}>
@@ -1740,7 +1763,7 @@ function SpaceCard({
             ))}
           </select>
           <button
-            disabled={peer === ''}
+            disabled={peer === '' || mustAgree}
             onClick={() => {
               if (peer === '') return;
               act(api.addSpaceMember(space.id, peer, role));
@@ -1766,8 +1789,11 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
   const [memory, setMemory] = useState<MemoryLevel>('facts');
   const [agents, setAgents] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [faces, setFaces] = useFaces(false);
   const free = albums.filter((a) => a.kind === 'manual' && !taken.includes(a.id));
-  const ready = album !== '' || name.trim() !== '';
+  // A space of someone tells its members who is in what.
+  const mustAgree = person !== '' && faces !== null && faces.agreed === null;
+  const ready = (album !== '' || name.trim() !== '') && !mustAgree;
 
   return (
     <form
@@ -1856,6 +1882,13 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
           photos waiting for you to confirm go only once you do. Their face, and your name for them, stay
           here; the space is called whatever you name it.
         </p>
+      ) : null}
+      {mustAgree && faces ? (
+        <ShareAgreement
+          status={faces}
+          onAgreed={setFaces}
+          why="A space of someone tells its members which photos show them. Tessera asks you this once, before anything about people leaves this computer."
+        />
       ) : null}
       {failed ? <span className="share-failed">{failed}</span> : null}
     </form>

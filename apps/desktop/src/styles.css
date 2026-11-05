@@ -2354,12 +2354,41 @@ button.danger {
   font-size: 13px;
 }
 
-.faces-draft {
-  border: 1px dashed #f0b35b;
-  color: #f0b35b;
-  border-radius: 6px;
-  padding: 8px 12px;
-  font-size: 12px;
+/* Asked once, before anything about people leaves this computer. */
+.share-agreement {
+  flex-basis: 100%;
+  border: 1px solid color-mix(in srgb, #f0b35b 45%, var(--line));
+  border-radius: 8px;
+  padding: 10px 14px 12px;
+  margin: 10px 0;
+}
+
+.share-agreement .faces-text {
+  max-height: 260px;
+  overflow-y: auto;
+  font-size: 13px;
+  padding-right: 6px;
+}
+
+.faces .share-agreement .faces-text {
+  max-height: none;
+}
+
+.faces-sharing {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.faces-sharing h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+.faces-sharing details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .faces-text {
@@ -2371,12 +2400,6 @@ button.danger {
 .faces-text .faces-title {
   font-size: 17px;
   font-weight: 600;
-}
-
-.faces-version {
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
 }
 
 .faces-actions {

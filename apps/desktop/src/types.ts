@@ -276,19 +276,25 @@ export interface Person {
   photos: number;
 }
 
-/** Whether faces are on, and the consent text that turns them on. */
+/**
+ * Whether faces are on, what they do on this computer, and the agreement to
+ * share people — asked once, only for what leaves it.
+ */
 export interface FacesStatus {
   /** This build can detect faces at all. */
   available: boolean;
+  /** The detector is running. */
   on: boolean;
+  /** When the owner turned faces off; `null` while they are on. */
+  off: number | null;
   /**
-   * Face data is kept but the detector is not running — and why: the
-   * consent wording changed since the owner agreed, the models did not load,
-   * this build has no detector, or there is no consent on record. Nothing new
-   * is scanned or told to agents meanwhile; turning faces off still deletes.
+   * On, but the detector is not running — and why: it is loading (the
+   * first time, downloading its models), the face key could not be read,
+   * it did not load, or this build has none. Nothing new is scanned
+   * meanwhile; turning faces off still deletes.
    */
-  paused: 'wording' | 'key_unavailable' | 'not_loaded' | 'not_built' | 'no_consent' | null;
-  /** Anything is kept — consent, faces or names — that turning off deletes. */
+  paused: 'loading' | 'key_unavailable' | 'not_loaded' | 'not_built' | null;
+  /** Anything is kept — an agreement, faces or names — that turning off deletes. */
   kept: boolean;
   /** Templates are sealed at rest, under a key kept in `key_place`. */
   sealed: boolean;
@@ -297,9 +303,11 @@ export interface FacesStatus {
   key_problem: string | null;
   provider: string | null;
   stand_in: boolean | null;
-  consent: { version: string; at: number } | null;
-  /** The consent on record covers the text as it reads now. */
-  consent_current: boolean;
+  /** The agreement to share people, once given; kept until faces are turned off. */
+  agreed: { version: string; at: number } | null;
+  /** What faces do on this computer (`docs/faces.md`). */
+  notice: string;
+  /** The agreement to share people (`docs/faces-consent.md`), and its version. */
   text: string;
   version: string;
   faces: number;

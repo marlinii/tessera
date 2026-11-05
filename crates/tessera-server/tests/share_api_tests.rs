@@ -983,9 +983,8 @@ async fn a_space_of_someone_through_the_api() {
     let (_, people) = call(&owner, "GET", "/api/share/people", None).await;
     let key = people["people"][0]["key"].as_str().unwrap().to_string();
 
-    // A space of him, in a new album named for him — a new use of the face
-    // layer, so only once the owner has agreed to the consent as it reads
-    // now.
+    // A space of him, in a new album named for him — it tells its members
+    // who is in what, so only once the owner has agreed to share people.
     let make = || {
         call(
             &owner,
@@ -998,7 +997,7 @@ async fn a_space_of_someone_through_the_api() {
     };
     let (status, refused) = make().await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-    assert!(refused.to_string().contains("paused"), "{refused}");
+    assert!(refused.to_string().contains("agreement"), "{refused}");
     assert!(
         !store
             .list_albums()
@@ -1228,14 +1227,13 @@ async fn an_invite_goes_by_qr_code_or_by_four_words_through_the_api() {
 }
 
 #[tokio::test]
-async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_agreed_to() {
+async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_on() {
     use tessera_core::FaceStore;
     let owner = daemon("Office").await;
     let laura = daemon("Laura").await;
     let store = owner.state.store.clone();
-    store
-        .record_face_consent(&tessera_core::consent_version())
-        .unwrap();
+    // No agreement to share people: whose a hub is never leaves this
+    // computer, so faces being on is enough.
     // Laura, named in the owner's photos.
     let p = photo(&owner, 90, "laura.png");
     store
@@ -1299,13 +1297,14 @@ async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_agreed_to() {
     let (_, hers) = call(&laura, "GET", "/api/share", None).await;
     assert!(!hers.to_string().contains(&key));
 
-    // The agreement goes out of date: not shown, not settable.
-    store.record_face_consent("an-older-wording").unwrap();
+    // Faces turned off: gone with the rest, not shown, not settable.
+    store.forget_faces().unwrap();
+    assert!(store.peer_anchors().unwrap().is_empty());
     let (_, overview) = call(&owner, "GET", "/api/share", None).await;
     assert!(overview["peers"][0].get("anchored").is_none(), "{overview}");
     assert!(overview["peers"][0].get("person").is_none());
     let (_, person) = call(&owner, "GET", "/api/people/7", None).await;
-    assert_eq!(person["hubs"], json!([]));
+    assert!(!person.to_string().contains("Laura"), "{person}");
     let (status, _) = call(
         &owner,
         "DELETE",
@@ -1314,8 +1313,4 @@ async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_agreed_to() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-
-    // Faces turned off: gone, with the rest.
-    store.forget_faces().unwrap();
-    assert!(store.peer_anchors().unwrap().is_empty());
 }

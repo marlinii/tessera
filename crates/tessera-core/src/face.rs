@@ -133,44 +133,56 @@ pub struct EarlierFaces {
     pub not_found: u64,
 }
 
-/// The owner's recorded agreement to the face pass (Design Law 7, and the
-/// Illinois Biometric Information Privacy Act): which wording they agreed to,
-/// and when. Without one the pass does not run.
+/// The owner's agreement to let what the face layer knows leave this
+/// computer — photos chosen by who is in them, sent to someone they share
+/// with, and what an agent granted the face tools is told about people —
+/// with the wording they agreed to, and when.
+///
+/// Faces on this computer need no agreement: they are on unless the owner
+/// turns them off (see [`faces_on`]). Only putting them to use beyond it
+/// waits for one (see [`may_share_people`]). Once given it stands — a
+/// restart or a later edit to the wording does not ask again — until faces
+/// are turned off, which deletes it with everything else.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct FaceConsent {
-    /// The version of the consent text agreed to.
+    /// The version of the agreement text agreed to — kept as a record of
+    /// what was read, never compared to ask again.
     pub version: String,
     /// When.
     pub at: crate::model::Timestamp,
 }
 
-/// The consent text, exactly as the owner reads it before turning faces on
-/// (Design Law 7). It lives in `docs/faces-consent.md`, so its wording can
-/// be read and changed without touching code.
+/// What faces do on this computer, exactly as the owner reads it on the
+/// Faces screen. Lives in `docs/faces.md`.
+pub const FACES_NOTICE: &str = include_str!("../../../docs/faces.md");
+
+/// The agreement to share people, exactly as the owner reads it before
+/// anything about people leaves this computer. Lives in
+/// `docs/faces-consent.md`, so its wording can be read and changed without
+/// touching code.
 pub const CONSENT_TEXT: &str = include_str!("../../../docs/faces-consent.md");
 
 /// The version of [`CONSENT_TEXT`]: the first 16 hex digits of its BLAKE3
-/// hash. Changing a word changes it, and the owner is asked again.
+/// hash. Recorded with an agreement, so it says which wording was read.
 pub fn consent_version() -> String {
     blake3::hash(CONSENT_TEXT.as_bytes()).to_hex()[..16].to_string()
 }
 
-/// Whether a recorded consent covers the wording as it reads now.
-pub fn consent_current(consent: Option<&FaceConsent>) -> bool {
-    consent.is_some_and(|c| c.version == consent_version())
+/// Whether faces are on in this library: always, unless the owner turned
+/// them off. Everything faces do on this computer — finding faces, naming
+/// people, suggestions on the owner's screen, saying whose a hub is —
+/// needs nothing more.
+pub fn faces_on<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
+    Ok(store.faces_turned_off()?.is_none())
 }
 
-/// Whether the face layer may be put to a new use: told to an agent,
-/// offered as a suggestion, or used to choose photos for a new share or
-/// space. Only while the owner's agreement on record is to the wording as
-/// it reads now — an agreement to other words covers what those words
-/// said, which this build cannot know.
-///
-/// While it is not, faces are *paused*: nothing is scanned, and the face
-/// layer serves only the owner's own screen, the shares they already made,
-/// and holding photos back. Turning faces off deletes it all, at any time.
-pub fn faces_permitted<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
-    Ok(consent_current(store.face_consent()?.as_ref()))
+/// Whether what the face layer knows may be put to use beyond this
+/// computer: a new share or space chosen by who is in the photos, or an
+/// agent told about people. Only while faces are on and the owner has
+/// agreed to [`CONSENT_TEXT`]. Shares already made, and leaving someone
+/// out — which only ever holds photos back — need nothing more.
+pub fn may_share_people<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
+    Ok(faces_on(store)? && store.face_consent()?.is_some())
 }
 
 /// What withdrawing consent destroyed.
@@ -370,16 +382,25 @@ pub trait FaceStore {
     /// at `pass_version` to reach their photo, and how many it did not find.
     fn earlier_faces(&self, pass_version: i64) -> Result<EarlierFaces>;
 
-    /// The owner's consent to the face pass, if they have given it.
+    /// The owner's agreement to share people, if they have given it.
     fn face_consent(&self) -> Result<Option<FaceConsent>>;
 
-    /// Record consent to the face pass under consent text `version`.
+    /// Record the agreement to share people, to wording `version`.
     fn record_face_consent(&self, version: &str) -> Result<FaceConsent>;
 
-    /// Withdraw consent and destroy everything the face pass made: every face
+    /// When the owner turned faces off, if they did and have not turned
+    /// them on again. Faces are on otherwise.
+    fn faces_turned_off(&self) -> Result<Option<crate::model::Timestamp>>;
+
+    /// Turn faces back on after the owner turned them off.
+    fn turn_faces_on(&self) -> Result<()>;
+
+    /// Turn faces off and destroy everything the face pass made: every face
     /// and identity vector, every scan marker, every name given to a person
-    /// and the corrections that gave them, and the record of which detector
-    /// ran. Photos are untouched. One transaction — it happens entirely or
-    /// not at all.
+    /// and the corrections that gave them, the agreement to share people,
+    /// and the record of which detector ran — and remember that faces are
+    /// off, so nothing is scanned until the owner turns them on again.
+    /// Photos are untouched. One transaction — it happens entirely or not
+    /// at all.
     fn forget_faces(&self) -> Result<FacesForgotten>;
 }

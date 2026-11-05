@@ -676,6 +676,7 @@ deletes in one transaction every face, scan, name, name correction, the
 consent and the provider record (`FaceStore::forget_faces`). The daemon
 holds a `FaceLoader` and resumes faces at start when consent is current.
 **The wording is a draft awaiting the owner**, marked so on screen.
+*(Superseded by #61: faces are on by default, and only sharing people asks.)*
 
 Found on the way: a re-detection — a new face provider, or a decoder
 change — renumbers clusters, and names were kept by cluster number, so
@@ -1265,6 +1266,44 @@ tier ships" is answered by the owner's principle instead (see *No one in
 the middle*): no project-hosted relays, so sharing through one's own relay —
 or a friend's — is the whole of it, free. What `docs/sharing.md` still lists
 under "not built" are limits chosen and written down, not Phase 4 work left.
+
+### 61. Faces are the owner's; only sharing people asks — done
+
+The owner's call (2026-11-04): using Tessera on one's own computer asks no
+consent — "only if they were sharing" — and consent once given is never
+asked again because a library restarted or its wording changed. And
+protection is not the reason for the gate: "Securing and protecting
+local-only facial recognition data is extremely important, but I want all
+data in this software just as secure and protected."
+
+- **On by default.** Faces run at every start unless the owner turned them
+  off (`library_meta.faces_off_at`, written by `forget_faces` in the same
+  transaction as the delete). The detector loads in the background, so the
+  first start's model download holds nothing up (`paused: "loading"`), and
+  under the pass lock, so a turn-off during the load always wins.
+  `POST /api/faces` turns them back on — one press — or tries again.
+- **Off stays off.** Turning off deletes everything as before — key first,
+  then every face, name, anchor, agent record and the agreement, then the
+  rewrite — and now is remembered across restarts.
+- **Sharing people asks, once.** `docs/faces-consent.md` is now the
+  agreement to share people: a share or space that takes someone in, a new
+  member of a space of someone, and agents granted the face tools wait for
+  it (`may_share_people`). It is asked on the Faces screen or inline where
+  it is needed — the share form, a new space, adding a member, the agent's
+  face tools — and kept until faces are turned off. Its version is recorded
+  but never compared: a later edit does not ask again. Leaving someone out
+  never needs it.
+- **What faces do here** is `docs/faces.md`, shown on the Faces screen: the
+  same promises the consent text made — what is kept, why, where, how long,
+  what turning off deletes — with "agreement" taken out.
+- Local uses — suggestions about people on the owner's screen, whose a hub
+  is, a person's hubs — need faces on and nothing more.
+
+The spec's "opt-in, off by default" (Design Law 7) and "the owner is an
+Illinois user" were corrected to match. Tests: `faces_are_on_without_asking_and_off_stays_off`,
+the face-key restart test (now starting faces unasked), the store's
+`turning_faces_off_destroys_every_face_and_name_and_stays_off`, and the
+agent, share, space and anchoring tests under the new gates.
 
 ## Next, from this round
 

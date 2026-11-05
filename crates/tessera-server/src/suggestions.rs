@@ -27,9 +27,9 @@ pub(crate) fn routes() -> Router<AppState> {
 async fn list(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
     let found = blocking(move || {
-        // About people only while faces are on by the owner's agreement to
-        // the wording as it reads now.
-        let people = tessera_core::faces_permitted(store.as_ref())?;
+        // About people while faces are on: these are for the owner's own
+        // screen.
+        let people = tessera_core::faces_on(store.as_ref())?;
         suggestions(store.as_ref(), Timestamp::now(), people, SHOWN)
     })
     .await?;
@@ -47,7 +47,7 @@ async fn reply(State(st): State<AppState>, Json(req): Json<Reply>) -> ApiResult<
     let store = st.store.clone();
     let key = req.key.clone();
     let done = blocking(move || {
-        let people = tessera_core::faces_permitted(store.as_ref())?;
+        let people = tessera_core::faces_on(store.as_ref())?;
         answer(
             store.as_ref(),
             &key,
