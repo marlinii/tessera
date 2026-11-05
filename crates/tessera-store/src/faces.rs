@@ -39,6 +39,8 @@ const MAX_CLUSTER: &str = "SELECT COALESCE(MAX(c), 0) FROM (
 
 const CONSENT_VERSION: &str = "faces_consent_version";
 const CONSENT_AT: &str = "faces_consent_at";
+/// When the owner turned faces off: faces are on unless this is set.
+const FACES_OFF: &str = "faces_off_at";
 
 impl FaceStore for SqliteStore {
     /// The same question as the query above, asked for a number. The
@@ -818,6 +820,26 @@ impl FaceStore for SqliteStore {
         })
     }
 
+    fn faces_turned_off(&self) -> Result<Option<Timestamp>> {
+        let conn = self.lock();
+        let at = conn
+            .query_row(
+                "SELECT value FROM library_meta WHERE key = ?1",
+                [FACES_OFF],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(Error::storage)?;
+        Ok(at.map(|at| Timestamp(at.parse().unwrap_or(0))))
+    }
+
+    fn turn_faces_on(&self) -> Result<()> {
+        self.lock()
+            .execute("DELETE FROM library_meta WHERE key = ?1", [FACES_OFF])
+            .map_err(Error::storage)?;
+        Ok(())
+    }
+
     fn forget_faces(&self) -> Result<FacesForgotten> {
         let (faces, names) = {
             let mut conn = self.lock();
@@ -842,6 +864,13 @@ impl FaceStore for SqliteStore {
                 tx.execute("DELETE FROM library_meta WHERE key = ?1", [key])
                     .map_err(Error::storage)?;
             }
+            // Off until the owner turns them on again — in the same
+            // transaction, so faces never come back on by themselves.
+            tx.execute(
+                "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, ?2)",
+                params![FACES_OFF, Timestamp::now().0.to_string()],
+            )
+            .map_err(Error::storage)?;
             // Should the rewrite below not finish, the next open does it.
             tx.execute(
                 "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, '1')",

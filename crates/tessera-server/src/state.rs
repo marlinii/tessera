@@ -18,7 +18,8 @@ use crate::workshop::Workshop;
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
 /// Makes the real face detector — loading, and on first use downloading,
-/// its models. Called when the owner consents, and at start when they have.
+/// its models. Called at start unless the owner turned faces off, and when
+/// they turn them on.
 pub type FaceLoader =
     Arc<dyn Fn() -> tessera_core::Result<Arc<dyn FaceDetector + Send + Sync>> + Send + Sync>;
 
@@ -62,13 +63,14 @@ pub struct AppState {
     /// screenshot/document classification). Weight-free pixel statistics by
     /// default, so unlike the other providers it needs no feature flag.
     pub appearance: Arc<dyn AppearanceAnalyzer + Send + Sync>,
-    /// The face detector — **`None` unless the owner consented** (Design
-    /// Law 7: faces are off by default). When absent, the face pass never
-    /// runs. Behind a lock because consent is given and withdrawn while the
-    /// daemon runs; read it through [`AppState::face_detector`].
+    /// The face detector — set at start unless the owner turned faces off,
+    /// and `None` from the moment they do (Design Law 7). When absent, the
+    /// face pass never runs. Behind a lock because faces are turned on and
+    /// off while the daemon runs; read it through
+    /// [`AppState::face_detector`].
     pub faces: Arc<std::sync::RwLock<Option<Arc<dyn FaceDetector + Send + Sync>>>>,
     /// How this build makes a real detector, when it can (the `faces`
-    /// feature). `None` means consent can be recorded but nothing would run.
+    /// feature). `None` means no detector ever runs.
     pub face_loader: Option<FaceLoader>,
     /// Held by the face pass while it runs a batch, and by withdrawal while
     /// it deletes — so no batch already under way writes a face back after
@@ -81,6 +83,8 @@ pub struct AppState {
     /// Why the face key could not be loaded, when it could not: faces are
     /// paused until it can.
     pub face_key_problem: Arc<std::sync::Mutex<Option<String>>>,
+    /// The detector is loading — the first time, downloading its models.
+    pub face_loading: Arc<std::sync::atomic::AtomicBool>,
     /// Who may use the API (see `login`). `None` — a test's router — lets
     /// everyone in; the daemon always sets one.
     pub login: Option<crate::login::Login>,
@@ -134,6 +138,7 @@ impl AppState {
             face_pass: Arc::default(),
             face_keys: None,
             face_key_problem: Arc::default(),
+            face_loading: Arc::default(),
             login: None,
             hub: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
@@ -228,14 +233,13 @@ impl AppState {
         self
     }
 
-    /// Opt in to the face pass by supplying a detector (Design Law 7: this is
-    /// the only way faces turn on).
+    /// Attach a detector directly — a test's, or a stand-in.
     pub fn with_faces(self, detector: Arc<dyn FaceDetector + Send + Sync>) -> Self {
         self.set_face_detector(Some(detector));
         self
     }
 
-    /// Say how a real detector is made, so consent can turn faces on.
+    /// Say how a real detector is made, so faces can run.
     pub fn with_face_loader(mut self, loader: FaceLoader) -> Self {
         self.face_loader = Some(loader);
         self
@@ -254,6 +258,16 @@ impl AppState {
     }
 
     /// Why the face key is not loaded, if it is not for want of trying.
+    /// Whether the detector is loading.
+    pub fn face_loading(&self) -> bool {
+        self.face_loading.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_face_loading(&self, loading: bool) {
+        self.face_loading
+            .store(loading, std::sync::atomic::Ordering::SeqCst);
+    }
+
     pub fn face_key_problem(&self) -> Option<String> {
         self.face_key_problem
             .lock()

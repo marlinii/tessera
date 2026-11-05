@@ -416,21 +416,18 @@ fn face_tools_are_off_until_granted() {
         .store()
         .set_grant("claude", "get_person", true)
         .unwrap();
-    // A grant alone tells nothing: faces have to be on, by the owner's
-    // agreement to the consent as it reads now.
+    // A grant alone tells nothing: what an agent is told leaves this
+    // computer, so it waits for the owner's agreement to share people.
     let (err, msg) = call_tool(&server, "get_person_clusters", json!({}));
     assert!(err);
-    assert!(msg.as_str().unwrap().contains("faces are off"), "{msg}");
+    assert!(msg.as_str().unwrap().contains("not agreed"), "{msg}");
+    let (err, msg) = call_tool(&server, "get_person", json!({ "cluster_id": 1 }));
+    assert!(err);
+    assert!(!msg.to_string().contains("Al"));
+    // Agreed once — to words since changed: it still stands.
     server
         .store()
         .record_face_consent("an older wording")
-        .unwrap();
-    let (err, msg) = call_tool(&server, "get_person", json!({ "cluster_id": 1 }));
-    assert!(err, "consent to other words is not consent to these");
-    assert!(!msg.to_string().contains("Al"));
-    server
-        .store()
-        .record_face_consent(&tessera_core::consent_version())
         .unwrap();
     let (err, people) = call_tool(&server, "get_person_clusters", json!({}));
     assert!(!err);
@@ -438,6 +435,12 @@ fn face_tools_are_off_until_granted() {
     let (err, person) = call_tool(&server, "get_person", json!({ "cluster_id": 1 }));
     assert!(!err);
     assert_eq!(person["photos"][0]["id"], p.0);
+
+    // Faces turned off: nothing about people, agreement or not.
+    server.store().forget_faces().unwrap();
+    let (err, msg) = call_tool(&server, "get_person_clusters", json!({}));
+    assert!(err);
+    assert!(msg.as_str().unwrap().contains("faces are off"), "{msg}");
 }
 
 #[test]
@@ -558,10 +561,11 @@ fn resources_serve_context_dumps_under_policy() {
         .store()
         .set_grant("default", "memory://people", true)
         .unwrap();
-    // Granted, but faces are off: nothing about people.
+    // Granted, but the owner has not agreed to share people: nothing
+    // about people.
     use tessera_core::FaceStore;
     let off = read_resource(&server, "memory://people");
-    assert!(off["error"].as_str().unwrap().contains("faces are off"));
+    assert!(off["error"].as_str().unwrap().contains("not agreed"), "{off}");
     server
         .store()
         .record_face_consent(&tessera_core::consent_version())

@@ -2578,10 +2578,12 @@ async fn a_forgotten_gem_is_no_longer_one_once_it_is_opened() {
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
 }
 
-/// Faces stay off until the owner agrees to the consent text as it reads
-/// now; agreeing starts the pass; withdrawing destroys what it made.
+/// Faces are on without asking: they start with the daemon and find faces.
+/// The agreement to share people is asked only for what leaves this
+/// computer, once. Turning faces off destroys what they made and is
+/// remembered across a restart, until the owner turns them on again.
 #[tokio::test]
-async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
+async fn faces_are_on_without_asking_and_off_stays_off() {
     let dir = tempfile::tempdir().unwrap();
     for (shade, name) in [
         (60u8, "a (face-al).png"),
@@ -2605,7 +2607,7 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
             Arc::new(tessera_server::MockFaceDetector::new());
         Ok(d)
     }));
-    // Nowhere to keep the face key: faces cannot be turned on.
+    // Nowhere to keep the face key: faces cannot run.
     let keyless = app(state.clone());
     let keys = Arc::new(tessera_server::keychain::MemoryKeyring::default());
     let state = state.with_face_keyring(keys.clone());
@@ -2626,53 +2628,37 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
             .body(Body::from(body))
             .unwrap()
     };
+    let resp = keyless
+        .oneshot(Request::post("/api/faces").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
+    // The daemon starts: faces load with it, unasked.
+    tessera_server::faces::resume(&state);
+    for _ in 0..100 {
+        if state.face_detector().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let (_, j) = call(Request::get("/api/faces").body(Body::empty()).unwrap()).await;
     assert_eq!(j["available"], true);
-    assert_eq!(j["on"], false);
-    assert_eq!(j["consent"], serde_json::Value::Null);
-    assert!(j["text"].as_str().unwrap().contains("face template"));
+    assert_eq!(j["on"], true);
+    assert_eq!(j["off"], serde_json::Value::Null);
+    assert_eq!(j["agreed"], serde_json::Value::Null);
+    assert!(j["notice"].as_str().unwrap().contains("face template"));
+    assert!(j["text"].as_str().unwrap().starts_with("Share people?"));
+    // Sealed from the first template, under a key kept in the keychain.
+    assert_eq!(j["sealed"], true);
+    assert_eq!(keys.len(), 1);
     let version = j["version"].as_str().unwrap().to_string();
 
-    // Scanned without consent: no faces.
     let scan = format!(
         r#"{{"path":{}}}"#,
         serde_json::json!(dir.path().to_string_lossy())
     );
     call(json_post("/api/scan", scan.clone())).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(store.face_count().unwrap(), 0);
-
-    // Agreeing to a stale page agrees to nothing.
-    let (status, _) = call(json_post(
-        "/api/faces/consent",
-        r#"{"version":"old"}"#.into(),
-    ))
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(store.face_consent().unwrap().is_none());
-
-    let resp = keyless
-        .oneshot(json_post(
-            "/api/faces/consent",
-            format!(r#"{{"version":"{version}"}}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    assert!(store.face_consent().unwrap().is_none());
-
-    let (status, j) = call(json_post(
-        "/api/faces/consent",
-        format!(r#"{{"version":"{version}"}}"#),
-    ))
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(j["on"], true);
-    assert_eq!(j["consent_current"], true);
-    // Sealed from the first template, under a key kept in the keychain.
-    assert_eq!(j["sealed"], true);
-    assert_eq!(keys.len(), 1);
     loop {
         let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
             .await
@@ -2691,10 +2677,30 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
         r#"{"name":"Al"}"#.into(),
     ))
     .await;
+    assert!(!tessera_core::may_share_people(store.as_ref()).unwrap());
+
+    // Agreeing to share people: a stale page agrees to nothing.
+    let (status, _) = call(json_post(
+        "/api/faces/consent",
+        r#"{"version":"old"}"#.into(),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(store.face_consent().unwrap().is_none());
+    let (status, j) = call(json_post(
+        "/api/faces/consent",
+        format!(r#"{{"version":"{version}"}}"#),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["agreed"]["version"], version.as_str());
+    assert!(tessera_core::may_share_people(store.as_ref()).unwrap());
 
     let (status, j) = call(Request::delete("/api/faces").body(Body::empty()).unwrap()).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(j["on"], false);
+    assert!(j["off"].is_number());
+    assert_eq!(j["paused"], serde_json::Value::Null);
     assert_eq!(j["deleted"]["faces"], 3);
     assert_eq!(j["deleted"]["names"], 1);
     // The key went first: no copy of the database opens again.
@@ -2704,10 +2710,45 @@ async fn faces_run_only_with_consent_and_withdrawal_destroys_them() {
     assert_eq!(j["faces"], 0);
     assert_eq!(j["people"], 0);
     assert!(store.face_consent().unwrap().is_none());
+    // Agreeing while faces are off agrees to nothing.
+    let (status, _) = call(json_post(
+        "/api/faces/consent",
+        format!(r#"{{"version":"{version}"}}"#),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // And it stays off: the next pass finds nothing to do.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // And it stays off — across a restart too: nothing loads, nothing is
+    // found in a photo added since.
+    tessera_server::faces::resume(&state);
+    image::RgbImage::from_pixel(8, 8, image::Rgb([200, 200, 200]))
+        .save(dir.path().join("c (face-al).png"))
+        .unwrap();
+    call(json_post("/api/scan", scan.clone())).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(state.face_detector().is_none());
+    assert!(!state.face_loading());
     assert_eq!(store.face_count().unwrap(), 0);
+    assert!(keys.is_empty());
+
+    // Until the owner turns them on: one press, no agreement asked.
+    let (status, j) = call(Request::post("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["on"], true);
+    assert_eq!(j["off"], serde_json::Value::Null);
+    assert_eq!(j["agreed"], serde_json::Value::Null);
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("faces within 10s")
+            .expect("channel open");
+        if let ServerEvent::FacesComplete { faces, .. } = ev {
+            if faces > 0 {
+                break;
+            }
+        }
+    }
+    assert_eq!(store.face_count().unwrap(), 4);
 }
 
 /// The owner's side of sharing by person: naming two clusters alike asks
@@ -2995,7 +3036,7 @@ async fn people_are_merged_on_request_confirmed_one_by_one_and_undone() {
 /// this machine reads nothing; nothing the API says about people is kept by
 /// the browser; nobody but the owner's own screens writes the corrections
 /// whose undo moves faces; and kept face data can always be deleted, even
-/// with the detector stopped and the consent stale.
+/// with no detector to run.
 #[tokio::test]
 async fn the_face_layer_is_guarded_at_the_door() {
     use tessera_core::{BrainStore, NewFace};
@@ -3025,8 +3066,9 @@ async fn the_face_layer_is_guarded_at_the_door() {
     let face = store.faces_for(p).unwrap()[0].id.0;
     store.assign_cluster(tessera_core::FaceId(face), 1).unwrap();
     store.name_person(1, "Al").unwrap();
-    // Agreed once, to other words: faces are paused, and kept.
+    // Agreed once, to words since changed: the agreement still stands.
     store.record_face_consent("an older wording").unwrap();
+    assert!(tessera_core::may_share_people(store.as_ref()).unwrap());
     // No detector this build: what is kept must still be deletable.
     let state = AppState::new(
         store.clone(),
@@ -3108,11 +3150,11 @@ async fn the_face_layer_is_guarded_at_the_door() {
     }
     assert!(store.corrections_for("").unwrap().is_empty());
 
-    // Paused on stale wording, with no detector built in: kept, said so,
-    // and deletable.
+    // No detector built in: kept, said so, and deletable.
     let j = body_json(send(Request::get("/api/faces").body(Body::empty()).unwrap()).await).await;
     assert_eq!(j["on"], false);
-    assert_eq!(j["paused"], "wording");
+    assert_eq!(j["paused"], "not_built");
+    assert_eq!(j["agreed"]["version"], "an older wording");
     assert_eq!(j["kept"], true);
     assert_eq!(j["faces"], 1);
     let resp = send(Request::delete("/api/faces").body(Body::empty()).unwrap()).await;
@@ -3157,6 +3199,10 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
         }))
         .with_face_keyring(keys);
         tessera_server::faces::resume(&state);
+        // Faces load in the background at start; wait them out.
+        while state.face_loading() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         (store, state)
     };
     let json_post = |uri: &str, body: String| {
@@ -3178,20 +3224,9 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
         }
     };
 
-    // Turned on, a photo scanned, its person named.
+    // On from the first start, a photo scanned, its person named.
     let (store, state) = daemon(keys.clone());
-    let version = status(&state).await["version"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let resp = app(state.clone())
-        .oneshot(json_post(
-            "/api/faces/consent",
-            format!(r#"{{"version":"{version}"}}"#),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(state.face_detector().is_some());
     let mut rx = state.events.subscribe();
     state.start_enrichment();
     app(state.clone())

@@ -162,9 +162,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let same_user = login.same_user();
     let state = state.with_login(login);
 
-    // The real face detector, when this build has one. It is only *able* to
-    // run here: nothing loads until the owner has agreed to the consent text
-    // in the app (Design Law 7), and then on every start while they have.
+    // The real face detector, when this build has one. It loads at every
+    // start unless the owner turned faces off (Design Law 7) — in the
+    // background, so the first start's model download holds nothing up.
     #[cfg(feature = "faces")]
     let state = state.with_face_loader(std::sync::Arc::new(|| {
         let detector: std::sync::Arc<dyn tessera_ai::FaceDetector + Send + Sync> =

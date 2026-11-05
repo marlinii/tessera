@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../api';
+import { ShareAgreement, useFaces } from './Faces';
 import type { AgentInfo, AuditEntry, Correction, GrantInfo, ToolInfo, Vault } from '../types';
 
 const CATEGORY_ORDER: ToolInfo['category'][] = [
@@ -18,7 +19,7 @@ const CATEGORY_LABEL: Record<ToolInfo['category'], string> = {
   edit: 'Composing edits',
   write: 'Changing your library',
   peers: 'Asking what other hubs share with you (what it asks is sent to them)',
-  faces: 'Faces (off unless you enable them)',
+  faces: 'People in your photos (refused unless you allow them)',
 };
 
 function when(ms: number | null): string {
@@ -185,6 +186,8 @@ export function Agents() {
     if (selected) loadAgentDetail(selected);
   }, [selected, loadAgentDetail]);
 
+  const [faces, setFaces] = useFaces(false);
+
   const explicit = (tool: string): boolean | null =>
     grants.find((g) => g.tool === tool)?.allowed ?? null;
 
@@ -293,6 +296,24 @@ export function Agents() {
                       </div>
                     );
                   })}
+                  {category === 'faces' && faces ? (
+                    faces.off !== null ? (
+                      <p className="tool-desc">Faces are off in this library, so these tell nothing.</p>
+                    ) : faces.agreed !== null ? null : inCategory.some(
+                        (t) => explicit(t.name) ?? t.default_granted,
+                      ) ? (
+                      <ShareAgreement
+                        status={faces}
+                        onAgreed={setFaces}
+                        why="What an agent is told goes wherever it runs. Allowed or not, these tell nothing until you agree to share people — Tessera asks you this once."
+                      />
+                    ) : (
+                      <p className="tool-desc">
+                        Allowed, these still tell nothing until you agree to share people. Tessera asks you once — here
+                        when you allow one, or under Faces.
+                      </p>
+                    )
+                  ) : null}
                 </section>
               );
             })}

@@ -1,14 +1,17 @@
-//! Turning faces on and off (spec §6 Pass 2, Design Law 7, and BIPA).
+//! Turning faces on and off, and agreeing to share people (spec §6 Pass 2,
+//! Design Law 7).
 //!
-//! Faces run only after the owner has read the consent text and agreed to
-//! it, and only while the agreement on record is to the text as it reads
-//! now: the version is a hash of the wording, so changing a word asks again.
-//! Withdrawing destroys every face template, every face position and every
-//! name in one transaction, and stops the pass at once.
+//! Faces on this computer are on unless the owner turns them off: nothing
+//! about them leaves it, so using them here asks nothing. What they say is
+//! in `docs/faces.md`, shown on the Faces screen. Turning them off destroys
+//! every face template, every face position and every name in one
+//! transaction, stops the pass at once, and is remembered: they stay off
+//! until the owner turns them on again.
 //!
-//! The wording lives in `docs/faces-consent.md`, so it can be read and
-//! changed without touching code, and the screen shows exactly the text
-//! whose version is recorded.
+//! What does leave — photos chosen by who is in them, and what an agent is
+//! told about people — waits for the owner's agreement to
+//! `docs/faces-consent.md`, given once and kept until faces are turned off.
+//! A restart or a change to the wording never asks again.
 //!
 //! Templates are sealed under a key kept in the system keychain (see
 //! `keychain` and `tessera_store::FaceKey`): made when faces are turned on,
@@ -21,7 +24,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tessera_core::{consent_current, consent_version, FaceStore, ShareStore, CONSENT_TEXT};
+use tessera_core::{consent_version, FaceStore, ShareStore, CONSENT_TEXT, FACES_NOTICE};
 
 use crate::share_api::{blocking, ApiResult, ShareApiError};
 use crate::state::AppState;
@@ -93,47 +96,91 @@ fn destroy_leftover_key(st: &AppState) {
     }
 }
 
-/// At start: if the owner has consented to this wording and this build can
-/// detect faces, load the face key and the detector. A failure leaves faces
-/// paused and says why; the library opens either way.
-pub fn resume(st: &AppState) {
-    destroy_leftover_key(st);
-    let Some(loader) = st.face_loader.clone() else {
-        return;
-    };
-    match st.store.face_consent() {
-        Ok(consent) if consent_current(consent.as_ref()) => {
-            match unseal(st) {
-                Ok(note) => {
-                    st.set_face_key_problem(None);
-                    if let Some(note) = note {
-                        eprintln!("  {note}");
-                    }
-                }
-                Err(e) => {
-                    eprintln!("  faces are paused: the face key could not be loaded ({e})");
-                    st.set_face_key_problem(Some(e));
-                    return;
-                }
-            }
-            eprintln!("loading the face detector (you turned faces on)…");
-            match loader() {
-                Ok(detector) => st.set_face_detector(Some(detector)),
-                Err(e) => eprintln!("  faces unavailable ({e}); they stay off until it loads"),
+/// Load the detector and then the face key, and set the pass going —
+/// unless faces were turned off meanwhile, when it returns `Ok(false)` and
+/// leaves everything as turning off left it.
+fn start(st: &AppState) -> Result<bool, String> {
+    let loader = st
+        .face_loader
+        .clone()
+        .ok_or("this build of Tessera has no face detector")?;
+    if st.face_keys.is_none() {
+        return Err("this Tessera has nowhere to keep the face key".into());
+    }
+    // The slow part — the first time, a download — outside the lock.
+    let detector = loader().map_err(|e| format!("the face detector did not load ({e})"))?;
+    // Under the pass lock, which turning off holds while it deletes: either
+    // this lands first and turning off undoes it, or turning off landed
+    // first and this sees it.
+    let _pass = st.face_pass.lock().unwrap_or_else(|e| e.into_inner());
+    if st
+        .store
+        .faces_turned_off()
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
+        return Ok(false);
+    }
+    match unseal(st) {
+        Ok(note) => {
+            st.set_face_key_problem(None);
+            if let Some(note) = note {
+                eprintln!("  {note}");
             }
         }
-        Ok(Some(_)) => eprintln!(
-            "  faces are paused: the consent wording changed since you agreed — \
-             open Faces in the app to read it again, or to turn faces off"
-        ),
-        _ => {}
+        Err(e) => {
+            st.set_face_key_problem(Some(e.clone()));
+            return Err(format!("the face key could not be loaded ({e})"));
+        }
     }
+    st.set_face_detector(Some(detector));
+    Ok(true)
+}
+
+/// The pass has a detector now: record which, and let it run.
+fn started(st: &AppState) {
+    crate::providers::adopt(st);
+    if let Ok(mut cache) = st.enrichment.lock() {
+        *cache = None;
+    }
+    st.nudge_enrichment();
+}
+
+/// At start: unless the owner turned faces off, load the detector and the
+/// face key — in the background, since the first time downloads the
+/// models — and start the pass. A failure leaves faces paused and says
+/// why; the library opens either way.
+pub fn resume(st: &AppState) {
+    destroy_leftover_key(st);
+    if st.face_loader.is_none() {
+        return;
+    }
+    match st.store.faces_turned_off() {
+        Ok(None) => {}
+        Ok(Some(_)) => return,
+        Err(e) => {
+            eprintln!("  faces are paused: could not read whether they are on ({e})");
+            return;
+        }
+    }
+    st.set_face_loading(true);
+    let st = st.clone();
+    std::thread::spawn(move || {
+        eprintln!("loading the face detector…");
+        let outcome = start(&st);
+        st.set_face_loading(false);
+        match outcome {
+            Ok(true) => started(&st),
+            Ok(false) => {}
+            Err(e) => eprintln!("  faces are paused: {e}"),
+        }
+    });
 }
 
 pub(crate) fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/faces", get(status).delete(turn_off))
-        .route("/api/faces/consent", post(turn_on))
+        .route("/api/faces", get(status).post(turn_on).delete(turn_off))
+        .route("/api/faces/consent", post(agree))
 }
 
 fn describe(st: &AppState) -> tessera_core::Result<Value> {
@@ -156,40 +203,38 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
     }
     let faces = st.store.face_count()?;
     let people = st.store.list_people()?.len();
-    let current = consent_current(consent.as_ref());
-    // Kept but not running: the owner can always delete what is kept,
-    // whatever stopped the detector — new wording, a model that did not
-    // load, a build without one.
-    let paused = if detector.is_some() {
+    let off = st.store.faces_turned_off()?;
+    // On, but not running — and why. The owner can always turn faces off
+    // and delete what is kept, whatever stopped the detector.
+    let paused = if detector.is_some() || off.is_some() {
         None
-    } else if consent.is_some() && !current {
-        Some("wording")
-    } else if consent.is_some() && st.face_key_problem().is_some() {
+    } else if st.face_loading() {
+        Some("loading")
+    } else if st.face_loader.is_none() {
+        Some("not_built")
+    } else if st.face_key_problem().is_some() {
         Some("key_unavailable")
-    } else if consent.is_some() {
-        Some(if st.face_loader.is_some() {
-            "not_loaded"
-        } else {
-            "not_built"
-        })
-    } else if faces > 0 || people > 0 {
-        Some("no_consent")
     } else {
-        None
+        Some("not_loaded")
     };
     Ok(json!({
         "available": st.face_loader.is_some(),
         "on": detector.is_some(),
+        // When the owner turned them off; faces are on otherwise.
+        "off": off,
         "paused": paused,
         "kept": consent.is_some() || faces > 0 || people > 0,
         "provider": detector.as_ref().map(|d| d.provider().to_string()),
         "stand_in": detector.as_ref().map(|d| tessera_ai::is_stand_in(d.provider())),
-        "consent": consent,
-        "consent_current": current,
+        // The agreement to share people, if given.
+        "agreed": consent,
         // Templates sealed at rest, and where their key is kept.
         "sealed": st.store.faces_sealed()?,
         "key_place": st.face_keys.as_ref().map(|k| k.place()),
         "key_problem": st.face_key_problem(),
+        // What faces do on this computer.
+        "notice": FACES_NOTICE,
+        // The agreement to share people, and its version.
         "text": CONSENT_TEXT,
         "version": consent_version(),
         "faces": faces,
@@ -204,10 +249,46 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
     }))
 }
 
-/// Where faces stand, and the text the owner would be agreeing to.
+/// Where faces stand, what they do, and the agreement to share people.
 async fn status(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let s = st.clone();
     Ok(Json(blocking(move || describe(&s)).await?))
+}
+
+/// Turn faces on — after the owner turned them off, or to try again when
+/// the detector did not load.
+async fn turn_on(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    if st.face_loader.is_none() {
+        return Err(ShareApiError::Bad(
+            "this build of Tessera has no face detector (build with --features faces)".into(),
+        ));
+    }
+    if st.face_keys.is_none() {
+        return Err(ShareApiError::Bad(
+            "this Tessera has nowhere to keep the face key, so faces cannot be turned on".into(),
+        ));
+    }
+    let s = st.clone();
+    let out = blocking(move || {
+        s.store.turn_faces_on()?;
+        if s.face_detector().is_none() {
+            s.set_face_loading(true);
+            let outcome = start(&s);
+            s.set_face_loading(false);
+            match outcome {
+                Ok(true) => started(&s),
+                Ok(false) => {}
+                Err(e) => {
+                    return Err(tessera_core::Error::InvalidData(format!(
+                        "{e}; faces are on but paused until it does — try again"
+                    )))
+                }
+            }
+        }
+        describe(&s)
+    })
+    .await?;
+    Ok(Json(out))
 }
 
 #[derive(Deserialize)]
@@ -217,52 +298,32 @@ struct Agree {
     version: String,
 }
 
-/// The owner agreed: record it, load the detector, start the pass.
-async fn turn_on(State(st): State<AppState>, Json(req): Json<Agree>) -> ApiResult<Json<Value>> {
+/// The owner agreed to share people: recorded once, and kept until faces
+/// are turned off.
+async fn agree(State(st): State<AppState>, Json(req): Json<Agree>) -> ApiResult<Json<Value>> {
     if req.version != consent_version() {
         return Err(ShareApiError::Bad(
-            "the consent text changed since it was shown; read it again".into(),
-        ));
-    }
-    let Some(loader) = st.face_loader.clone() else {
-        return Err(ShareApiError::Bad(
-            "this build of Tessera has no face detector (build with --features faces)".into(),
-        ));
-    };
-    if st.face_keys.is_none() {
-        return Err(ShareApiError::Bad(
-            "this Tessera has nowhere to keep the face key, so faces cannot be turned on".into(),
+            "the text changed since it was shown; read it again".into(),
         ));
     }
     let s = st.clone();
     let out = blocking(move || {
-        // Loaded first: if the models cannot be fetched, or the key cannot
-        // be kept, nothing is recorded and the owner is told, rather than
-        // consenting to a pass that does not run.
-        let detector = loader()?;
-        if let Some(note) = unseal(&s).map_err(|e| {
-            tessera_core::Error::InvalidData(format!(
-                "Tessera could not keep the face key in the system keychain ({e}); \
-                 faces stay off"
-            ))
-        })? {
-            eprintln!("  {note}");
+        if !tessera_core::faces_on(s.store.as_ref())? {
+            return Err(tessera_core::Error::InvalidData(
+                "faces are off: turn them on first".into(),
+            ));
         }
-        s.set_face_key_problem(None);
-        s.store.record_face_consent(&consent_version())?;
-        s.set_face_detector(Some(detector));
-        crate::providers::adopt(&s);
-        if let Ok(mut cache) = s.enrichment.lock() {
-            *cache = None;
+        if s.store.face_consent()?.is_none() {
+            s.store.record_face_consent(&consent_version())?;
         }
         describe(&s)
     })
     .await?;
-    st.nudge_enrichment();
     Ok(Json(out))
 }
 
-/// The owner withdrew: stop the pass, then destroy everything it made.
+/// The owner turned faces off: stop the pass, then destroy everything it
+/// made. They stay off until turned on again.
 async fn turn_off(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let s = st.clone();
     let out = blocking(move || {
@@ -281,6 +342,8 @@ async fn turn_off(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                 None => Ok(()),
             };
             let gone = s.store.forget_faces()?;
+            // Again, under the lock: a start that loaded meanwhile set it.
+            s.set_face_detector(None);
             if destroyed.is_err() {
                 s.store.set_meta(KEY_TO_DESTROY, Some(&id))?;
             }

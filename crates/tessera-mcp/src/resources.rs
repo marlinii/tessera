@@ -66,16 +66,16 @@ where
             }));
         }
     }
-    // People only exist as a resource when the (opt-in) face pass produced
-    // clusters and faces are on; an empty catalog entry would advertise a
-    // disabled feature.
-    if tessera_core::faces_permitted(store).unwrap_or(false)
+    // People only exist as a resource when the face pass produced clusters
+    // and the owner agreed to tell agents about people; an empty catalog
+    // entry would advertise a disabled feature.
+    if tessera_core::may_share_people(store).unwrap_or(false)
         && store.list_people().map(|p| !p.is_empty()).unwrap_or(false)
     {
         out.push(json!({
             "uri": "memory://people",
             "name": "People",
-            "description": "Labeled and anonymous person clusters (opt-in face pass).",
+            "description": "Labeled and anonymous person clusters (face pass).",
             "mimeType": "application/json",
         }));
     }

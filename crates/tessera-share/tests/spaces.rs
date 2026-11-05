@@ -649,7 +649,8 @@ async fn a_space_of_someone_holds_every_confirmed_photo_of_them_and_what_members
         false
     )
     .is_err());
-    // Nor while faces are paused: a space of someone is a new use.
+    // Nor before the owner agreed to share people: its members are told
+    // who is in what.
     let paused = open_space(
         store,
         reel,
@@ -660,7 +661,7 @@ async fn a_space_of_someone_holds_every_confirmed_photo_of_them_and_what_members
     )
     .unwrap_err()
     .to_string();
-    assert!(paused.contains("paused"), "{paused}");
+    assert!(paused.contains("agreement to share people"), "{paused}");
     store
         .record_face_consent(&tessera_core::consent_version())
         .unwrap();

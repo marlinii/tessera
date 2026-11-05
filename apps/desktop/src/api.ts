@@ -241,7 +241,8 @@ export const api = {
   circles: (): Promise<Circles> => getJson('/api/circles'),
   you: (): Promise<YouStats> => getJson('/api/you'),
   faces: (): Promise<FacesStatus> => getJson('/api/faces'),
-  facesOn: (version: string): Promise<FacesStatus> =>
+  facesOn: (): Promise<FacesStatus> => sendJson('POST', '/api/faces'),
+  facesAgree: (version: string): Promise<FacesStatus> =>
     sendJson('POST', '/api/faces/consent', { version }),
   facesOff: (): Promise<FacesStatus> => sendJson('DELETE', '/api/faces'),
   together: (a: number, b: number): Promise<{ photo_ids: number[] }> =>

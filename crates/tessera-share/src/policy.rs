@@ -884,9 +884,9 @@ fn check<S: ShareLibrary>(
             ));
         }
     }
-    // Taking someone in is a new use of the face layer, so it waits for
-    // the owner's agreement to the wording as it reads now. Leaving someone
-    // out only ever holds photos back, and is always allowed.
+    // Taking someone in tells whoever receives the photos who is in them,
+    // so it waits for the owner's agreement to share people. Leaving
+    // someone out only ever holds photos back, and is always allowed.
     let takes_in = scope.include.iter().any(|s| s.person.is_some());
     if takes_in {
         faces_agreed(store)?;
@@ -1023,16 +1023,21 @@ pub fn edit<S: ShareLibrary>(
     Ok(change)
 }
 
-/// Refused while faces are paused: the owner's agreement on record is not
-/// to the consent wording as it reads now (see
-/// [`tessera_core::faces_permitted`]).
+/// Refused until the owner has agreed to share people: choosing photos by
+/// who is in them tells whoever receives them who that is (see
+/// [`tessera_core::may_share_people`]).
 fn faces_agreed<S: ShareLibrary>(store: &S) -> CoreResult<()> {
-    if tessera_core::faces_permitted(store)? {
+    if tessera_core::may_share_people(store)? {
         return Ok(());
     }
+    if !tessera_core::faces_on(store)? {
+        return Err(tessera_core::Error::InvalidData(
+            "faces are off, so no photo can be chosen by who is in it".into(),
+        ));
+    }
     Err(tessera_core::Error::InvalidData(
-        "faces are paused until you agree to the face consent as it reads now — \
-         open Faces to read it"
+        "sharing photos by who is in them waits for your agreement to share people — \
+         read it under Faces, or when you share"
             .into(),
     ))
 }

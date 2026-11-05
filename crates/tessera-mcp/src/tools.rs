@@ -639,30 +639,36 @@ fn get_forgotten_gems<S: PhotoStore + AppearanceStore>(
     Ok(json!({ "photos": photos }))
 }
 
-/// The face tools answer only while faces are on by the owner's agreement
-/// to the consent wording as it reads now — a grant alone is not enough
-/// (Design Law 7). Paused or off, they say so and tell nothing.
+/// The face tools answer only while faces are on and the owner has agreed
+/// to share people: what an agent is told leaves this computer, so a grant
+/// alone is not enough (Design Law 7). Otherwise they say so and tell
+/// nothing.
 pub(crate) fn faces_on<S: FaceStore>(store: &S) -> Result<(), ToolError> {
-    if tessera_core::faces_permitted(store)? {
+    if tessera_core::may_share_people(store)? {
         Ok(())
+    } else if tessera_core::faces_on(store)? {
+        Err(ToolError::Failed(
+            "the owner has not agreed to tell agents about people — they can, under \
+             Faces in the app — so nothing about people can be told"
+                .into(),
+        ))
     } else {
         Err(ToolError::Failed(
-            "faces are off in this library (or paused until the owner agrees to the \
-             current consent wording) — nothing about people can be told"
-                .into(),
+            "faces are off in this library — nothing about people can be told".into(),
         ))
     }
 }
 
 /// Whether this agent may be told about people: only when the owner granted
-/// it the face tools, and only while faces are on (Design Law 7).
+/// it the face tools, and only while they have agreed to share people
+/// (Design Law 7).
 pub(crate) fn sees_people<S: PolicyStore + FaceStore>(
     store: &S,
     agent: &str,
 ) -> Result<bool, ToolError> {
     Ok((store.grant_for(agent, "get_person")? == Some(true)
         || store.grant_for(agent, "get_person_clusters")? == Some(true))
-        && tessera_core::faces_permitted(store)?)
+        && tessera_core::may_share_people(store)?)
 }
 
 fn get_suggestions<S: crate::Library>(
