@@ -125,11 +125,7 @@ impl Keyring for SystemKeychain {
     }
 
     fn keep_hex(&self, id: &str, hex: &str) -> Result<(), String> {
-        Self::on_own_thread(|| {
-            self.entry(id)?
-                .set_password(hex)
-                .map_err(|e| e.to_string())
-        })
+        Self::on_own_thread(|| self.entry(id)?.set_password(hex).map_err(|e| e.to_string()))
     }
 
     fn destroy(&self, id: &str) -> Result<(), String> {
@@ -304,7 +300,10 @@ mod tests {
             file.load_face_key("a").unwrap().unwrap().to_hex().as_str(),
             key.to_hex().as_str()
         );
-        assert!(file.load_face_key("b").unwrap().is_none(), "another library's name");
+        assert!(
+            file.load_face_key("b").unwrap().is_none(),
+            "another library's name"
+        );
         file.destroy("a").unwrap();
         assert!(!path.exists());
         file.destroy("a").unwrap();

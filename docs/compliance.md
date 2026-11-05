@@ -1,0 +1,55 @@
+# Compliance checklist
+
+What a local-first photo hub with face recognition, AI agents and peer-to-peer
+sharing has to answer to, and where each stands. Written 2026-11-04 from what
+was known by mid-2026 — **not legal advice**; have a privacy lawyer and an
+export-control lawyer check it before selling.
+
+## Faces and biometrics
+
+| | Status |
+|---|---|
+| Faces on the owner's own computer, no consent step (owner's call) | **Done** — #61 |
+| Consent before anything about people leaves the computer | **Done** — `docs/faces-consent.md`, asked once |
+| Ask where the owner lives; Illinois (BIPA, no personal-use exception) starts off until the owner confirms consent is theirs to get | **Done** — #63, `docs/faces-illinois.md` |
+| Published retention and destruction policy (BIPA §15(a)) | **Done** — `docs/biometric-policy.md`, also in the app |
+| Retention schedule: people never named destroyed 3 years (or 1) after last found | **Done** — every 6 hours |
+| Forget one person completely; export what is known of them | **Done** — on their page |
+| Record of destruction (dates and counts only), kept through faces-off | **Done** |
+| Reasonable care (BIPA §15(e)) — templates encrypted, whole library encrypted | **Done** — #62 |
+| Never sold or used to profit (§15(c)) | Policy says so; also belongs in the terms of service |
+| Organisation mode: faces off until enabled, per-person written releases recorded, only consenting people kept | **Not built** — Phase 5 enterprise. Needed for BIPA employers, Texas CUBI and Washington (commercial use), Colorado's 2025 biometric law, GDPR Art. 9 + DPIA, Quebec Law 25 (notify the regulator 60 days before a biometric database) |
+| German works-council approval for tools that can monitor employees; photo GPS as field-worker tracking | Enterprise documentation |
+| EU AI Act: no workplace emotion recognition, no identifying employees in real time | Keep out of org features |
+
+## Before selling anything
+
+| | Status |
+|---|---|
+| FTC truth-in-claims (cf. FTC v. Everalbum, 2021): faces are on by default — never say "opt-in" | Website and docs to check |
+| EU Cyber Resilience Act: vulnerability reporting since 11 Sept 2026; full rules Dec 2027 (secure by default, update period, SBOM, CE marking) | Needs a disclosure policy, signed updates, an SBOM |
+| US export controls (EAR) on encryption: published source largely exempt; paid binaries under mass-market ENC, annual self-classification; no sales to embargoed countries | Needs a classification |
+| AGPL core + proprietary modules: a CLA for outside contributors; licence inventory and NOTICE file (GeoNames CC BY 4.0, SQLCipher, OpenSSL, every model and its training data) | Needs doing |
+| Trademark clearance for "Tessera" (Tessera Technologies, others) | Needs a search |
+| The company's own privacy policy (website, payments, licence checks, model downloads revealing IP addresses to Hugging Face, GitHub, OpenCV) | Needs writing |
+| Payments: merchant of record for PCI, EU VAT, US sales tax, auto-renewal laws | Business setup |
+| Terms of service: Illinois attestation, acceptable use (no stalking, no identifying strangers), liability | Needs writing |
+
+## In the product, still to do
+
+- **Location in shared photos**: GPS in EXIF is "precise geolocation" (CPRA, Washington MHMDA). Strip it from shared originals by default unless the owner keeps it.
+- **Photo files Tessera stores itself** (received, mirrored, rescued, edits) encrypted like the database — see `docs/security.md`.
+- **Right to one's image** (Germany, France, Quebec): noted in the share form when a share takes someone in; general sharing could say so too.
+
+## When Studio ships (Phase 5)
+
+- EU AI Act Art. 50 (from Aug 2026): machine-readable marking of AI-generated images — C2PA.
+- Deepfake and non-consensual intimate imagery laws: guardrails on composites of real people.
+- Training LoRAs on people's photos: their consent.
+
+## Already answered by the design
+
+No servers, no telemetry, nothing hosted: the makers hold no one's data, so most
+"service provider" duties — platform takedown laws, CSAM reporting, the EU
+Digital Services Act — do not reach them. Watch the EU's proposed scanning
+mandate ("chat control") in case it ever reaches peer-to-peer tools.

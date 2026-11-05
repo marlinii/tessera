@@ -74,7 +74,9 @@ impl FileKey {
                     aad: purpose,
                 },
             )
-            .map_err(|_| Error::InvalidData("a sealed file this library's key does not open".into()))
+            .map_err(|_| {
+                Error::InvalidData("a sealed file this library's key does not open".into())
+            })
     }
 
     /// What a file about `what` is called: the same for the same library,
@@ -107,7 +109,9 @@ mod tests {
         assert!(!sealed.windows(6).any(|w| w == b"pixels"));
         assert_eq!(key.open(b"thumb", &sealed).unwrap(), b"pixels");
         assert!(key.open(b"draft", &sealed).is_err());
-        assert!(FileKey::from_bytes([8; 32]).open(b"thumb", &sealed).is_err());
+        assert!(FileKey::from_bytes([8; 32])
+            .open(b"thumb", &sealed)
+            .is_err());
         assert_eq!(key.name("abc"), FileKey::from_bytes([7; 32]).name("abc"));
         assert_ne!(key.name("abc"), FileKey::from_bytes([8; 32]).name("abc"));
         assert!(!key.name("abc").contains("abc"));

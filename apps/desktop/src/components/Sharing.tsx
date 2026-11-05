@@ -1214,7 +1214,9 @@ function NewShare({
           name for them. They see this share only by the name you write{name.trim() ? `: “${name.trim()}”` : ''}.
           {scope.include.some((s) => s.unconfirmed)
             ? ' You chose to send photos the library matches before you confirm them: a mistaken match goes too.'
-            : ''}
+            : ''}{' '}
+          In some places — France, Germany, Quebec among them — showing photos of someone to others needs their
+          consent; ask them if you are not sure.
         </p>
       ) : null}
       {scope.include.some((s) => s.vault !== undefined) ? (

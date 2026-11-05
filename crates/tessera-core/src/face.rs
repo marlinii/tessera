@@ -168,12 +168,87 @@ pub fn consent_version() -> String {
     blake3::hash(CONSENT_TEXT.as_bytes()).to_hex()[..16].to_string()
 }
 
-/// Whether faces are on in this library: always, unless the owner turned
-/// them off. Everything faces do on this computer — finding faces, naming
-/// people, suggestions on the owner's screen, saying whose a hub is —
-/// needs nothing more.
+/// Where the library's owner lives, as asked once: the law that decides
+/// whether faces may start by themselves.
+pub mod region {
+    /// Illinois: BIPA, with no exception for personal photos.
+    pub const ILLINOIS: &str = "us-il";
+    /// Every answer the owner can give.
+    pub const ALL: &[&str] = &["us-il", "us-tx", "us-wa", "us", "eu", "ca-qc", "other"];
+
+    /// Whether faces there wait for the owner to take on getting the
+    /// consent of the people in their photos.
+    pub fn needs_responsibility(region: &str) -> bool {
+        region == ILLINOIS
+    }
+}
+
+/// What still stands between faces and running here, if anything: the
+/// owner has not said where they live (`"region"`), or lives where the law
+/// needs each person's consent and has not taken that on (`"illinois"`).
+pub fn faces_wait_for<S: FaceStore + ?Sized>(store: &S) -> Result<Option<&'static str>> {
+    match store.owner_region()? {
+        None => Ok(Some("region")),
+        Some(r) if region::needs_responsibility(&r) && store.faces_responsibility()?.is_none() => {
+            Ok(Some("illinois"))
+        }
+        Some(_) => Ok(None),
+    }
+}
+
+/// Whether faces are on in this library: unless the owner turned them off,
+/// or lives where faces wait for them to take on the consent of the people
+/// in their photos and they have not. Everything faces do on this computer
+/// — naming people, suggestions on the owner's screen, saying whose a hub
+/// is — needs nothing more. (Finding new faces also waits to know where the
+/// owner lives; see [`faces_wait_for`].)
 pub fn faces_on<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
-    Ok(store.faces_turned_off()?.is_none())
+    if store.faces_turned_off()?.is_some() {
+        return Ok(false);
+    }
+    Ok(faces_wait_for(store)? != Some("illinois"))
+}
+
+/// The owner's statement, where the law needs each person's consent, that
+/// getting it is theirs to do — with the wording they confirmed, and when.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct FacesResponsibility {
+    pub version: String,
+    pub at: crate::model::Timestamp,
+}
+
+/// What the owner confirms in Illinois before faces start (see
+/// `docs/faces-illinois.md`).
+pub const RESPONSIBILITY_TEXT: &str = include_str!("../../../docs/faces-illinois.md");
+
+/// The version of [`RESPONSIBILITY_TEXT`].
+pub fn responsibility_version() -> String {
+    blake3::hash(RESPONSIBILITY_TEXT.as_bytes()).to_hex()[..16].to_string()
+}
+
+/// The written policy on keeping and destroying face data, as published
+/// (`docs/biometric-policy.md`).
+pub const BIOMETRIC_POLICY: &str = include_str!("../../../docs/biometric-policy.md");
+
+/// How long templates of people the owner never named are kept, in years,
+/// unless the owner chooses otherwise.
+pub const DEFAULT_RETENTION_YEARS: u32 = 3;
+
+/// One entry in the record of face data destroyed: when, why, how much.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct FaceDestruction {
+    pub at: crate::model::Timestamp,
+    /// `"schedule"`, `"person"` or `"faces_off"`.
+    pub reason: String,
+    pub templates: u64,
+    pub people: u64,
+}
+
+/// What forgetting one person destroyed.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+pub struct PersonForgotten {
+    pub templates: u64,
+    pub anchors: u64,
 }
 
 /// Whether what the face layer knows may be put to use beyond this
@@ -394,6 +469,38 @@ pub trait FaceStore {
 
     /// Turn faces back on after the owner turned them off.
     fn turn_faces_on(&self) -> Result<()>;
+
+    /// Where the owner said they live, once they have (see [`region`]).
+    fn owner_region(&self) -> Result<Option<String>>;
+
+    /// Record where the owner lives.
+    fn set_owner_region(&self, region: &str) -> Result<()>;
+
+    /// The owner's statement that the consent of the people in their photos
+    /// is theirs to get, where the law needs it.
+    fn faces_responsibility(&self) -> Result<Option<FacesResponsibility>>;
+
+    /// Record that statement, to wording `version`.
+    fn record_faces_responsibility(&self, version: &str) -> Result<FacesResponsibility>;
+
+    /// How many years templates of people never named are kept.
+    fn retention_years(&self) -> Result<u32>;
+
+    /// Set it: 1 or 3.
+    fn set_retention_years(&self, years: u32) -> Result<()>;
+
+    /// Destroy the faces of people the owner never named, last found
+    /// before `before`: their templates and positions go, the photos stay
+    /// scanned so they are not found again, and the record says how many.
+    fn expire_unnamed_faces(&self, before: crate::model::Timestamp) -> Result<u64>;
+
+    /// Forget one person completely — their faces and templates, their
+    /// name, their key, which hubs are theirs, the corrections that named
+    /// them, and what agents asked about them — and record it.
+    fn forget_person(&self, cluster_id: i64) -> Result<PersonForgotten>;
+
+    /// The record of face data destroyed, newest first.
+    fn face_destructions(&self, limit: usize) -> Result<Vec<FaceDestruction>>;
 
     /// Turn faces off and destroy everything the face pass made: every face
     /// and identity vector, every scan marker, every name given to a person

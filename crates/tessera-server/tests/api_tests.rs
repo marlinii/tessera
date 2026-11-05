@@ -2634,8 +2634,24 @@ async fn faces_are_on_without_asking_and_off_stays_off() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
-    // The daemon starts: faces load with it, unasked.
+    // The daemon starts: faces wait only to know where the owner lives —
+    // the law there decides whether they may start by themselves.
     tessera_server::faces::resume(&state);
+    let (_, j) = call(Request::get("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(j["paused"], "region");
+    assert!(state.face_detector().is_none());
+    let (status, _) = call(json_post(
+        "/api/faces/region",
+        r#"{"region":"nowhere"}"#.into(),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = call(json_post(
+        "/api/faces/region",
+        r#"{"region":"us-tx"}"#.into(),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK);
     for _ in 0..100 {
         if state.face_detector().is_some() {
             break;
@@ -3067,6 +3083,7 @@ async fn the_face_layer_is_guarded_at_the_door() {
     store.assign_cluster(tessera_core::FaceId(face), 1).unwrap();
     store.name_person(1, "Al").unwrap();
     // Agreed once, to words since changed: the agreement still stands.
+    store.set_owner_region("other").unwrap();
     store.record_face_consent("an older wording").unwrap();
     assert!(tessera_core::may_share_people(store.as_ref()).unwrap());
     // No detector this build: what is kept must still be deletable.
@@ -3184,6 +3201,7 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
     let keys = Arc::new(MemoryKeyring::default());
     let daemon = |keys: Arc<MemoryKeyring>| {
         let store = Arc::new(SqliteStore::open(&db).unwrap());
+        store.set_owner_region("other").unwrap();
         let state = AppState::new(
             store.clone(),
             thumbs(),
@@ -3360,4 +3378,184 @@ async fn the_owner_sets_a_photos_tier_and_takes_it_back() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
+
+/// Where the owner lives decides whether faces start by themselves: in
+/// Illinois they wait until the owner confirms the consent of the people in
+/// their photos is theirs to get. People never named are destroyed on
+/// schedule; a person is forgotten whole at the owner's word, or exported
+/// without a template; and the record of what was destroyed — dates and
+/// counts, no names — outlives turning faces off.
+#[tokio::test]
+async fn faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule() {
+    let dir = tempfile::tempdir().unwrap();
+    for (shade, name) in [
+        (60u8, "a (face-al).png"),
+        (120u8, "b (face-al) (face-bo).png"),
+    ] {
+        image::RgbImage::from_pixel(8, 8, image::Rgb([shade, shade, shade]))
+            .save(dir.path().join(name))
+            .unwrap();
+    }
+    let store = Arc::new(SqliteStore::open_in_memory().unwrap());
+    let keys = Arc::new(tessera_server::keychain::MemoryKeyring::default());
+    let state = AppState::new(
+        store.clone(),
+        thumbs(),
+        embedder(),
+        captioner(),
+        ocr(),
+        objects(),
+    )
+    .with_face_loader(Arc::new(|| {
+        let d: Arc<dyn tessera_server::FaceDetector + Send + Sync> =
+            Arc::new(tessera_server::MockFaceDetector::new());
+        Ok(d)
+    }))
+    .with_face_keyring(keys.clone());
+    let mut rx = state.events.subscribe();
+    state.start_enrichment();
+    let router = app(state.clone());
+    let call = |req: Request<Body>| {
+        let router = router.clone();
+        async move {
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let disposition = resp
+                .headers()
+                .get("content-disposition")
+                .map(|v| v.to_str().unwrap().to_string());
+            let body = body_json(resp).await;
+            (status, body, disposition)
+        }
+    };
+    let post = |uri: &str, body: String| {
+        Request::post(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap()
+    };
+
+    // Illinois: off, and nothing turns them on but the owner taking on the
+    // consent of the people in their photos.
+    let (_, j, _) = call(post("/api/faces/region", r#"{"region":"us-il"}"#.into())).await;
+    assert_eq!(j["paused"], "illinois");
+    assert!(j["responsibility_text"]
+        .as_str()
+        .unwrap()
+        .contains("Biometric Information Privacy Act"));
+    assert!(j["policy"]
+        .as_str()
+        .unwrap()
+        .contains("How long it is kept"));
+    assert!(!tessera_core::faces_on(store.as_ref()).unwrap());
+    let (status, _, _) = call(Request::post("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = call(post(
+        "/api/faces/responsible",
+        r#"{"version":"old"}"#.into(),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(state.face_detector().is_none());
+    let version = j["responsibility_version"].as_str().unwrap().to_string();
+    let (status, j, _) = call(post(
+        "/api/faces/responsible",
+        format!(r#"{{"version":"{version}"}}"#),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(j["responsible"]["version"], version.as_str());
+    for _ in 0..100 {
+        if state.face_detector().is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(state.face_detector().is_some());
+    call(post(
+        "/api/scan",
+        serde_json::json!({ "path": dir.path().to_string_lossy() }).to_string(),
+    ))
+    .await;
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv())
+            .await
+            .expect("faces within 10s")
+            .expect("channel open");
+        if let ServerEvent::FacesComplete { faces, .. } = ev {
+            if faces > 0 {
+                break;
+            }
+        }
+    }
+    assert_eq!(store.face_count().unwrap(), 3);
+    let clusters: Vec<i64> = store
+        .list_people()
+        .unwrap()
+        .iter()
+        .map(|p| p.cluster_id)
+        .collect();
+    let al = *clusters
+        .iter()
+        .find(|c| store.person_faces(**c).unwrap().len() == 2)
+        .unwrap();
+    store.name_person(al, "Al").unwrap();
+
+    // Exported for them: their name and photos — never a template, never
+    // where the face is.
+    let (status, export, disposition) = call(
+        Request::get(format!("/api/people/{al}/export"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.unwrap().starts_with("attachment"));
+    assert_eq!(export["name"], "Al");
+    assert_eq!(export["photos"].as_array().unwrap().len(), 2);
+    let text = export.to_string();
+    assert!(!text.contains("bbox") && !text.contains("embedding"));
+
+    // The schedule: Bo was never named, so once the retention period has
+    // passed since he was last found, his face goes; Al stays.
+    let later = tessera_core::Timestamp(tessera_core::Timestamp::now().0 + 86_400_000);
+    assert_eq!(store.expire_unnamed_faces(later).unwrap(), 1);
+    assert_eq!(store.face_count().unwrap(), 2);
+    // A retention of a year runs it now too — and finds nothing more due.
+    let (_, j, _) = call(post("/api/faces/retention", r#"{"years":1}"#.into())).await;
+    assert_eq!(j["retention_years"], 1);
+    assert_eq!(j["expired"], 0);
+    let (status, _, _) = call(post("/api/faces/retention", r#"{"years":7}"#.into())).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Forgotten at the owner's word: every face, the name, and the record
+    // says so.
+    let (status, j, _) = call(post(&format!("/api/people/{al}/forget"), String::new())).await;
+    assert_eq!(status, StatusCode::OK, "{j}");
+    assert_eq!(j["forgotten"]["templates"], 2);
+    assert_eq!(store.face_count().unwrap(), 0);
+    assert!(store.named_people().unwrap().is_empty());
+
+    // Faces off: the statement goes with everything else; the record of
+    // what was destroyed stays — and names no one.
+    call(Request::delete("/api/faces").body(Body::empty()).unwrap()).await;
+    assert!(store.faces_responsibility().unwrap().is_none());
+    let (_, j, _) = call(Request::get("/api/faces").body(Body::empty()).unwrap()).await;
+    let reasons: Vec<&str> = j["destroyed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        reasons,
+        ["person", "schedule"],
+        "faces off had nothing left to destroy"
+    );
+    assert!(!j["destroyed"].to_string().contains("Al"));
+    // And in Illinois, on again means taking it on again.
+    let (status, _, _) = call(Request::post("/api/faces").body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

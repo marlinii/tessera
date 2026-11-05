@@ -41,7 +41,8 @@ import { EditDraft } from './components/EditDraft';
 import { Graph } from './components/Graph';
 import { Circles } from './components/Circles';
 import { You } from './components/You';
-import { Faces } from './components/Faces';
+import { Faces, FacesReminder } from './components/Faces';
+import { ForgetPerson } from './components/ForgetPerson';
 import { Security, WordsReminder } from './components/Security';
 import { PersonFaces } from './components/PersonFaces';
 
@@ -896,6 +897,7 @@ export default function App() {
         />
         <main className="content">
           {view.kind === 'security' ? null : <WordsReminder />}
+          {view.kind === 'faces' ? null : <FacesReminder />}
           <h2 className="viewtitle">{heading}</h2>
           {view.kind === 'event' && view.rollup ? (
             <p className="event-summary">{view.rollup.summary_text}</p>
@@ -962,6 +964,14 @@ export default function App() {
                 loadPeople();
                 openPersonById(view.person.cluster_id);
               }}
+            />
+          ) : null}
+          {view.kind === 'person' ? (
+            <ForgetPerson
+              key={`forget-${view.person.cluster_id}`}
+              cluster={view.person.cluster_id}
+              name={view.person.display_name}
+              onForgotten={loadPeople}
             />
           ) : null}
           {view.kind === 'together' ? (

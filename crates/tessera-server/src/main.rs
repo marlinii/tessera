@@ -172,23 +172,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let encrypted = store.encrypted();
     let thumbs = ThumbnailCache::new(thumb_dir, 384).with_key(store.file_key());
-    let state = AppState::new(
-        store,
-        thumbs.clone(),
-        embedder,
-        captioner,
-        ocr,
-        objects,
-    )
-    // Drafts and committed edits live with the library, never in the owner's
-    // photo folders (spec §8.3).
-    .with_workshop(library_root.join("tessera-edits"))
-    // So do photographs rescued from screenshots (spec §10.4).
-    .with_rescued(library_root.join("rescued"))
-    // Face templates are sealed under a key kept in the system keychain —
-    // or the key file the owner named — never in the library (Design Law 7).
-    .with_face_keyring(tessera_server::keychain::configured_faces())
-    .with_library(encrypted.then(|| library_keys.place()), library_note);
+    let state = AppState::new(store, thumbs.clone(), embedder, captioner, ocr, objects)
+        // Drafts and committed edits live with the library, never in the owner's
+        // photo folders (spec §8.3).
+        .with_workshop(library_root.join("tessera-edits"))
+        // So do photographs rescued from screenshots (spec §10.4).
+        .with_rescued(library_root.join("rescued"))
+        // Face templates are sealed under a key kept in the system keychain —
+        // or the key file the owner named — never in the library (Design Law 7).
+        .with_face_keyring(tessera_server::keychain::configured_faces())
+        .with_library(encrypted.then(|| library_keys.place()), library_note);
 
     // Thumbnails made before the library was encrypted are sealed now, in
     // the background.
@@ -196,7 +189,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::spawn(move || match thumbs.seal_earlier() {
             Ok(0) => {}
             Ok(n) => eprintln!("  sealed {n} thumbnail(s) made before the library was encrypted"),
-            Err(e) => eprintln!("  could not seal earlier thumbnails ({e}); trying again next start"),
+            Err(e) => {
+                eprintln!("  could not seal earlier thumbnails ({e}); trying again next start")
+            }
         });
     }
     // What was deleted goes from the write-ahead log too, every few
@@ -259,6 +254,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // the first pass runs, because "0 photos have text" means two completely
     // different things depending on the answer.
     tessera_server::faces::resume(&state);
+    // Templates of people never named are destroyed on schedule.
+    tessera_server::faces::keep_schedule(&state);
     tessera_server::providers::report(&state);
     tessera_server::providers::adopt(&state);
 

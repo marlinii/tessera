@@ -86,7 +86,11 @@ pub async fn wait_for_words(
     )
     .with_graceful_shutdown(async move { done.notified().await })
     .await?;
-    let opened = state.opened.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let opened = state
+        .opened
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
     opened.ok_or_else(|| std::io::Error::other("stopped before the library was unlocked"))
 }
 
