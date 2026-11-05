@@ -129,6 +129,7 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::share_api::routes())
         .merge(crate::stories::routes())
         .merge(crate::faces::routes())
+        .merge(crate::security::routes())
         .merge(crate::people::routes())
         .merge(crate::rescue::routes())
         .merge(crate::suggestions::routes())
@@ -818,8 +819,8 @@ async fn photo_thumb(
             return Ok(None);
         }
         let original = std::path::Path::new(&photo.file_path);
-        let result = match thumbs.ensure_from_file(&photo.content_hash, original) {
-            Ok(thumb) => (std::fs::read(&thumb)?, "image/jpeg".to_string()),
+        let result = match thumbs.jpeg_from_file(&photo.content_hash, original) {
+            Ok(thumb) => (thumb, "image/jpeg".to_string()),
             Err(_) => (std::fs::read(original)?, photo.mime),
         };
         Ok(Some(result))

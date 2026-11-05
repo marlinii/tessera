@@ -1305,6 +1305,30 @@ the face-key restart test (now starting faces unasked), the store's
 `turning_faces_off_destroys_every_face_and_name_and_stays_off`, and the
 agent, share, space and anchoring tests under the new gates.
 
+### 62. Everything at rest as protected as faces — done
+
+The owner's rule: all data as secure as face data. The library database is
+encrypted whole (SQLCipher, bundled with a vendored OpenSSL), thumbnails are
+sealed and namelessly named, the hub key moves into the database, every delete
+overwrites (`secure_delete`), the log is emptied every five minutes, and every
+model is fingerprint-checked. The key is the owner's 24 recovery words, chosen
+(option 1 of three) so they open any backup ever made: the key never changes.
+A library whose key is not here starts locked and opens with the words; one
+whose keychain cannot keep a key stays unencrypted and says so rather than
+lock its owner out. See `docs/security.md`, including what it does not cover
+yet — photo files Tessera stores itself (received, mirrored, rescued, edits).
+
+Tests: `library::tests` (a new library encrypted and a backup restored
+elsewhere with its words; a library from before encrypted whole with search
+intact and its file overwritten; no keychain → unencrypted, then encrypted;
+an encryption cut short finished or redone), the words parsed however typed
+and a swap caught, sealed files and thumbnails, fingerprints. End to end on a
+release build: a library from the previous build encrypted on start (header
+random, its names gone from the bytes, ten thumbnails sealed, the hub's
+identity kept), then a copy restored into an empty folder with an empty
+keychain — locked, unlocked in the app with the words typed in capitals, the
+name given before the backup there.
+
 ## Next, from this round
 
 - **Phase 5.** Studio, provenance (C2PA), federated MCP passthrough and the

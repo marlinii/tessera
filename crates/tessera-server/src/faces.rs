@@ -47,7 +47,7 @@ fn unseal(st: &AppState) -> Result<Option<String>, String> {
     let store = st.store.as_ref();
     let id = store.face_key_id().map_err(|e| e.to_string())?;
     let mut note = None;
-    if let Some(key) = keys.load(&id)? {
+    if let Some(key) = keys.load_face_key(&id)? {
         match store.install_face_key(key) {
             Ok(_) => return Ok(None),
             Err(_) => {
@@ -64,10 +64,10 @@ fn unseal(st: &AppState) -> Result<Option<String>, String> {
         store.face_templates_lost().map_err(|e| e.to_string())?;
     }
     let key = tessera_store::FaceKey::generate().map_err(|e| e.to_string())?;
-    keys.keep(&id, &key)?;
+    keys.keep_face_key(&id, &key)?;
     // Read back: a keychain that took it but cannot give it back would
     // seal templates nobody could open at the next start.
-    match keys.load(&id)? {
+    match keys.load_face_key(&id)? {
         Some(kept) if kept.to_hex().as_str() == key.to_hex().as_str() => {}
         _ => return Err(format!("{} did not keep the face key", keys.place())),
     }

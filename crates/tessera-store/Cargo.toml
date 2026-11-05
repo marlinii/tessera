@@ -16,6 +16,13 @@ serde_json.workspace = true
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 getrandom = "0.3"
 zeroize = "1"
+# The library key, as the recovery words the owner writes down.
+bip39 = { version = "2", default-features = false, features = ["std"] }
+blake3 = "1"
+# Keys live in the system keychain: Keychain on macOS, Credential Manager on
+# Windows, the Secret Service (GNOME Keyring, KWallet) on Linux — spoken in
+# pure Rust, so no C library is needed.
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 
 [dev-dependencies]
 tempfile = "3"

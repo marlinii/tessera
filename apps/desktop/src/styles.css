@@ -2729,3 +2729,64 @@ button.danger {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* The library's encryption (Security). */
+.security-banner {
+  border: 1px solid color-mix(in srgb, var(--accent-2) 45%, var(--line));
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+
+.security-banner.warn {
+  border-color: color-mix(in srgb, #f0b35b 55%, var(--line));
+}
+
+.security {
+  max-width: 680px;
+}
+
+.security-words {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.security-words h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+ol.words {
+  columns: 4;
+  column-gap: 16px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  padding-left: 28px;
+  margin: 12px 0;
+}
+
+@media (max-width: 640px) {
+  ol.words {
+    columns: 2;
+  }
+}
+
+.words-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 12px;
+}
+
+.words-check input {
+  width: 9em;
+}
+
+.signin textarea {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

@@ -16,11 +16,13 @@ mod passes;
 mod people;
 pub mod providers;
 mod relay_sync;
+mod security;
 mod rescue;
 mod share_api;
 mod state;
 mod stories;
 mod suggestions;
+pub mod unlock;
 mod watch;
 mod workshop;
 

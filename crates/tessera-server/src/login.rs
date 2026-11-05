@@ -384,6 +384,14 @@ pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> 
     let Some(login) = st.login.as_ref() else {
         return next.run(req).await;
     };
+    if let Some(refused) = admit(login, &mut req) {
+        return refused;
+    }
+    next.run(req).await
+}
+
+/// Let `req` through `login`'s lock — `None` — or say why not.
+pub(crate) fn admit(login: &Login, req: &mut Request) -> Option<Response> {
     if login.same_user() {
         let peer = req.extensions().get::<ConnectInfo<Peer>>().map(|c| c.0);
         #[cfg(target_os = "linux")]
@@ -393,10 +401,10 @@ pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> 
         #[cfg(not(target_os = "linux"))]
         let mine = peer.is_some();
         if !mine {
-            return refuse(
+            return Some(refuse(
                 StatusCode::FORBIDDEN,
                 "this library belongs to another account on this computer",
-            );
+            ));
         }
     }
     let path = req.uri().path();
@@ -404,23 +412,26 @@ pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> 
         let mcp = path == "/mcp" || path.starts_with("/mcp/");
         match login.who(req.headers()) {
             None => {
-                return refuse(
+                return Some(refuse(
                     StatusCode::UNAUTHORIZED,
                     "sign in: open Tessera from its menu, or run `tessera open`",
-                )
+                ))
             }
             // The rest of the API is the owner's own screen, with no
             // grants of its own: an agent's way in is MCP, where every
             // grant holds.
             Some(Who::Agent(_)) if !mcp => {
-                return refuse(StatusCode::FORBIDDEN, "an agent's sign-in opens /mcp only");
+                return Some(refuse(
+                    StatusCode::FORBIDDEN,
+                    "an agent's sign-in opens /mcp only",
+                ));
             }
             Some(who) => {
                 req.extensions_mut().insert(SignedInAs(who));
             }
         }
     }
-    next.run(req).await
+    None
 }
 
 #[derive(Deserialize)]
@@ -435,9 +446,14 @@ pub(crate) struct SignIn {
 
 /// Sign the browser in: a one-time code, or the token, for a cookie.
 pub(crate) async fn sign_in(State(st): State<AppState>, Json(req): Json<SignIn>) -> Response {
-    let Some(login) = st.login.as_ref() else {
-        return Json(json!({ "signed_in": true })).into_response();
-    };
+    match st.login.as_ref() {
+        Some(login) => sign_in_with(login, req),
+        None => Json(json!({ "signed_in": true })).into_response(),
+    }
+}
+
+/// Sign the browser in to `login`.
+pub(crate) fn sign_in_with(login: &Login, req: SignIn) -> Response {
     let ok = match (&req.code, &req.token) {
         (Some(code), _) => login.redeem(code.trim()),
         (None, Some(token)) => same(token.trim(), &login.0.token),

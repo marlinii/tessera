@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use tessera_core::SourceStore;
 use tessera_server::{app_with_ui, AppState, ThumbnailCache};
-use tessera_store::SqliteStore;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -40,7 +39,57 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .cloned()
         .unwrap_or_else(|| "127.0.0.1:4321".to_string());
 
-    let store = Arc::new(SqliteStore::open(&db)?);
+    let library_root = std::path::Path::new(&db)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+    let ui = if no_ui {
+        None
+    } else {
+        ui_override.map(std::path::PathBuf::from).or_else(find_ui)
+    };
+
+    // Only the owner, signed in, uses the API: the token beside the
+    // database, a one-time code for the browser, and no other account on
+    // this computer at all. Ready before the library opens, so a locked
+    // one is unlocked by its owner alone.
+    let port = addr
+        .rsplit_once(':')
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+        .unwrap_or(4321);
+    let login = tessera_server::login::Login::open(&library_root, port)?;
+
+    // The library is encrypted under a key the keychain keeps; one whose
+    // key is not here waits, locked, for its recovery words.
+    let library_keys = tessera_server::keychain::configured_library();
+    let (store, library_note) =
+        match tessera_store::open_library(std::path::Path::new(&db), library_keys.as_ref())? {
+            tessera_store::Opened::Open { store, note } => (store, note),
+            tessera_store::Opened::Locked { why } => {
+                eprintln!("the library is locked: {why}");
+                eprintln!(
+                    "  sign in with `tessera open`, or at http://{addr}/login#<the code in {}>, \
+                     and type its recovery words",
+                    library_root.join("login.code").display()
+                );
+                let unlocked = tessera_server::unlock::wait_for_words(
+                    &addr,
+                    std::path::PathBuf::from(&db),
+                    library_keys.clone(),
+                    login.clone(),
+                    ui.clone(),
+                    why,
+                )
+                .await?;
+                eprintln!("unlocked with its recovery words");
+                (unlocked.store, unlocked.note)
+            }
+        };
+    if let Some(note) = &library_note {
+        eprintln!("  {note}");
+    }
+    let store = Arc::new(store);
     let thumb_dir = std::path::Path::new(&db)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -121,15 +170,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> =
         Arc::new(tessera_ai::MockObjectDetector::new());
 
-    let library_root = std::path::Path::new(&db)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| std::path::Path::new("."))
-        .to_path_buf();
-
+    let encrypted = store.encrypted();
+    let thumbs = ThumbnailCache::new(thumb_dir, 384).with_key(store.file_key());
     let state = AppState::new(
         store,
-        ThumbnailCache::new(thumb_dir, 384),
+        thumbs.clone(),
         embedder,
         captioner,
         ocr,
@@ -142,16 +187,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .with_rescued(library_root.join("rescued"))
     // Face templates are sealed under a key kept in the system keychain —
     // or the key file the owner named — never in the library (Design Law 7).
-    .with_face_keyring(tessera_server::keychain::configured());
+    .with_face_keyring(tessera_server::keychain::configured_faces())
+    .with_library(encrypted.then(|| library_keys.place()), library_note);
 
-    // Only the owner, signed in, uses the API: the token beside the
-    // database, a one-time code for the browser, and no other account on
-    // this computer at all.
-    let port = addr
-        .rsplit_once(':')
-        .and_then(|(_, p)| p.parse::<u16>().ok())
-        .unwrap_or(4321);
-    let login = tessera_server::login::Login::open(&library_root, port)?;
+    // Thumbnails made before the library was encrypted are sealed now, in
+    // the background.
+    if thumbs.sealed() {
+        std::thread::spawn(move || match thumbs.seal_earlier() {
+            Ok(0) => {}
+            Ok(n) => eprintln!("  sealed {n} thumbnail(s) made before the library was encrypted"),
+            Err(e) => eprintln!("  could not seal earlier thumbnails ({e}); trying again next start"),
+        });
+    }
+    // What was deleted goes from the write-ahead log too, every few
+    // minutes — not only from the database (secure delete does that).
+    {
+        let store = state.store.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(std::time::Duration::from_secs(300));
+            loop {
+                every.tick().await;
+                let s = store.clone();
+                let _ = tokio::task::spawn_blocking(move || s.checkpoint()).await;
+            }
+        });
+    }
+
     login.know_agents(
         state
             .store
@@ -260,12 +321,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Err(e) => eprintln!("sharing unavailable ({e}); everything else works"),
     }
-
-    let ui = if no_ui {
-        None
-    } else {
-        ui_override.map(std::path::PathBuf::from).or_else(find_ui)
-    };
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     match &ui {

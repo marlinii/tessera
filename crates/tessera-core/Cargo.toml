@@ -13,3 +13,7 @@ serde.workspace = true
 serde_json.workspace = true
 # The consent text's version is its hash (Design Law 7).
 blake3 = "1"
+# Files the library makes are sealed at rest under the library key.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+getrandom = "0.3"
+zeroize = "1"

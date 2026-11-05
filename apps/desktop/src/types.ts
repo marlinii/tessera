@@ -872,3 +872,17 @@ export interface Suggestion {
   /** Read from the face layer. */
   from_faces: boolean;
 }
+
+/** The library's encryption, as the Security screen shows it. */
+export interface SecurityStatus {
+  /** The database is encrypted under the library key. */
+  encrypted: boolean;
+  /** Where the library key is kept, when encrypted. */
+  key_place: string | null;
+  /** What opening the library had to say: just encrypted, or why it could not be. */
+  note: string | null;
+  /** When the owner confirmed they wrote the recovery words down. */
+  words_confirmed: number | null;
+  thumbnails_sealed: boolean;
+  face_key_place: string | null;
+}

@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
+import { Unlock } from './Security';
+
 const BASE: string = import.meta.env.VITE_TESSERA_API ?? '';
 
 /** Said whenever any request comes back "not signed in". */
@@ -24,7 +26,7 @@ async function signIn(body: { code: string } | { token: string }): Promise<boole
   return res.ok;
 }
 
-type State = 'checking' | 'in' | 'out';
+type State = 'checking' | 'in' | 'out' | 'locked';
 
 /**
  * The lock in front of the app (see the daemon's `login`). A library opens
@@ -37,6 +39,7 @@ export function SignIn({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>('checking');
   const [note, setNote] = useState<string | null>(null);
   const [token, setToken] = useState('');
+  const [why, setWhy] = useState<string | null>(null);
 
   useEffect(() => {
     const out = (): void => setState('out');
@@ -47,13 +50,27 @@ export function SignIn({ children }: { children: ReactNode }) {
         // Out of the address bar and the history before anything else.
         window.history.replaceState(null, '', '/');
         if (code && (await signIn({ code }))) {
-          setState('in');
+          await session();
           return;
         }
         setNote('That sign-in link was used already. Open Tessera again to get a new one.');
       }
+      await session();
+    };
+    // Signed in — and the library open, or locked until its words are typed.
+    const session = async (): Promise<void> => {
       const res = await plainFetch(`${BASE}/api/session`);
-      setState(res.ok ? 'in' : 'out');
+      if (!res.ok) {
+        setState('out');
+        return;
+      }
+      const body = (await res.json().catch(() => ({}))) as { locked?: boolean; why?: string };
+      if (body.locked) {
+        setWhy(body.why ?? null);
+        setState('locked');
+      } else {
+        setState('in');
+      }
     };
     start().catch(() => setState('out'));
     return () => window.removeEventListener(SIGNED_OUT, out);
@@ -61,6 +78,7 @@ export function SignIn({ children }: { children: ReactNode }) {
 
   if (state === 'checking') return null;
   if (state === 'in') return <>{children}</>;
+  if (state === 'locked') return <Unlock why={why} />;
   return (
     <main className="signin">
       <h1>Tessera is locked</h1>

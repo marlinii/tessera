@@ -14,6 +14,9 @@ mod edit;
 mod faces;
 mod insight;
 mod jobs;
+pub mod keychain;
+pub mod library;
+pub mod library_key;
 mod migrations;
 mod ocr;
 mod policy;
@@ -28,5 +31,7 @@ mod tags;
 mod vault;
 mod vectors;
 
+pub use library::{open_library, unlock_library, Opened};
+pub use library_key::LibrarySecret;
 pub use seal::FaceKey;
 pub use sqlite::SqliteStore;

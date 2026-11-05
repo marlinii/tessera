@@ -122,10 +122,7 @@ async fn own_page(
         for (hash, photo) in files {
             let path = std::path::Path::new(&photo.file_path);
             // A picture that cannot be made is left blank, not the page.
-            if let Ok(bytes) = thumbs
-                .ensure_from_file(&photo.content_hash, path)
-                .and_then(|t| Ok(std::fs::read(t)?))
-            {
+            if let Ok(bytes) = thumbs.jpeg_from_file(&photo.content_hash, path) {
                 out.insert(
                     hash,
                     Picture {

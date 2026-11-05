@@ -651,13 +651,12 @@ fn fetch<S: ShareLibrary>(
             _ => "this share carries previews only",
         }));
     }
-    let path = match size {
+    let bytes = match size {
         Size::Thumb => places
             .thumbs
-            .ensure_from_file(&hash, Path::new(&found.file_path))?,
-        Size::Full => PathBuf::from(&found.file_path),
+            .jpeg_from_file(&hash, Path::new(&found.file_path))?,
+        Size::Full => std::fs::read(PathBuf::from(&found.file_path))?,
     };
-    let bytes = std::fs::read(&path)?;
     let mime = match size {
         Size::Thumb => "image/jpeg".to_string(),
         Size::Full => found.mime.clone(),

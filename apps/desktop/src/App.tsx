@@ -42,6 +42,7 @@ import { Graph } from './components/Graph';
 import { Circles } from './components/Circles';
 import { You } from './components/You';
 import { Faces } from './components/Faces';
+import { Security, WordsReminder } from './components/Security';
 import { PersonFaces } from './components/PersonFaces';
 
 type View =
@@ -57,6 +58,7 @@ type View =
   // The library read back as a life in numbers (spec §10.6).
   | { kind: 'you' }
   | { kind: 'faces' }
+  | { kind: 'security' }
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
@@ -441,6 +443,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'faces' });
           break;
+        case 'security':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'security' });
+          break;
         case 'together': {
           const { a, b } = route;
           setPhotos([]);
@@ -748,6 +755,8 @@ export default function App() {
         return 'You, in numbers';
       case 'faces':
         return 'Faces';
+      case 'security':
+        return 'Security';
       case 'together': {
         const name = (id: number): string =>
           people.find((p) => p.cluster_id === id)?.display_name ?? `Person ${id}`;
@@ -886,6 +895,7 @@ export default function App() {
           onSearch={setQueryInput}
         />
         <main className="content">
+          {view.kind === 'security' ? null : <WordsReminder />}
           <h2 className="viewtitle">{heading}</h2>
           {view.kind === 'event' && view.rollup ? (
             <p className="event-summary">{view.rollup.summary_text}</p>
@@ -1022,6 +1032,8 @@ export default function App() {
             <You />
           ) : view.kind === 'faces' ? (
             <Faces onChanged={loadPeople} />
+          ) : view.kind === 'security' ? (
+            <Security />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (

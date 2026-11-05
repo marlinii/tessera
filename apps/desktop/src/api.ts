@@ -11,6 +11,7 @@ import type {
   EnrichmentStatus,
   Entity,
   FacesStatus,
+  SecurityStatus,
   Gem,
   GrantInfo,
   MemoryLevel,
@@ -241,6 +242,10 @@ export const api = {
   circles: (): Promise<Circles> => getJson('/api/circles'),
   you: (): Promise<YouStats> => getJson('/api/you'),
   faces: (): Promise<FacesStatus> => getJson('/api/faces'),
+  security: (): Promise<SecurityStatus> => getJson('/api/security'),
+  recoveryWords: (): Promise<{ words: string[]; check: number[] }> => getJson('/api/security/words'),
+  confirmWords: (answers: Record<number, string>): Promise<SecurityStatus> =>
+    sendJson('POST', '/api/security/words/confirmed', { answers }),
   facesOn: (): Promise<FacesStatus> => sendJson('POST', '/api/faces'),
   facesAgree: (version: string): Promise<FacesStatus> =>
     sendJson('POST', '/api/faces/consent', { version }),

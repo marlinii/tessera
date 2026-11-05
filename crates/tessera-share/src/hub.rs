@@ -59,6 +59,31 @@ pub fn load_or_create_key(path: &Path) -> Result<SecretKey, ShareError> {
     Ok(tessera_relay::load_or_create_key(path)?)
 }
 
+/// A hub key from its 32 bytes, as hex — how the library keeps it, inside
+/// its encrypted database.
+pub fn key_from_hex(hex: &str) -> Result<SecretKey, ShareError> {
+    let hex = hex.trim();
+    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ShareError::Invalid("a hub key is 64 hex digits".into()));
+    }
+    let mut bytes = [0u8; 32];
+    for (i, b) in bytes.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
+            .map_err(|e| ShareError::Invalid(e.to_string()))?;
+    }
+    Ok(SecretKey::from_bytes(&bytes))
+}
+
+/// A hub key as hex, for the library to keep.
+pub fn key_to_hex(key: &SecretKey) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(key.to_bytes().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A new hub key.
+pub fn new_key() -> SecretKey {
+    SecretKey::generate()
+}
+
 /// A share as the receiving side sees it.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct RemoteShare {

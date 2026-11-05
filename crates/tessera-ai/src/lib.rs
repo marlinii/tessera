@@ -17,6 +17,8 @@ pub mod assets;
 pub mod caption;
 pub mod embedder;
 pub mod face;
+#[cfg(any(feature = "clip", feature = "moondream", feature = "ocr", feature = "faces"))]
+pub mod fingerprint;
 pub mod objects;
 pub mod ocr;
 pub mod rescue;
