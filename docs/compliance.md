@@ -22,6 +22,35 @@ export-control lawyer check it before selling.
 | German works-council approval for tools that can monitor employees; photo GPS as field-worker tracking | Enterprise documentation |
 | EU AI Act: no workplace emotion recognition, no identifying employees in real time | Keep out of org features |
 
+## How others handle it, and what the courts have said
+
+Checked 2026-11-05.
+
+- **Cloud services switch faces off by place.** Ring's Familiar Faces is not
+  offered in Illinois, Texas, Portland (Oregon) or Quebec, and Ring is still
+  being sued (June 2026) by a visitor from Virginia whose face was scanned. A
+  location gate does not protect a company that holds the data.
+- **On-device makers leave faces on everywhere.** *G.T. v. Samsung* (7th Cir.,
+  7 Aug 2026, No. 25-1120): a company that supplies software making face
+  templates on the user's own device does not "possess" or "collect" them
+  under BIPA; that takes control over the data. *Doe (Hazlitt) v. Apple*
+  (S.D. Ill., No. 3:20-cv-00421) goes on (class certified June 2026, most of
+  Apple's bid to end it denied 30 Sept 2026) because Photos syncs to Apple's
+  servers, and encrypting it did not end Apple's control there.
+  **For Tessera: the makers must never hold or control any library's data.**
+  That means no hosted sync, backup, relay, telemetry or crash report that
+  carries it. That line, not any setting, is what keeps the makers outside
+  BIPA. It protects the makers, not the owner: BIPA's "private entity"
+  includes individuals, which is what the Illinois gate is for.
+- **Self-hosted open source** (Immich, PhotoPrism): faces on, no region
+  question; whoever runs it is responsible.
+- **Face APIs for businesses** (AWS Rekognition, Azure Face): the contract
+  makes the customer give notice and get consent. This is the model for
+  organisation mode, not per-region logic.
+- **One baseline everywhere** for privacy rights (Microsoft extended GDPR
+  rights to every user in 2018). This is the model for GPS stripping and the
+  right-to-image note.
+
 ## Before selling anything
 
 | | Status |
