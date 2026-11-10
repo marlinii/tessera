@@ -359,9 +359,32 @@ export interface CircleTie {
   years: YearCount[];
 }
 
+/**
+ * A paired hub, as the circles draw it (spec §10.3, federated mode): from
+ * what this hub knows, never asked of the other. `person` is the cluster the
+ * owner said it is — null for "no one here", absent when not said or while
+ * faces are off.
+ */
+export interface CircleHub {
+  id: number;
+  name: string;
+  paired_at: number;
+  shares: number;
+  person?: number | null;
+}
+
+/** A space and the paired hubs that are its members. */
+export interface CircleSpace {
+  id: number;
+  name: string | null;
+  members: number[];
+}
+
 export interface Circles {
   people: CirclePerson[];
   ties: CircleTie[];
+  hubs: CircleHub[];
+  spaces: CircleSpace[];
 }
 
 /** The "you" dashboard (spec §10.6). Times are unix millis. */

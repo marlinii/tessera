@@ -153,7 +153,11 @@ fn initialize() -> Value {
 
 /// Effective permission for this agent × tool: an explicit rule wins,
 /// otherwise the tool's default applies.
-fn granted<S: PolicyStore>(store: &S, agent: &str, tool: &str) -> tessera_core::Result<bool> {
+pub(crate) fn granted<S: PolicyStore>(
+    store: &S,
+    agent: &str,
+    tool: &str,
+) -> tessera_core::Result<bool> {
     Ok(store
         .grant_for(agent, tool)?
         .unwrap_or_else(|| tools::default_granted(tool)))

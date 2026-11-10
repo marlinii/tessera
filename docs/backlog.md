@@ -1364,9 +1364,37 @@ Test: `faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule`.
 On a release build: a library from before waited for its region, paused in
 Illinois with its 19 faces kept, and ran again once the owner confirmed.
 
+### 64. Federated MCP passthrough and the cross-hub graph — done
+
+Phase 5's first part (owner's pick, 2026-11-09). Built on the passthrough
+that already searched and looked (`Ask`, `Look`):
+
+- **`Summary` on the wire** and `get_peer_summary`: a share in sum — count,
+  span, photos a month; places and busiest days only at `facts`. From
+  `entries`, so never more than a list; refused when agents are not let in;
+  in the owner's audit.
+- **`search_everywhere`**: this library (under `search_photos`'s grant) and
+  every share open to agents, answers apart by owner; times-only shares
+  skipped and said so.
+- **`list_hubs`**, the hub directory: paired hubs, what is shared with each,
+  their spaces — local, nothing sent; whose each is only for an agent that
+  may be told about people (`sees_people`).
+- **Cross-hub circles**: `/api/circles` carries `hubs` (with the anchored
+  person while faces are on) and `spaces`; the GUI hangs each hub on its
+  person's circle and joins a space's hubs with a dotted line.
+
+No one's people or graph crosses the wire: the cross-hub graph is this
+hub's knowledge of its pairings, not a merge of two face layers.
+Tests: `an_agent_reads_a_share_in_sum_only_by_what_it_carries`,
+`search_everywhere_asks_each_place_and_keeps_the_answers_apart`,
+`a_peer_summary_and_the_hub_directory_are_granted_like_the_other_peer_tools`,
+and the server's passthrough, anchoring and space tests.
+
 ## Next, from this round
 
-- **Phase 5.** Studio, provenance (C2PA), federated MCP passthrough and the
-  cross-hub graph, exports, and the enterprise backend — spec §16.
+- **Phase 5, the rest.** Studio, provenance (C2PA), exports, and the
+  enterprise backend — spec §16. A cross-hub graph that shows a peer's
+  people (with their owner's agreement, per share) is not built: it would
+  send face-layer names across, and wants its own consent design.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
   a second at half a million. An index when the number says so, not before.

@@ -109,6 +109,15 @@ pub enum Request {
         /// The photo, by content hash.
         photo: String,
     },
+    /// One of the asker's agents asking what a share holds, in sum (spec
+    /// §8.1 `get_overview`, through §9.3 passthrough): how many photos and
+    /// when, and — when the share carries facts — where. Answered only when
+    /// the owner has let agents into the share, from exactly what the
+    /// share's list would hand the peer.
+    Summary {
+        /// The share.
+        share: i64,
+    },
 }
 
 /// What a peer's agent asks of a share. Every part is optional and every
@@ -183,6 +192,7 @@ impl Request {
             Request::Ask { .. } => "ask",
             Request::Remove { .. } => "remove",
             Request::Look { .. } => "look",
+            Request::Summary { .. } => "summary",
         }
     }
 
@@ -194,6 +204,7 @@ impl Request {
             | Request::Contribute { share, .. }
             | Request::Ask { share, .. }
             | Request::Look { share, .. }
+            | Request::Summary { share }
             | Request::Remove { share, .. } => Some(*share),
             _ => None,
         }

@@ -1191,6 +1191,21 @@ impl tessera_mcp::Federation for FakeHub {
         }
         Ok(("image/jpeg".into(), b"fake-jpeg".to_vec()))
     }
+
+    fn summary(&self, peer: i64, share: i64) -> Result<Value, String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((peer, share, json!("summary")));
+        if share != 7 {
+            return Err("no such share".into());
+        }
+        Ok(json!({ "photos": 3, "months": [{ "month": "2024-05", "photos": 3 }] }))
+    }
+
+    fn hubs(&self) -> Result<Value, String> {
+        Ok(json!({ "hubs": [{ "peer": 1, "name": "Laura's laptop", "shared": [], "spaces": [] }] }))
+    }
 }
 
 fn peer_call(
@@ -1594,4 +1609,207 @@ fn an_agent_opens_a_person_only_when_granted_people() {
         .unwrap();
     go(&store).unwrap();
     assert_eq!(screen.last(), Some(View::Person { cluster_id: 1 }));
+}
+
+/// Hubs with more to say: one share open to words, one that carries only
+/// times, one hub's shares closed to agents, and one hub offline.
+#[derive(Default)]
+struct ManyHubs {
+    asked: std::sync::Mutex<Vec<(i64, i64, Value)>>,
+}
+
+impl tessera_mcp::Federation for ManyHubs {
+    fn shares(&self) -> Result<Value, String> {
+        Ok(json!({
+            "shares": [
+                { "peer": 1, "peer_name": "Laura", "share": 7, "name": "Job 42", "memory": "facts" },
+                { "peer": 1, "peer_name": "Laura", "share": 9, "name": "Dates only", "memory": "none" },
+            ],
+            "closed_to_agents": [{ "peer": 2, "peer_name": "Sam", "shares": 1 }],
+            "unreachable": ["Truck 7 did not answer (timed out)"],
+        }))
+    }
+
+    fn search(&self, peer: i64, share: i64, question: &Value) -> Result<Value, String> {
+        self.asked
+            .lock()
+            .unwrap()
+            .push((peer, share, question.clone()));
+        Ok(json!({ "total": 1, "photos": [{ "photo": "ab12", "place": "Belleville" }] }))
+    }
+
+    fn look(&self, _: i64, _: i64, _: &str) -> Result<(String, Vec<u8>), String> {
+        Err("not here".into())
+    }
+
+    fn summary(&self, _: i64, _: i64) -> Result<Value, String> {
+        Err("not here".into())
+    }
+
+    fn hubs(&self) -> Result<Value, String> {
+        Err("not here".into())
+    }
+}
+
+fn many_call(store: &SqliteStore, hub: &ManyHubs, name: &str, args: Value) -> (bool, Value) {
+    let conn = tessera_mcp::Connection::new(store, "claude").with_peers(hub);
+    let message = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": args },
+    });
+    let resp = tessera_mcp::dispatch(&conn, &message).unwrap();
+    let result = &resp["result"];
+    let text = result["content"][0]["text"].as_str().unwrap();
+    (
+        result["isError"].as_bool().unwrap_or(false),
+        serde_json::from_str(text).unwrap_or(Value::String(text.into())),
+    )
+}
+
+#[test]
+fn search_everywhere_asks_each_place_and_keeps_the_answers_apart() {
+    let store = SqliteStore::open_in_memory().unwrap();
+    let mine = add_photo(&store, 1, MARCH, "Fenton", "a red truck", false);
+    add_photo(&store, 2, MARCH, "Fenton", "a red truck in the vault", true);
+    let hub = ManyHubs::default();
+
+    // Off by default: it sends the words to other hubs.
+    assert_eq!(tessera_mcp::category("search_everywhere"), "peers");
+    let (failed, _) = many_call(
+        &store,
+        &hub,
+        "search_everywhere",
+        json!({ "query": "truck" }),
+    );
+    assert!(failed);
+    assert!(hub.asked.lock().unwrap().is_empty());
+
+    store
+        .set_grant("claude", "search_everywhere", true)
+        .unwrap();
+    let (failed, out) = many_call(
+        &store,
+        &hub,
+        "search_everywhere",
+        json!({ "query": " red truck ", "limit": 5 }),
+    );
+    assert!(!failed, "{out}");
+    // This library: what search_photos gives, the vault shut.
+    let local: Vec<i64> = out["library"]["photos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(local, vec![mine.0], "{out}");
+    // Each share apart, saying whose.
+    assert_eq!(out["shares"][0]["peer_name"], "Laura");
+    assert_eq!(out["shares"][0]["name"], "Job 42");
+    assert_eq!(out["shares"][0]["photos"][0]["photo"], "ab12");
+    // Times only cannot be searched by words: not asked, and said why.
+    assert_eq!(out["skipped"][0]["share"], 9);
+    assert_eq!(out["closed_to_agents"][0]["peer_name"], "Sam");
+    assert!(out["unreachable"][0].as_str().unwrap().contains("Truck 7"));
+    assert_eq!(
+        *hub.asked.lock().unwrap(),
+        vec![(1, 7, json!({ "text": "red truck", "limit": 5 }))]
+    );
+
+    // Kept out of local search, kept out here too; the peers are still asked.
+    store.set_grant("claude", "search_photos", false).unwrap();
+    let (failed, out) = many_call(
+        &store,
+        &hub,
+        "search_everywhere",
+        json!({ "query": "truck" }),
+    );
+    assert!(!failed);
+    assert!(out["library"].get("photos").is_none(), "{out}");
+    assert!(out["library"]["not_granted"].is_string());
+    assert_eq!(out["shares"][0]["total"], 1);
+
+    // No words, no asking.
+    let (failed, _) = many_call(&store, &hub, "search_everywhere", json!({ "query": "  " }));
+    assert!(failed);
+}
+
+#[test]
+fn a_peer_summary_and_the_hub_directory_are_granted_like_the_other_peer_tools() {
+    use tessera_core::{FaceStore, NewFace, ShareStore};
+    let store = SqliteStore::open_in_memory().unwrap();
+    let hub = FakeHub::default();
+
+    for tool in ["get_peer_summary", "list_hubs"] {
+        assert_eq!(tessera_mcp::category(tool), "peers");
+        let (failed, _) = peer_call(&store, Some(&hub), tool, json!({ "peer": 1, "share": 7 }));
+        assert!(failed, "{tool} is off by default");
+        store.set_grant("claude", tool, true).unwrap();
+    }
+
+    let (failed, text) = peer_call(
+        &store,
+        Some(&hub),
+        "get_peer_summary",
+        json!({ "peer": 1, "share": 7 }),
+    );
+    assert!(!failed, "{text}");
+    let sum: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (sum["peer"].as_i64(), sum["photos"].as_i64()),
+        (Some(1), Some(3))
+    );
+    let (failed, text) = peer_call(
+        &store,
+        Some(&hub),
+        "get_peer_summary",
+        json!({ "peer": 1, "share": 8 }),
+    );
+    assert!(failed && text.contains("no such share"), "{text}");
+
+    // Whose a hub is: not told without the face tools and the agreement.
+    let photo = store
+        .insert_photo(&NewPhoto::new(
+            ContentHash::from_bytes([9; 32]),
+            "/lib/9.jpg",
+            "image/jpeg",
+        ))
+        .unwrap();
+    store
+        .put_faces(
+            photo,
+            1,
+            &[NewFace {
+                bbox: "[0,0,10,10]".into(),
+                embedding: vec![1.0; 4],
+            }],
+        )
+        .unwrap();
+    let face = store.faces_for(photo).unwrap()[0].id;
+    store.assign_cluster(face, 10).unwrap();
+    store.name_person(10, "Laura").unwrap();
+    let key = store.named_people().unwrap()[0].key.clone();
+    let peer = store
+        .pin_peer(&"01".repeat(32), "Laura's laptop", None)
+        .unwrap();
+    assert_eq!(peer.0, 1);
+    store.anchor_peer(peer, Some(&key)).unwrap();
+
+    let directory = |store: &SqliteStore| {
+        let (failed, text) = peer_call(store, Some(&hub), "list_hubs", json!({}));
+        assert!(!failed, "{text}");
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    let out = directory(&store);
+    assert_eq!(out["hubs"][0]["name"], "Laura's laptop");
+    assert!(out["hubs"][0].get("person").is_none(), "{out}");
+
+    store.set_grant("claude", "get_person", true).unwrap();
+    assert!(
+        directory(&store)["hubs"][0].get("person").is_none(),
+        "no agreement yet"
+    );
+    store
+        .record_face_consent(&tessera_core::consent_version())
+        .unwrap();
+    assert_eq!(directory(&store)["hubs"][0]["person"], "Laura");
 }

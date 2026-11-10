@@ -1122,6 +1122,12 @@ struct CirclesQuery {
 /// The circles (spec §10.3): people, who appears with whom, and both year by
 /// year for the time scrubber. The owner's own screen only — like the rest of
 /// the face layer, nothing here is shared or offered to an agent.
+///
+/// Across hubs ("federated mode extends the graph across linked hubs"): the
+/// paired hubs, each with the person the owner said it is, and the spaces
+/// that join them. Drawn from what this hub already knows — nothing is asked
+/// of another hub, and no one's people cross the wire (Design Law 7). Whose
+/// a hub is comes from the face layer, so it is here only while faces are on.
 async fn circles(
     State(st): State<AppState>,
     Query(query): Query<CirclesQuery>,
@@ -1129,8 +1135,59 @@ async fn circles(
     let store = st.store.clone();
     let limit = query.limit.unwrap_or(40).clamp(1, 200);
     let min_photos = query.min_photos.unwrap_or(2);
-    let circles = blocking(move || store.circles(limit, min_photos)).await?;
-    Ok(Json(json!(circles)))
+    let out = blocking(move || {
+        use tessera_core::ShareStore;
+        let circles = store.circles(limit, min_photos)?;
+        let anchors = if tessera_core::faces_on(store.as_ref())? {
+            store.peer_anchors()?
+        } else {
+            Vec::new()
+        };
+        let shares: Vec<_> = store
+            .list_shares()?
+            .into_iter()
+            .filter(|s| s.revoked_at.is_none())
+            .collect();
+        let mut spaces = Vec::new();
+        for space in store.list_spaces()? {
+            let mut members: Vec<i64> = shares
+                .iter()
+                .filter(|s| s.space == Some(space.id))
+                .map(|s| s.peer.0)
+                .collect();
+            members.sort_unstable();
+            members.dedup();
+            if members.is_empty() {
+                continue;
+            }
+            let name = store.get_album(space.album)?.map(|a| a.name);
+            spaces.push(json!({ "id": space.id.0, "name": name, "members": members }));
+        }
+        let mut hubs = Vec::new();
+        for peer in store.list_peers()? {
+            if peer.endpoint.starts_with("unpaired:") {
+                continue;
+            }
+            let mut hub = json!({
+                "id": peer.id.0,
+                "name": peer.name,
+                "paired_at": peer.paired_at.0,
+                "shares": shares.iter().filter(|s| s.peer == peer.id).count(),
+            });
+            // Absent: not said. Null: the owner said it is no one here.
+            if let Some(a) = anchors.iter().find(|a| a.peer == peer.id) {
+                hub["person"] = json!(a.person.as_ref().map(|p| p.cluster_id));
+            }
+            hubs.push(hub);
+        }
+        Ok((circles, hubs, spaces))
+    })
+    .await?;
+    let (circles, hubs, spaces) = out;
+    let mut v = json!(circles);
+    v["hubs"] = json!(hubs);
+    v["spaces"] = json!(spaces);
+    Ok(Json(v))
 }
 
 /// The "you" dashboard (spec §10.6): photos a month, the places returned to,

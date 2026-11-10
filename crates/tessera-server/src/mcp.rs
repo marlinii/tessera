@@ -205,6 +205,83 @@ impl tessera_mcp::Federation for PeerDesk {
             .block_on(async move { hub.remote_look(&asked, share, &photo).await })
             .map_err(|e| from_peer(&peer, e))
     }
+
+    fn summary(&self, peer: i64, share: i64) -> Result<Value, String> {
+        let hub = self.hub()?.clone();
+        let peer = self
+            .store
+            .get_peer(PeerId(peer))
+            .map_err(|e| e.to_string())?
+            .filter(|p| !p.endpoint.starts_with("unpaired:"))
+            .ok_or_else(|| format!("no paired hub {peer}"))?;
+        let asked = peer.clone();
+        let mut sum = self
+            .runtime
+            .block_on(async move { hub.remote_summary(&asked, share).await })
+            .map_err(|e| from_peer(&peer, e))?;
+        sum["peer_name"] = json!(peer.name);
+        Ok(sum)
+    }
+
+    fn hubs(&self) -> Result<Value, String> {
+        hub_directory(&self.store).map_err(|e| e.to_string())
+    }
+}
+
+/// The paired hubs, from this library alone: what it shares with each and
+/// the spaces each is in. Live shares only — a revoked one gives nothing.
+/// Never a share's scope: an agent learns a share's name and dials, which
+/// is what the peer sees too, not what it was drawn from.
+fn hub_directory(store: &SqliteStore) -> tessera_core::Result<Value> {
+    use tessera_core::AlbumStore;
+    let shares: Vec<_> = store
+        .list_shares()?
+        .into_iter()
+        .filter(|s| s.revoked_at.is_none())
+        .collect();
+    let mut space_names = HashMap::new();
+    for space in store.list_spaces()? {
+        let name = store
+            .get_album(space.album)?
+            .map(|a| a.name)
+            .unwrap_or_default();
+        space_names.insert(space.id, name);
+    }
+    let mut hubs = Vec::new();
+    for peer in store.list_peers()? {
+        if peer.endpoint.starts_with("unpaired:") {
+            continue;
+        }
+        let mine: Vec<_> = shares.iter().filter(|s| s.peer == peer.id).collect();
+        let shared: Vec<Value> = mine
+            .iter()
+            .map(|s| {
+                json!({
+                    "share": s.id.0,
+                    "name": s.name,
+                    "role": s.role,
+                    "content": s.content,
+                    "memory": s.memory,
+                    "agents": s.agents,
+                    "space": s.space.and_then(|id| space_names.get(&id)),
+                })
+            })
+            .collect();
+        let mut spaces: Vec<&String> = mine
+            .iter()
+            .filter_map(|s| s.space.and_then(|id| space_names.get(&id)))
+            .collect();
+        spaces.sort();
+        spaces.dedup();
+        hubs.push(json!({
+            "peer": peer.id.0,
+            "name": peer.name,
+            "paired_at": peer.paired_at.0,
+            "shared": shared,
+            "spaces": spaces,
+        }));
+    }
+    Ok(json!({ "hubs": hubs }))
 }
 
 /// Header carrying the session id (MCP streamable HTTP).

@@ -211,3 +211,15 @@ person in front of you wants, not everything.
   preview image, never the original. Only shares that let agents in *and*
   carry pictures allow it; the other hub records that an agent looked.
   Look at the few photos the question needs, not every hit.
+- **`get_peer_summary(peer, share)`** — one share in sum: count, span,
+  photos a month, and (when it carries facts) its top places and busiest
+  days. The cheap first call before searching a share.
+- **`search_everywhere(query, limit?)`** — the same words asked of this
+  library and of every share open to agents, answered apart: `library`,
+  then each share under its owner's name. Use it when the person does not
+  care whose photo it is ("any photos of the lake house?"); shares that
+  carry only times are listed under `skipped`, offline hubs under
+  `unreachable`.
+- **`list_hubs()`** — the hubs this library is paired with, what it shares
+  with each, and the spaces each is in. Read here; nothing is sent. Whose
+  hub each is appears only if you may be told about people.

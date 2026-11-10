@@ -515,7 +515,13 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
     // The crew's owner lets their own agent use the peer tools.
     let (failed, _) = agent_call(&crew, "claude", "list_peer_shares", json!({})).await;
     assert!(failed, "off on this side too, until granted");
-    for tool in ["list_peer_shares", "search_peer_share", "view_peer_photo"] {
+    for tool in [
+        "list_peer_shares",
+        "search_peer_share",
+        "view_peer_photo",
+        "get_peer_summary",
+        "search_everywhere",
+    ] {
         let (status, _) = call(
             &crew,
             "POST",
@@ -581,6 +587,46 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
     assert!(!failed, "{looked}");
     assert!(looked["bytes"].as_u64().unwrap() > 0, "{looked}");
 
+    // The share in sum, from the hub that owns it.
+    let (failed, sum) = agent_call(
+        &crew,
+        "claude",
+        "get_peer_summary",
+        json!({ "peer": office, "share": share }),
+    )
+    .await;
+    assert!(!failed, "{sum}");
+    assert_eq!(sum["photos"], 1, "{sum}");
+    assert_eq!(sum["peer_name"], "Office");
+
+    // One search across the crew's library and the Office's share.
+    let (failed, everywhere) = agent_call(
+        &crew,
+        "claude",
+        "search_everywhere",
+        json!({ "query": "anything" }),
+    )
+    .await;
+    assert!(!failed, "{everywhere}");
+    assert!(everywhere["library"]["photos"].is_array(), "{everywhere}");
+    assert!(everywhere["unreachable"].as_array().unwrap().is_empty());
+
+    // The directory: read here, nothing asked of the Office.
+    let (status, _) = call(
+        &owner,
+        "POST",
+        "/api/mcp/grants",
+        Some(json!({ "agent": "claude", "tool": "list_hubs", "allowed": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (failed, hubs) = agent_call(&owner, "claude", "list_hubs", json!({})).await;
+    assert!(!failed, "{hubs}");
+    assert_eq!(hubs["hubs"][0]["name"], "Truck 7");
+    assert_eq!(hubs["hubs"][0]["shared"][0]["name"], "Job 42");
+    assert_eq!(hubs["hubs"][0]["shared"][0]["agents"], true);
+    assert!(hubs["hubs"][0].get("person").is_none());
+
     // And the owner reads it in the crew's audit trail.
     let (_, audit) = call(
         &owner,
@@ -595,10 +641,19 @@ async fn a_peers_agent_searches_a_share_through_its_own_hub_when_the_owner_allow
         .iter()
         .filter(|e| e["request"] == "ask")
         .collect();
-    assert_eq!(asks.len(), 2, "{audit}");
+    // Two searches of the share, and the one search_everywhere made.
+    assert_eq!(asks.len(), 3, "{audit}");
+    assert!(asks
+        .iter()
+        .any(|e| e["detail"] == "\"anything\": 0 of 0 photos"));
     assert!(asks
         .iter()
         .any(|e| e["detail"] == "anything: 1 of 1 photos"));
+    assert!(audit["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["request"] == "summary" && e["allowed"] == true));
     assert!(
         audit["entries"]
             .as_array()
@@ -670,6 +725,13 @@ async fn a_space_is_made_joined_added_to_and_taken_from_through_the_api() {
         json!([{ "share": member, "peer": peer, "role": "view" }])
     );
     assert_eq!(overview["shares"][0]["space"], space);
+    // The circles join the space's members' hubs.
+    let (_, circles) = call(&owner, "GET", "/api/circles", None).await;
+    assert_eq!(
+        circles["spaces"],
+        json!([{ "id": space, "name": "Beach week", "members": [peer] }])
+    );
+    assert_eq!(circles["hubs"][0]["shares"], 1);
     assert_eq!(
         overview["spaces"][0]["added_by"],
         json!({}),
@@ -1291,6 +1353,11 @@ async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_on() {
     assert!(overview["peers"][0]["suggested_person"].is_null());
     let (_, person) = call(&owner, "GET", "/api/people/7", None).await;
     assert_eq!(person["hubs"][0]["name"], "Laura");
+    // In the circles, her hub hangs on her circle.
+    let (_, circles) = call(&owner, "GET", "/api/circles", None).await;
+    assert_eq!(circles["hubs"][0]["name"], "Laura");
+    assert_eq!(circles["hubs"][0]["person"], 7, "{circles}");
+    assert_eq!(circles["spaces"], json!([]));
 
     // Nothing of it reaches her hub: what it is told of the owner's side is
     // only what was always said.
@@ -1305,6 +1372,10 @@ async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_on() {
     assert!(overview["peers"][0].get("person").is_none());
     let (_, person) = call(&owner, "GET", "/api/people/7", None).await;
     assert!(!person.to_string().contains("Laura"), "{person}");
+    // Still paired, still in the circles' hubs — but no longer anyone's.
+    let (_, circles) = call(&owner, "GET", "/api/circles", None).await;
+    assert_eq!(circles["hubs"][0]["name"], "Laura");
+    assert!(circles["hubs"][0].get("person").is_none(), "{circles}");
     let (status, _) = call(
         &owner,
         "DELETE",
