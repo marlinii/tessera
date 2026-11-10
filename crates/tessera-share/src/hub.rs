@@ -757,6 +757,20 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         serde_json::from_value(header).map_err(|e| ShareError::Invalid(e.to_string()))
     }
 
+    /// Ask one of `peer`'s shares, for one of our agents, what it holds in
+    /// sum: its count, span and photos a month, and its places and busiest
+    /// days when it carries facts. Answered — and recorded — by `peer`;
+    /// refused unless its owner let agents into the share.
+    pub async fn remote_summary(&self, peer: &Peer, share: i64) -> Result<Value, ShareError> {
+        let (mut header, _) = self
+            .ask(dial(peer)?, &Request::Summary { share }, &[])
+            .await?;
+        if let Some(h) = header.as_object_mut() {
+            h.remove("ok");
+        }
+        Ok(header)
+    }
+
     /// Let one of our agents look at a photo in one of `peer`'s shares: its
     /// preview and type, as `peer`'s owner allows — refused unless they let
     /// agents into that share and it carries pictures — and recorded there.

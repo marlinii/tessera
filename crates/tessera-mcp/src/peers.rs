@@ -33,6 +33,17 @@ pub trait Federation {
     /// when that hub's owner let agents into the share and it carries
     /// pictures. `photo` is a content hash from a search.
     fn look(&self, peer: i64, share: i64, photo: &str) -> Result<(String, Vec<u8>), String>;
+
+    /// One share in sum — its count, span and photos a month, and its
+    /// places and busiest days when it carries facts — given only when that
+    /// hub's owner let agents into the share.
+    fn summary(&self, peer: i64, share: i64) -> Result<Value, String>;
+
+    /// The hubs this one is paired with, from what this hub already knows —
+    /// nothing is asked of them: `{hubs: [{peer, name, paired_at, shared:
+    /// [{share, name, content, memory, agents, space}], spaces: [name]}]}`.
+    /// What each shares back is `shares`'s to ask.
+    fn hubs(&self) -> Result<Value, String>;
 }
 
 /// No hub: nothing to ask.
@@ -52,6 +63,14 @@ impl Federation for NoPeers {
     }
 
     fn look(&self, _peer: i64, _share: i64, _photo: &str) -> Result<(String, Vec<u8>), String> {
+        Err(NOT_SHARING.to_string())
+    }
+
+    fn summary(&self, _peer: i64, _share: i64) -> Result<Value, String> {
+        Err(NOT_SHARING.to_string())
+    }
+
+    fn hubs(&self) -> Result<Value, String> {
         Err(NOT_SHARING.to_string())
     }
 }
@@ -94,6 +113,35 @@ pub fn definitions() -> Vec<Value> {
                 "required": ["peer", "share", "photo"],
             },
         }),
+        json!({
+            "name": "get_peer_summary",
+            "description": "One share from list_peer_shares in sum: how many photos, their span and photos a month — and, when the share carries facts, the places most photographed and the busiest days. The cheap first call before searching a share. The other hub answers by its owner's rules and records that an agent asked.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "peer": { "type": "integer" },
+                    "share": { "type": "integer" },
+                },
+                "required": ["peer", "share"],
+            },
+        }),
+        json!({
+            "name": "search_everywhere",
+            "description": "One search across this library and every share other hubs have let agents search: the same words, asked of each, answers kept apart by where they came from. This library's part needs search_photos too. A share that carries no places or descriptions cannot be searched by words and is listed under `skipped`; a hub that is offline is named under `unreachable`. Every hub asked records the words, so search for what the person wants.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "description": "Max results from each place (default 10, at most 50)." },
+                },
+                "required": ["query"],
+            },
+        }),
+        json!({
+            "name": "list_hubs",
+            "description": "The other Tessera hubs this library is paired with: each one's name, when it paired, what this library shares with it (and with what dials), and the spaces it is a member of. Read from this library alone — nothing is sent anywhere. Whose hub each is appears only for an agent the owner lets see people.",
+            "inputSchema": { "type": "object", "properties": {} },
+        }),
     ]
 }
 
@@ -101,7 +149,12 @@ pub fn definitions() -> Vec<Value> {
 pub fn is_peer_tool(name: &str) -> bool {
     matches!(
         name,
-        "list_peer_shares" | "search_peer_share" | "view_peer_photo"
+        "list_peer_shares"
+            | "search_peer_share"
+            | "view_peer_photo"
+            | "get_peer_summary"
+            | "search_everywhere"
+            | "list_hubs"
     )
 }
 
@@ -111,6 +164,9 @@ pub fn call<S: Library>(conn: &Connection<'_, S>, name: &str, args: &Value) -> O
         "list_peer_shares" => conn.peers().shares().map_err(ToolError::Failed),
         "search_peer_share" => search(conn, args),
         "view_peer_photo" => look(conn, args),
+        "get_peer_summary" => summary(conn, args),
+        "search_everywhere" => everywhere(conn, args),
+        "list_hubs" => hubs(conn),
         _ => return None,
     })
 }
@@ -162,6 +218,124 @@ fn look<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
         "bytes": bytes.len(),
         crate::protocol::IMAGE_KEY: { "mimeType": mime, "data": crate::protocol::base64(&bytes) },
     }))
+}
+
+fn summary<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
+    let peer = tools::i64_arg(args, "peer")?;
+    let share = tools::i64_arg(args, "share")?;
+    let mut sum = conn
+        .peers()
+        .summary(peer, share)
+        .map_err(ToolError::Failed)?;
+    sum["peer"] = json!(peer);
+    Ok(sum)
+}
+
+/// How many photos `search_everywhere` takes from each place at most.
+const EVERYWHERE_DEFAULT: u64 = 10;
+const EVERYWHERE_MAX: u64 = 50;
+
+/// The same words asked of this library and of every share open to agents,
+/// answered apart (spec §9.3: passthrough "transparent to the agent").
+///
+/// This library's part goes through `search_photos` and its grant, so an
+/// agent the owner kept out of local search gets nothing local here either.
+/// Each share is asked through its own hub, which answers by its owner's
+/// rules and records the question; nothing is merged across owners, so an
+/// answer always says whose it is.
+fn everywhere<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
+    let query = args
+        .get("query")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .ok_or_else(|| ToolError::Failed("search_everywhere needs a query".into()))?;
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(EVERYWHERE_DEFAULT)
+        .clamp(1, EVERYWHERE_MAX);
+
+    let library = if crate::protocol::granted(conn.store(), conn.agent(), "search_photos")? {
+        let found = tools::call(
+            conn,
+            "search_photos",
+            &json!({ "query": query, "limit": limit }),
+        )?;
+        json!({ "photos": found["photos"] })
+    } else {
+        json!({ "not_granted": "search_photos is not granted to this agent, so this library was not searched" })
+    };
+
+    let (mut shares, mut skipped, mut unreachable) = (Vec::new(), Vec::new(), Vec::new());
+    let mut closed = Value::Array(Vec::new());
+    match conn.peers().shares() {
+        Err(e) => unreachable.push(json!(e)),
+        Ok(open) => {
+            closed = open["closed_to_agents"].clone();
+            unreachable.extend(open["unreachable"].as_array().cloned().unwrap_or_default());
+            for s in open["shares"].as_array().into_iter().flatten() {
+                let (Some(peer), Some(share)) = (s["peer"].as_i64(), s["share"].as_i64()) else {
+                    continue;
+                };
+                let whose = json!({
+                    "peer": peer,
+                    "peer_name": s["peer_name"],
+                    "share": share,
+                    "name": s["name"],
+                });
+                // Words find only places and descriptions; a share that
+                // carries neither would answer with a refusal, not "none".
+                if s["memory"] == "none" {
+                    let mut w = whose;
+                    w["why"] = json!("carries no places or descriptions to search by words");
+                    skipped.push(w);
+                    continue;
+                }
+                let question = json!({ "text": query, "limit": limit });
+                match conn.peers().search(peer, share, &question) {
+                    Ok(answer) => {
+                        let mut w = whose;
+                        w["total"] = answer["total"].clone();
+                        w["photos"] = answer["photos"].clone();
+                        shares.push(w);
+                    }
+                    Err(e) => {
+                        let mut w = whose;
+                        w["why"] = json!(e);
+                        skipped.push(w);
+                    }
+                }
+            }
+        }
+    }
+    Ok(json!({
+        "query": query,
+        "library": library,
+        "shares": shares,
+        "skipped": skipped,
+        "closed_to_agents": closed,
+        "unreachable": unreachable,
+    }))
+}
+
+/// The directory of paired hubs, from this library alone. Whose each is
+/// comes from the face layer, so it is told only to an agent that may be
+/// told about people (Design Law 7).
+fn hubs<S: Library>(conn: &Connection<'_, S>) -> ToolResult {
+    let mut out = conn.peers().hubs().map_err(ToolError::Failed)?;
+    if tools::sees_people(conn.store(), conn.agent())? {
+        let anchors = conn.store().peer_anchors()?;
+        for hub in out["hubs"].as_array_mut().into_iter().flatten() {
+            let Some(id) = hub["peer"].as_i64() else {
+                continue;
+            };
+            if let Some(a) = anchors.iter().find(|a| a.peer.0 == id) {
+                hub["person"] = json!(a.person.as_ref().map(|p| &p.name));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Midnight UTC at the start of a `YYYY-MM-DD` day, as Unix ms.

@@ -229,6 +229,12 @@ pub fn answer<S: ShareLibrary>(
             };
             look(store, places, &share, photo)
         }
+        Request::Summary { share } => {
+            let Some(share) = usable(store, peer, *share)? else {
+                return Ok(Reply::refused(NO_SUCH_SHARE));
+            };
+            summary(store, &share)
+        }
     }
 }
 
@@ -574,6 +580,109 @@ fn ask<S: ShareLibrary>(store: &S, share: &Share, question: &Question) -> CoreRe
     Ok(Reply::ok(
         json!({ "share": describe(store, share)?, "total": total, "photos": photos }),
         format!("{}: {n} of {total} photos", question.describe()),
+    ))
+}
+
+/// How many places and days a summary names at most.
+const SUMMARY_PLACES: usize = 10;
+const SUMMARY_DAYS: usize = 5;
+
+/// Answer a peer's agent asking what a share holds, in sum: the count, the
+/// span, photos a month — and, when the share carries facts, the places
+/// most photographed and the busiest days. Counted from exactly what
+/// [`entries`] hands the peer, so a summary says nothing a list would not;
+/// it only says it in fewer words.
+fn summary<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Reply> {
+    use std::collections::BTreeMap;
+
+    if !share.agents {
+        return Ok(Reply::refused(AGENTS_NOT_ALLOWED));
+    }
+    let entries: Vec<Value> = entries(store, share, Reach::Live)?
+        .into_iter()
+        .map(|(_, e)| e)
+        .collect();
+    let total = entries.len();
+    let times: Vec<i64> = entries
+        .iter()
+        .filter_map(|e| e["taken_at"].as_i64())
+        .collect();
+    let mut months: BTreeMap<String, usize> = BTreeMap::new();
+    for &t in &times {
+        let (y, m, _) = civil_date(t);
+        *months.entry(format!("{y}-{m:02}")).or_default() += 1;
+    }
+    let mut header = json!({
+        "share": describe(store, share)?,
+        "photos": total,
+        "undated": total - times.len(),
+        "first": times.iter().min(),
+        "last": times.iter().max(),
+        "months": months
+            .into_iter()
+            .map(|(month, photos)| json!({ "month": month, "photos": photos }))
+            .collect::<Vec<_>>(),
+    });
+    if share.memory >= MemoryLevel::Facts {
+        // Places by (town, area), most photographed first; ties by name so
+        // the same share always reads the same.
+        let mut places: BTreeMap<(String, String), (usize, i64, i64)> = BTreeMap::new();
+        // Days by date: how many, and the place most of them were taken.
+        let mut days: BTreeMap<String, (usize, BTreeMap<String, usize>)> = BTreeMap::new();
+        for e in &entries {
+            let town = e["place"].as_str().unwrap_or_default().to_string();
+            let area = e["area"].as_str().unwrap_or_default().to_string();
+            let taken = e["taken_at"].as_i64();
+            if !town.is_empty() || !area.is_empty() {
+                let slot = places
+                    .entry((town.clone(), area))
+                    .or_insert((0, i64::MAX, i64::MIN));
+                slot.0 += 1;
+                if let Some(t) = taken {
+                    slot.1 = slot.1.min(t);
+                    slot.2 = slot.2.max(t);
+                }
+            }
+            if let Some(t) = taken {
+                let (y, m, d) = civil_date(t);
+                let day = days.entry(format!("{y}-{m:02}-{d:02}")).or_default();
+                day.0 += 1;
+                if !town.is_empty() {
+                    *day.1.entry(town).or_default() += 1;
+                }
+            }
+        }
+        let mut places: Vec<_> = places.into_iter().collect();
+        places.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then_with(|| a.0.cmp(&b.0)));
+        let when = |t: i64| (t != i64::MAX && t != i64::MIN).then_some(t);
+        header["places"] = json!(places
+            .into_iter()
+            .take(SUMMARY_PLACES)
+            .map(|((place, area), (photos, first, last))| json!({
+                "place": (!place.is_empty()).then_some(place),
+                "area": (!area.is_empty()).then_some(area),
+                "photos": photos,
+                "first": when(first),
+                "last": when(last),
+            }))
+            .collect::<Vec<_>>());
+        let mut days: Vec<_> = days.into_iter().collect();
+        days.sort_by(|a, b| b.1 .0.cmp(&a.1 .0).then_with(|| a.0.cmp(&b.0)));
+        header["busiest_days"] = json!(days
+            .into_iter()
+            .take(SUMMARY_DAYS)
+            .map(|(day, (photos, towns))| {
+                let place = towns
+                    .into_iter()
+                    .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                    .map(|(t, _)| t);
+                json!({ "day": day, "photos": photos, "place": place })
+            })
+            .collect::<Vec<_>>());
+    }
+    Ok(Reply::ok(
+        header,
+        format!("an agent asked for a summary: {total} photos"),
     ))
 }
 

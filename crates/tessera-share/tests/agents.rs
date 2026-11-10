@@ -368,3 +368,103 @@ async fn an_agent_sees_a_photo_only_when_agents_and_pictures_are_both_on() {
         .any(|e| e.allowed && e.detail.starts_with("an agent looked at")));
     assert_eq!(looked.iter().filter(|e| !e.allowed).count(), 3);
 }
+
+#[tokio::test]
+async fn an_agent_reads_a_share_in_sum_only_by_what_it_carries() {
+    let owner = hub("Owner").await;
+    let crew = hub("Crew").await;
+    let store = owner.store.as_ref();
+
+    let (a, _) = photo(&owner, 10, "Belleville", 1, "A red bucket truck");
+    let (b, _) = photo(&owner, 20, "Belleville", 1, "A pole at dusk");
+    let (c, _) = photo(&owner, 30, "Sauget", 3, "A leaning pole");
+    let (d, _) = photo(&owner, 40, "Belleville", 40, "A transformer");
+    let (hidden, _) = photo(&owner, 50, "Cahokia", 2, "In a vault");
+    let job = store.create_album(&NewAlbum::manual("Job 42")).unwrap();
+    for id in [a, b, c, d, hidden] {
+        store.add_photo_to_album(job, id, None).unwrap();
+    }
+    let v = store.create_vault("Private").unwrap();
+    store.put_in_vault(hidden, Some(v)).unwrap();
+
+    let invite = owner
+        .hub
+        .invite(std::time::Duration::from_secs(60))
+        .unwrap();
+    let owner_seen = crew.hub.accept_invite(&invite).await.unwrap();
+    let crew_seen = store.peer_by_endpoint(&crew.hub.id()).unwrap().unwrap();
+    let share = |memory, agents| {
+        grant(
+            store,
+            Grant {
+                name: None,
+                scope: Scope::album(job),
+                landing: None,
+                peer: crew_seen.id,
+                role: Role::View,
+                content: ContentLevel::None,
+                memory,
+                agents,
+            },
+        )
+        .unwrap()
+    };
+
+    // --- Closed to agents: refused, like a search.
+    let shut = share(MemoryLevel::Facts, false);
+    assert_eq!(
+        refused(crew.hub.remote_summary(&owner_seen, shut.0).await),
+        "the owner has not let agents search this share"
+    );
+
+    // --- Facts: counts, months, places and days — never the vaulted photo.
+    let facts = share(MemoryLevel::Facts, true);
+    let sum = crew.hub.remote_summary(&owner_seen, facts.0).await.unwrap();
+    assert_eq!(sum["photos"], 4, "{sum}");
+    assert_eq!(sum["undated"], 0);
+    assert_eq!(sum["first"], MAY_1 + DAY);
+    assert_eq!(sum["last"], MAY_1 + 40 * DAY);
+    assert_eq!(
+        sum["months"],
+        serde_json::json!([
+            { "month": "2024-05", "photos": 3 },
+            { "month": "2024-06", "photos": 1 },
+        ])
+    );
+    assert_eq!(sum["places"][0]["place"], "Belleville");
+    assert_eq!(sum["places"][0]["photos"], 3);
+    assert_eq!(sum["places"][1]["place"], "Sauget");
+    assert_eq!(sum["places"].as_array().unwrap().len(), 2);
+    assert_eq!(sum["busiest_days"][0]["day"], "2024-05-02");
+    assert_eq!(sum["busiest_days"][0]["photos"], 2);
+    assert_eq!(sum["busiest_days"][0]["place"], "Belleville");
+    assert!(!sum.to_string().contains("Cahokia"), "{sum}");
+    assert!(sum.get("ok").is_none());
+
+    // --- Times only: no places, no days that would name them.
+    let times = share(MemoryLevel::None, true);
+    let sum = crew.hub.remote_summary(&owner_seen, times.0).await.unwrap();
+    assert_eq!(sum["photos"], 4);
+    assert!(sum.get("places").is_none(), "{sum}");
+    assert!(sum.get("busiest_days").is_none(), "{sum}");
+    assert!(!sum.to_string().contains("Belleville"), "{sum}");
+
+    // --- Revoked: the same "no such share" as everything else.
+    store.revoke_share(facts).unwrap();
+    assert_eq!(
+        refused(crew.hub.remote_summary(&owner_seen, facts.0).await),
+        "no such share"
+    );
+
+    // --- The owner reads that it was asked.
+    let audit = store.peer_audit(crew_seen.id, 50).unwrap();
+    assert!(audit.iter().any(|e| e.request == "summary"
+        && e.allowed
+        && e.detail == "an agent asked for a summary: 4 photos"));
+    assert!(audit
+        .iter()
+        .any(|e| e.request == "summary" && !e.allowed && e.share == Some(shut)));
+
+    owner.hub.shutdown().await;
+    crew.hub.shutdown().await;
+}

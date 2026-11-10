@@ -302,6 +302,34 @@ shared only with people, and which hubs did not answer),
 send words an agent chose to someone else's hub, where they are kept. The
 stdio binary has no hub and says so.
 
+Three more, in the same group and off by default the same way (Phase 5):
+
+- **`get_peer_summary`** — a share in sum (`Summary` on the wire): how many
+  photos, their span and photos a month; and, when the share carries facts,
+  the ten places most photographed and the five busiest days. Counted from
+  exactly what the share's list would hand the peer, so it says nothing a
+  list would not — only in fewer words. Refused like a search when agents
+  are not let in, and recorded as `an agent asked for a summary: N photos`.
+- **`search_everywhere`** — the passthrough "transparent to the agent":
+  one query asked of this library (through `search_photos` and its grant,
+  so an agent kept out of local search gets nothing local here) and of
+  every share open to agents, answers kept apart by whose they are. Nothing
+  is merged across owners. A share carrying only times cannot be searched
+  by words and is listed as skipped, not asked.
+- **`list_hubs`** — the directory of paired hubs: names, when they paired,
+  what this library shares with each (name and dials, never the scope) and
+  the spaces each is in. Read from this library alone; nothing is sent.
+  Whose each hub is is face-layer knowledge, so it is told only to an agent
+  that holds the face tools while the owner has agreed to share people.
+
+The circles (spec §10.3) show the same directory to the owner: each paired
+hub as a small square on the circle of the person it was anchored to, and
+a dotted line between hubs in the same space. A hub not anchored, anchored
+to no one, or whose person is not among the circles is listed beside them.
+It is drawn from what this hub knows — no other hub is asked, and no one's
+people cross the wire. A hub appears in the time scrubber from the year it
+paired.
+
 The switch is honoured by the peer's hub, not proven to this one: a peer
 running modified software could feed what its person can list to an agent
 anyway. What it does guarantee is that an honest hub never does, and that

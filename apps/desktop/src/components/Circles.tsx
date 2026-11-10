@@ -3,7 +3,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { go, href } from '../route';
 import { Link } from './Link';
-import type { CirclePerson, CircleTie, Circles as CirclesData, YearCount } from '../types';
+import type {
+  CircleHub,
+  CirclePerson,
+  CircleTie,
+  Circles as CirclesData,
+  YearCount,
+} from '../types';
 
 const WIDTH = 760;
 const HEIGHT = 540;
@@ -22,6 +28,22 @@ function countIn(years: YearCount[], year: number | null, total: number): number
 interface Point {
   x: number;
   y: number;
+}
+
+function yearOf(ms: number): number {
+  return new Date(ms).getUTCFullYear();
+}
+
+function hubTitle(h: CircleHub): string {
+  const shares = h.shares === 0 ? 'nothing shared with it' : `${h.shares} ${h.shares === 1 ? 'share' : 'shares'}`;
+  return `${h.name} — a paired hub, ${shares}`;
+}
+
+/** Why a paired hub is listed rather than drawn on someone's circle. */
+function whyAside(h: CircleHub, inCircles: boolean): string {
+  if (h.person === undefined) return 'not said whose';
+  if (h.person === null) return 'no one in your photos';
+  return inCircles ? '' : 'their person is not in the circles';
 }
 
 /**
@@ -212,6 +234,32 @@ export function Circles() {
         ((t.a === hover && t.b === id) || (t.b === hover && t.a === id)),
     );
 
+  // Paired hubs hang on the circle of the person the owner said each is,
+  // a few degrees apart when one person has several. They do not move the
+  // layout: the circles are the owner's people; hubs are a layer on top.
+  const hubs = data.hubs ?? [];
+  const hubAt = new Map<number, Point>();
+  const perPerson = new Map<number, number>();
+  for (const h of hubs) {
+    if (h.person === undefined || h.person === null) continue;
+    const p = byId.get(h.person);
+    const pt = positions.get(h.person);
+    if (!p || !pt) continue;
+    const k = perPerson.get(h.person) ?? 0;
+    perPerson.set(h.person, k + 1);
+    const angle = -Math.PI / 4 + k * 0.55;
+    const d = radius(p) + 14;
+    hubAt.set(h.id, { x: pt.x + Math.cos(angle) * d, y: pt.y + Math.sin(angle) * d });
+  }
+  const hubShown = (h: CircleHub): boolean => at === null || yearOf(h.paired_at) <= at;
+  const aside = hubs.filter((h) => !hubAt.has(h.id));
+  // A space joins its drawn members, one to the next.
+  const spaceLinks = (data.spaces ?? []).flatMap((s) => {
+    const drawn = s.members.filter((m) => hubAt.has(m));
+    return drawn.slice(1).map((m, i) => ({ space: s, a: drawn[i], b: m }));
+  });
+  const hubById = new Map(hubs.map((h) => [h.id, h]));
+
   const sliderMax = years.length; // the last stop is "every year"
   const sliderValue = at === null ? sliderMax : years.indexOf(at);
   const strongest = data.ties
@@ -291,6 +339,50 @@ export function Circles() {
             </g>
           );
         })}
+        {spaceLinks.map(({ space, a, b }) => {
+          const pa = hubAt.get(a);
+          const pb = hubAt.get(b);
+          const ha = hubById.get(a);
+          const hb = hubById.get(b);
+          if (!pa || !pb || !ha || !hb) return null;
+          return (
+            <line
+              key={`space-${space.id}-${a}-${b}`}
+              className="circles-space"
+              x1={pa.x}
+              y1={pa.y}
+              x2={pb.x}
+              y2={pb.y}
+              style={{ opacity: hubShown(ha) && hubShown(hb) ? 1 : 0 }}
+            >
+              <title>{`${space.name ?? 'A space'} — ${ha.name} and ${hb.name} are both in it`}</title>
+            </line>
+          );
+        })}
+        {hubs.map((h) => {
+          const pt = hubAt.get(h.id);
+          if (!pt || h.person === undefined || h.person === null) return null;
+          const shown = hubShown(h);
+          const open = (): void => go(href({ kind: 'sharing' }));
+          return (
+            <g
+              key={`hub-${h.id}`}
+              className="circles-hub"
+              style={{ opacity: shown ? (near(h.person) ? 1 : 0.3) : 0 }}
+              pointerEvents={shown ? undefined : 'none'}
+              tabIndex={shown ? 0 : -1}
+              role="link"
+              aria-label={hubTitle(h)}
+              onClick={open}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') open();
+              }}
+            >
+              <title>{hubTitle(h)}</title>
+              <rect x={pt.x - 6} y={pt.y - 6} width={12} height={12} rx={3} />
+            </g>
+          );
+        })}
       </svg>
 
       {years.length > 0 ? (
@@ -346,9 +438,33 @@ export function Circles() {
           </ul>
         </div>
       ) : null}
+      {hubs.length > 0 ? (
+        <div className="circles-ties">
+          <h3>Linked hubs</h3>
+          {hubAt.size > 0 ? (
+            <p className="circles-note">
+              Each small square is a hub you are paired with, on the circle of the person it
+              belongs to. Dotted lines join hubs that share a space.
+            </p>
+          ) : null}
+          {aside.length > 0 ? (
+            <ul>
+              {aside.map((h) => (
+                <li key={h.id}>
+                  <Link to={href({ kind: 'sharing' })}>{h.name}</Link>{' '}
+                  <span className="count">
+                    {whyAside(h, h.person != null && byId.has(h.person))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       <p className="circles-note">
         Only on this computer. The circles come from your face layer, which is never shared or
-        shown to an agent.
+        shown to an agent. Linked hubs are drawn from what this computer knows — nothing is
+        asked of them, and their people never reach you.
       </p>
     </div>
   );

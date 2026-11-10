@@ -2134,6 +2134,32 @@ button.danger {
   font-size: 12px;
 }
 
+/* Paired hubs on their person's circle, and the spaces that join them. */
+.circles-hub {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.6s ease;
+}
+
+.circles-hub rect {
+  fill: var(--panel);
+  stroke: var(--accent-2);
+  stroke-width: 1.5;
+}
+
+.circles-hub:hover rect,
+.circles-hub:focus-visible rect {
+  stroke-width: 3;
+}
+
+.circles-space {
+  stroke: var(--accent-2);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+  transition: opacity 0.6s ease;
+}
+
 /* The "you" dashboard (spec §10.6). */
 .you {
   max-width: 860px;
