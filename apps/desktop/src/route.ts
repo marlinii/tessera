@@ -28,6 +28,8 @@ export type Route =
   | { kind: 'faces' }
   // The library's encryption and recovery words.
   | { kind: 'security' }
+  // What the library knows, written out and signed (spec §13.2).
+  | { kind: 'exports' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -78,6 +80,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'faces' };
       case 'security':
         return { kind: 'security' };
+      case 'exports':
+        return { kind: 'exports' };
       case 'together': {
         const a = id(tail);
         const b = id(third);

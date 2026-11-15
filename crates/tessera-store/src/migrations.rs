@@ -113,6 +113,9 @@ const MIGRATIONS: &[&str] = &[
     // v36 — the record of face data destroyed: dates and counts only, kept
     //       through turning faces off, as proof the retention schedule ran.
     include_str!("sql/0036_face_destruction.sql"),
+    // v37 — content receipts: the hub's signed word that a file with this
+    //       content was in the library at this time (§14.1).
+    include_str!("sql/0037_receipts.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

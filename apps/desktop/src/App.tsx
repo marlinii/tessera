@@ -44,6 +44,7 @@ import { You } from './components/You';
 import { Faces, FacesReminder } from './components/Faces';
 import { ForgetPerson } from './components/ForgetPerson';
 import { Security, WordsReminder } from './components/Security';
+import { Exports } from './components/Exports';
 import { PersonFaces } from './components/PersonFaces';
 
 type View =
@@ -60,6 +61,7 @@ type View =
   | { kind: 'you' }
   | { kind: 'faces' }
   | { kind: 'security' }
+  | { kind: 'exports' }
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
@@ -449,6 +451,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'security' });
           break;
+        case 'exports':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'exports' });
+          break;
         case 'together': {
           const { a, b } = route;
           setPhotos([]);
@@ -758,6 +765,8 @@ export default function App() {
         return 'Faces';
       case 'security':
         return 'Security';
+      case 'exports':
+        return 'Exports';
       case 'together': {
         const name = (id: number): string =>
           people.find((p) => p.cluster_id === id)?.display_name ?? `Person ${id}`;
@@ -1044,6 +1053,8 @@ export default function App() {
             <Faces onChanged={loadPeople} />
           ) : view.kind === 'security' ? (
             <Security />
+          ) : view.kind === 'exports' ? (
+            <Exports />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (

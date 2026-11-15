@@ -1390,9 +1390,47 @@ Tests: `an_agent_reads_a_share_in_sum_only_by_what_it_carries`,
 `a_peer_summary_and_the_hub_directory_are_granted_like_the_other_peer_tools`,
 and the server's passthrough, anchoring and space tests.
 
+### 65. Nothing the library knew could be taken out, or vouched for — done
+
+Phase 5's second part: exports and content receipts (spec §13.2, §14.1;
+`docs/exports.md`). New crate `tessera-export`, zero AI.
+
+- **Receipts.** Every photo gets the hub's signed word — this content, taken
+  in at this time (`receipt`, migration 0037; signed first in every
+  enrichment slice, microseconds each). A photo's panel checks it against the
+  file on disk and says when the file changed or went. `/api/receipts` gives
+  the Merkle root of all of them: one number that fixes every receipt in time
+  and says nothing about any photo.
+- **Exports.** `captions.jsonl`, `graph.jsonld`, `questions.jsonl`,
+  `corrections.jsonl`, `receipts.jsonl`, optional originals — under a
+  manifest naming every file by hash, signed by the hub, carrying the use the
+  owner allows. Written beside the library; the daemon takes no destination
+  and sends nothing. "Check it" re-verifies every byte.
+- **What stays home**, decided in one file: anything in a vault (open or
+  not); sensitive photos unless ticked in, and with them any summary written
+  over one; the whole face layer; paths and coordinates; stand-in captions;
+  an original whose file is no longer what was imported.
+
+Run for real on twelve pole photos, which turned up what the tests had not:
+the graph file said "0 records" while holding twelve photos, and a build
+with no description model wrote three empty files without a word. An empty
+dataset is now not written, and the screen says which and why.
+
+Tests: `an_export_is_what_the_library_knows_and_checks_out`,
+`the_vault_never_leaves_and_sensitive_only_when_told`,
+`a_stand_in_caption_is_not_exported_and_a_changed_file_is_not_copied`,
+`an_export_is_made_listed_checked_and_deleted`,
+`every_photo_gets_a_receipt_that_notices_a_changed_file`.
+
+Not built: C2PA manifests (with Studio), anchoring the root to a public
+timestamping service (the owner should pick where one hash goes), inclusion
+proofs, a receipt in MCP's `get_photo_details`. An exported original carries
+whatever is in its pixels and EXIF — a pole photo's burnt-in coordinates
+included; only the datasets leave coordinates out.
+
 ## Next, from this round
 
-- **Phase 5, the rest.** Studio, provenance (C2PA), exports, and the
+- **Phase 5, the rest.** Studio, C2PA manifests on what it makes, and the
   enterprise backend — spec §16. A cross-hub graph that shows a peer's
   people (with their owner's agreement, per share) is not built: it would
   send face-layer names across, and wants its own consent design.

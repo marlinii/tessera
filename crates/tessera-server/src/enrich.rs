@@ -127,6 +127,11 @@ fn work_slice(st: &AppState) -> bool {
 fn cheap_slice(st: &AppState) -> bool {
     let mut worked = false;
 
+    // Receipts first: signing is microseconds a photo, and a photo's
+    // receipt should not wait behind its description. Not counted as
+    // work — nothing the brain is built from changes.
+    passes::receipts(st);
+
     let embed = passes::embed(st, CHEAP_BATCH);
     if embed.taken > 0 {
         worked = true;

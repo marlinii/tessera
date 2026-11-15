@@ -89,6 +89,7 @@ indexer on its own (spec §4).
 | `tessera-mcp` | The MCP server: tools, resources, permission engine, audit | free · AGPL |
 | `tessera-share` | Hub-to-hub sharing over iroh: pairing, grants, sealing, relay sync | free · AGPL |
 | `tessera-relay` | A self-hostable mailbox that keeps shares, sealed, while a hub is off | free · AGPL |
+| `tessera-export` | Signed exports of what the library knows, and a signed receipt for every original | free · AGPL |
 | `tessera-server` | The daemon: HTTP API, live events, watcher, and the app | free · AGPL |
 | `tessera-ai` | CLIP, VLM captions, OCR, tagging, faces, rollups | Pro |
 

@@ -167,3 +167,31 @@ pub(crate) fn brain(st: &AppState) {
         });
     }
 }
+
+/// Sign a receipt for every photo that has none (spec §14.1): the hub's
+/// word that this content was taken in when it was. Returns how many were
+/// signed. Does nothing until the hub has a key.
+pub(crate) fn receipts(st: &AppState) -> u64 {
+    use tessera_core::ReceiptStore;
+    const BATCH: usize = 1_000;
+    let Some(signer) = st.signer() else {
+        return 0;
+    };
+    let mut signed = 0;
+    loop {
+        let Ok(owed) = st.store.photos_needing_receipt(BATCH) else {
+            break;
+        };
+        for photo in &owed {
+            let receipt = signer.receipt(&photo.content_hash, photo.imported_at);
+            if st.store.put_receipt(photo.photo, &receipt).is_err() {
+                return signed;
+            }
+            signed += 1;
+        }
+        if owed.len() < BATCH {
+            break;
+        }
+    }
+    signed
+}
