@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api } from '../api';
-import type { Album, PhotoDetails, PhotoSummary, Vault } from '../types';
+import type { Album, PhotoDetails, PhotoReceipt, PhotoSummary, Vault } from '../types';
 import { href } from '../route';
 import { Link } from './Link';
 
@@ -79,6 +79,22 @@ export function PhotoDetail({
   // Opening a photo is looking at it: it is no longer a forgotten gem.
   useEffect(() => {
     api.markViewed(id).catch(() => undefined);
+  }, [id]);
+
+  // The library's signed word for this file, checked against the file now.
+  const [receipt, setReceipt] = useState<PhotoReceipt | null>(null);
+  useEffect(() => {
+    let live = true;
+    setReceipt(null);
+    api
+      .receipt(id)
+      .then((r) => {
+        if (live) setReceipt(r);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
   }, [id]);
 
   useEffect(() => {
@@ -264,6 +280,21 @@ export function PhotoDetail({
                 <p className="derived">
                   Made from photo #{details.derived_from.source_id} by{' '}
                   {details.derived_from.created_by} — the original is unchanged.
+                </p>
+              ) : null}
+              {receipt?.receipt ? (
+                <p className={`receipt ${receipt.file === 'same' && receipt.signed ? '' : 'warn'}`}>
+                  {!receipt.signed
+                    ? '⚠ This photo’s receipt does not carry its library’s signature.'
+                    : receipt.file === 'same'
+                      ? `✓ The file taken in on ${new Date(receipt.receipt.received_at).toLocaleDateString()}, unchanged — signed by ${
+                          receipt.by_this_hub ? 'this library' : 'another library'
+                        }.`
+                      : receipt.file === 'changed'
+                        ? `⚠ The file on disk is no longer the one taken in on ${new Date(
+                            receipt.receipt.received_at,
+                          ).toLocaleDateString()}.`
+                        : 'The file is not where it was; its receipt is kept.'}
                 </p>
               ) : null}
               {details.appearance && details.appearance.kind !== 'photo' ? (

@@ -21,6 +21,7 @@ mod migrations;
 mod ocr;
 mod policy;
 mod provider;
+mod receipts;
 mod rescue;
 mod seal;
 mod share;

@@ -8,6 +8,7 @@
 mod api;
 mod enrich;
 mod events;
+mod exports;
 pub mod faces;
 pub mod keychain;
 pub mod login;

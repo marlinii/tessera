@@ -132,6 +132,7 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::security::routes())
         .merge(crate::people::routes())
         .merge(crate::rescue::routes())
+        .merge(crate::exports::routes())
         .merge(crate::suggestions::routes())
         .layer(axum::middleware::from_fn(no_store))
         .layer(axum::middleware::from_fn_with_state(

@@ -178,6 +178,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_workshop(library_root.join("tessera-edits"))
         // So do photographs rescued from screenshots (spec §10.4).
         .with_rescued(library_root.join("rescued"))
+        .with_exports(library_root.join("exports"))
         // Face templates are sealed under a key kept in the system keychain —
         // or the key file the owner named — never in the library (Design Law 7).
         .with_face_keyring(tessera_server::keychain::configured_faces())

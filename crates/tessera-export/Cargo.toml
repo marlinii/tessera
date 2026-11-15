@@ -1,0 +1,19 @@
+[package]
+name = "tessera-export"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.91" # ed25519-dalek 3, the version iroh brings
+license.workspace = true
+authors.workspace = true
+description = "Tessera's exports and content receipts: the library's knowledge written out as signed datasets, and the hub's signed word for each original. Part of the AGPL core — zero AI dependencies."
+
+[dependencies]
+tessera-core = { path = "../tessera-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+blake3 = "1"
+ed25519-dalek = "3"
+
+[dev-dependencies]
+tessera-store = { path = "../tessera-store" }
+tempfile = "3"

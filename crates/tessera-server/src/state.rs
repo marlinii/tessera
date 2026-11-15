@@ -15,6 +15,9 @@ use crate::events::ServerEvent;
 use crate::mcp::McpSessions;
 use crate::workshop::Workshop;
 
+/// Where the hub's key is kept in the library's own settings.
+const HUB_KEY: &str = "hub_key";
+
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
 /// Makes the real face detector — loading, and on first use downloading,
@@ -102,6 +105,9 @@ pub struct AppState {
     /// Where photographs rescued from screenshots are written (spec §10.4):
     /// with the library, never in the owner's photo folders.
     pub rescued_dir: std::path::PathBuf,
+    /// Where exports are written (spec §13.2): beside the library, until
+    /// the owner moves one.
+    pub exports_dir: std::path::PathBuf,
 }
 
 impl AppState {
@@ -150,6 +156,7 @@ impl AppState {
             hub: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
             rescued_dir: std::env::temp_dir().join("tessera-rescued"),
+            exports_dir: std::env::temp_dir().join("tessera-exports"),
         }
     }
 
@@ -164,11 +171,10 @@ impl AppState {
     /// a restored library as the one they paired with. A key a library
     /// from before kept in `hub.key` beside the database is moved in, and
     /// the file overwritten and removed.
-    fn hub_key(
+    pub fn hub_key(
         &self,
         file: &std::path::Path,
     ) -> Result<tessera_share::SecretKey, tessera_share::ShareError> {
-        const HUB_KEY: &str = "hub_key";
         let fail = |e: tessera_core::Error| tessera_share::ShareError::Invalid(e.to_string());
         if let Some(hex) = self.store.meta(HUB_KEY).map_err(fail)? {
             return tessera_share::key_from_hex(&hex);
@@ -189,6 +195,16 @@ impl AppState {
         Ok(key)
     }
 
+    /// The hub's key as a signer — for receipts and export manifests (spec
+    /// §14.1). `None` until the key exists: it is made when sharing first
+    /// starts, never here, so a key file from before is always moved in
+    /// rather than passed over.
+    pub fn signer(&self) -> Option<tessera_export::Signer> {
+        let hex = self.store.meta(HUB_KEY).ok()??;
+        let key = tessera_share::key_from_hex(&hex).ok()?;
+        Some(tessera_export::Signer::from_bytes(&key.to_bytes()))
+    }
+
     pub async fn start_hub(
         &self,
         library_root: &std::path::Path,
@@ -196,6 +212,8 @@ impl AppState {
         network: tessera_share::Network,
     ) -> Result<(), tessera_share::ShareError> {
         let key = self.hub_key(&library_root.join("hub.key"))?;
+        // The key may be new: photos taken in before it are owed receipts.
+        self.nudge_enrichment();
         let hub = tessera_share::Hub::start(
             self.store.clone(),
             key,
@@ -254,6 +272,12 @@ impl AppState {
     /// Write rescued photographs into the library's own storage.
     pub fn with_rescued(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.rescued_dir = dir.into();
+        self
+    }
+
+    /// Write exports into the library's own storage.
+    pub fn with_exports(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.exports_dir = dir.into();
         self
     }
 

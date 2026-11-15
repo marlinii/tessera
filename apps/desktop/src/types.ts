@@ -923,3 +923,80 @@ export interface SecurityStatus {
   thumbnails_sealed: boolean;
   face_key_place: string | null;
 }
+
+/** One of the datasets an export can hold (spec §13.2). */
+export type ExportKind = 'captions' | 'graph' | 'questions' | 'corrections' | 'receipts';
+
+/** The use the owner allows of an export; signed with it. */
+export type ExportUsage = 'owner-only' | 'view-only' | 'family-use' | 'no-training';
+
+export interface ExportOptions {
+  kinds: ExportKind[];
+  include_sensitive: boolean;
+  pictures: boolean;
+  usage: ExportUsage;
+}
+
+/** What an export holds — the thing its hub signed. */
+export interface ExportManifest {
+  format: string;
+  made_at: string;
+  hub: string;
+  usage: ExportUsage;
+  includes_sensitive: boolean;
+  photos: number;
+  pictures: number;
+  files: { name: string; records: number; bytes: number; blake3: string }[];
+}
+
+export interface ExportEntry {
+  name: string;
+  path: string;
+  /** Present when the folder holds an export that can be read. */
+  manifest?: ExportManifest;
+  by_this_hub?: boolean;
+  /** Why it could not be read, when it could not. */
+  problem?: string;
+}
+
+export interface ExportList {
+  root: string;
+  exports: ExportEntry[];
+}
+
+export interface ExportMade {
+  name: string;
+  path: string;
+  report: {
+    manifest: ExportManifest;
+    sensitive_held_back: number;
+    summaries_held_back: number;
+    pictures_missing: number;
+    /** Datasets asked for that the library has nothing to put in yet. */
+    empty: ExportKind[];
+  };
+}
+
+export interface ExportChecked {
+  name: string;
+  ok: boolean;
+  by_this_hub: boolean;
+  problems: string[];
+  manifest: ExportManifest;
+}
+
+/** Every receipt at once: how many, how many owed, and their Merkle root. */
+export interface ReceiptTally {
+  receipts: number;
+  owed: number;
+  root: string | null;
+  hub: string | null;
+}
+
+/** One photo's receipt, checked (spec §14.1). */
+export interface PhotoReceipt {
+  receipt: { content_hash: string; received_at: number; hub: string; signature: string } | null;
+  signed?: boolean;
+  by_this_hub?: boolean;
+  file?: 'same' | 'changed' | 'missing';
+}
