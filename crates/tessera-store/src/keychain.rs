@@ -89,6 +89,12 @@ impl SystemKeychain {
     }
 
     /// Where library keys are kept.
+    pub fn brains() -> Self {
+        SystemKeychain {
+            service: "Tessera brain keys",
+        }
+    }
+
     pub fn library() -> Self {
         SystemKeychain {
             service: "Tessera library key",
@@ -263,6 +269,13 @@ fn configured(var: &str, system: SystemKeychain) -> std::sync::Arc<dyn Keyring> 
         Some(path) => std::sync::Arc::new(KeyFile(PathBuf::from(path))),
         None => std::sync::Arc::new(system),
     }
+}
+
+/// Where this computer keeps the API keys of service brains: the system
+/// keychain, always — a key to someone's paid service does not belong in a
+/// file beside the library.
+pub fn configured_brains() -> std::sync::Arc<dyn Keyring> {
+    std::sync::Arc::new(SystemKeychain::brains())
 }
 
 /// Where this computer keeps face keys: the key file the owner named

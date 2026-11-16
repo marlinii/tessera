@@ -124,6 +124,29 @@ impl DiffusionStudio {
         }
     }
 
+    /// Whether the model is already on this computer — on disk only.
+    pub fn present() -> bool {
+        let cache = hf_hub::Cache::from_env();
+        let repo = cache.model(HF_REPO.to_string());
+        [
+            "unet/diffusion_pytorch_model.fp16.safetensors",
+            "vae/diffusion_pytorch_model.fp16.safetensors",
+            "text_encoder/model.fp16.safetensors",
+        ]
+        .iter()
+        .all(|f| repo.get(f).is_some())
+            && cache
+                .model(TOKENIZER_REPO.to_string())
+                .get("tokenizer.json")
+                .is_some()
+    }
+
+    /// Fetch the model's files from its publisher, without loading them —
+    /// what the owner's "get it" does.
+    pub fn fetch() -> Result<()> {
+        files().map(|_| ())
+    }
+
     /// The provider with its model loaded now — downloading it (cached) if
     /// it is not here yet.
     pub fn load() -> Result<Self> {
@@ -133,26 +156,38 @@ impl DiffusionStudio {
     }
 }
 
-impl Model {
-    /// Download (cached) the weights — each file checked against its
-    /// fingerprint — and load them.
-    fn load() -> Result<Self> {
-        let api = hf_hub::api::sync::Api::new().map_err(err)?;
-        let repo = api.model(HF_REPO.to_string());
-        let get = |file: &str, sha256: &str| -> Result<std::path::PathBuf> {
-            let path = repo.get(file).map_err(err)?;
-            crate::fingerprint::check(&path, sha256)?;
-            Ok(path)
-        };
-        let unet = get("unet/diffusion_pytorch_model.fp16.safetensors", UNET_SHA256)?;
-        let vae = get("vae/diffusion_pytorch_model.fp16.safetensors", VAE_SHA256)?;
-        let text = get("text_encoder/model.fp16.safetensors", TEXT_SHA256)?;
-        let tokenizer = api
-            .model(TOKENIZER_REPO.to_string())
-            .get("tokenizer.json")
-            .map_err(err)?;
-        crate::fingerprint::check(&tokenizer, TOKENIZER_SHA256)?;
+/// The model's files, fetched if they are not here, each checked against
+/// its fingerprint: (unet, vae, text encoder, tokenizer).
+type Files = (
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+    std::path::PathBuf,
+);
 
+fn files() -> Result<Files> {
+    let api = hf_hub::api::sync::Api::new().map_err(err)?;
+    let repo = api.model(HF_REPO.to_string());
+    let get = |file: &str, sha256: &str| -> Result<std::path::PathBuf> {
+        let path = repo.get(file).map_err(err)?;
+        crate::fingerprint::check(&path, sha256)?;
+        Ok(path)
+    };
+    let unet = get("unet/diffusion_pytorch_model.fp16.safetensors", UNET_SHA256)?;
+    let vae = get("vae/diffusion_pytorch_model.fp16.safetensors", VAE_SHA256)?;
+    let text = get("text_encoder/model.fp16.safetensors", TEXT_SHA256)?;
+    let tokenizer = api
+        .model(TOKENIZER_REPO.to_string())
+        .get("tokenizer.json")
+        .map_err(err)?;
+    crate::fingerprint::check(&tokenizer, TOKENIZER_SHA256)?;
+    Ok((unet, vae, text, tokenizer))
+}
+
+impl Model {
+    /// The weights — fetched if they are not here, each checked — loaded.
+    fn load() -> Result<Self> {
+        let (unet, vae, text, tokenizer) = files()?;
         let device = Device::Cpu;
         // The model was trained at 512; other sizes are set per picture.
         let config = StableDiffusionConfig::v1_5(None, None, None);

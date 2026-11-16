@@ -22,10 +22,12 @@ to two seconds.
 
 ## The generative provider
 
-A build with the `studio` feature (`cargo build --release -p tessera-server
---features clip,ocr,studio`) adds four **painted styles** — watercolour, oil,
-pencil, storybook — made by a real model: Stable Diffusion 1.5,
-image-to-image, in pure Rust on the CPU (`tessera_ai::DiffusionStudio`).
+A **painting brain** adds four **painted styles** — watercolour, oil, pencil,
+storybook — made by a real model: Stable Diffusion 1.5, image-to-image, in pure
+Rust on the CPU (`tessera_ai::DiffusionStudio`). It is a local model on the
+Brains screen (`docs/brains.md`): built in with the `studio` feature (the
+package default), but its weights are downloaded only when the owner presses
+*Get it* there, after seeing its size and licence.
 
 - **Everything it makes is generated**, and labelled so for good. It does not
   only change how a photo is drawn: on a photo of two utility poles it turned
@@ -36,15 +38,15 @@ image-to-image, in pure Rust on the CPU (`tessera_ai::DiffusionStudio`).
   different one.
 - **Restore, expand and the plain styles stay with the pixel provider** even
   in this build. Restoring must not invent, and this model invents.
-- **It is slow and it is big.** About 2.1 GB of weights, fetched the first
-  time a painted style is asked for (not at start), each file checked against
-  a pinned SHA-256. On this 12-core CPU, about three and a half minutes
+- **It is slow and it is big.** About 2.1 GB of weights, fetched only when
+  the owner asks for them on the Brains screen, each file checked against a
+  pinned SHA-256. On this 12-core CPU, about three and a half minutes
   a picture (measured: 196–220 s). It draws at 512 pixels on the long side and the result is
   enlarged to twice that.
 - **The model has its own licence** (CreativeML OpenRAIL-M), with use
-  restrictions that are the owner's to read. It is not part of the default
-  build or of the `ai` feature, and is never downloaded unless this feature
-  was built in and a painted style was asked for.
+  restrictions that are the owner's to read — the Brains screen shows it, and
+  links its page, before asking whether to download it. Tessera never fetches
+  it otherwise.
 
 ## How a picture gets made
 

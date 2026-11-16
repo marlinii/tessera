@@ -35,22 +35,23 @@ serves the library, the app, and the agent endpoint on one port, bound to
 loopback. Point it at a folder from the UI and it imports what is there and
 keeps watching for what arrives.
 
-With the AI passes (downloads model weights on first run, then cached):
+**Tessera has no AI of its own and never downloads a model by itself.**
+Descriptions, reading text, tags, search by meaning, faces and Studio's painted
+styles are off until you add a *brain* for each on the **Brains** screen: a
+model that runs on this computer (you point at it, or press *Get it* after
+seeing its size and licence), or a service you connect — llama.cpp, LM Studio
+or Ollama on this computer, or OpenAI, Anthropic or any OpenAI-compatible host
+with your own key. Anything that would send photos off this computer asks you
+first, in a warning you must accept; sensitive photos and vaults are separate
+choices inside it, and every photo sent is recorded. See `docs/brains.md`.
+
+To be able to run local models, build them in (the code only — no weights):
 
 ```sh
-cargo run --release -p tessera-server --features ai
+cargo run --release -p tessera-server --features clip,ocr,moondream,faces,studio
 ```
 
-Without those features the passes run on **stand-ins**: weight-free
-implementations that let the whole pipeline be verified without downloads, and
-that find almost nothing. The daemon says so at startup — naming each provider
-and either the flag that replaces it or, when the model is built in but could
-not load (no network on the first run), that it did not load — and the app's
-header says so too, because a
-library enriched by stand-ins otherwise looks exactly like a library whose
-photos contain no text.
-
-Switching later costs nothing but time: each pass records which provider
+Switching brains later costs nothing but time: each pass records which provider
 produced its facts, so installing a real model re-opens that pass's work and
 the library re-reads itself. Originals are untouched, nothing is re-imported,
 and your own tags, albums and corrections are never touched.

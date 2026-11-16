@@ -179,6 +179,7 @@ pub struct OcrReport {
 pub struct OcrIndex<'a, R: ?Sized, S> {
     reader: &'a R,
     store: &'a S,
+    before: Option<&'a dyn Fn(PhotoId)>,
 }
 
 impl<'a, R, S> OcrIndex<'a, R, S>
@@ -188,7 +189,20 @@ where
 {
     /// Create an OCR pass over `reader` and `store`.
     pub fn new(reader: &'a R, store: &'a S) -> Self {
-        Self { reader, store }
+        Self {
+            reader,
+            store,
+            before: None,
+        }
+    }
+
+    /// Call `before` with each photo just before it is handed to the
+    /// provider — which, for a brain off this computer, is the moment it
+    /// leaves. The daemon records it there (spec §12: every photo sent is
+    /// logged).
+    pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
+        self.before = Some(before);
+        self
     }
 
     /// Photos still needing a scan at the current pass version.
@@ -228,6 +242,9 @@ where
             let Ok(image) = tessera_index::decode::open(Path::new(&photo.file_path)) else {
                 continue;
             };
+            if let Some(before) = self.before {
+                before(id);
+            }
             let mut regions = self.reader.read_text(Path::new(&photo.file_path), &image)?;
             // Filter before storing: junk that reaches the store reaches
             // full-text search, and there is no taking it back out.

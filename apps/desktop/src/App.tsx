@@ -45,6 +45,7 @@ import { Faces, FacesReminder } from './components/Faces';
 import { ForgetPerson } from './components/ForgetPerson';
 import { Security, WordsReminder } from './components/Security';
 import { Exports } from './components/Exports';
+import { Brains } from './components/Brains';
 import { PersonFaces } from './components/PersonFaces';
 
 type View =
@@ -62,6 +63,7 @@ type View =
   | { kind: 'faces' }
   | { kind: 'security' }
   | { kind: 'exports' }
+  | { kind: 'brains' }
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
@@ -456,6 +458,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'exports' });
           break;
+        case 'brains':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'brains' });
+          break;
         case 'together': {
           const { a, b } = route;
           setPhotos([]);
@@ -692,6 +699,20 @@ export default function App() {
   const standIns = Object.values(enrichment?.providers ?? {}).filter(
     (p) => p?.stand_in,
   ).length;
+  // Tessera ships with no AI: until the owner adds a brain, these passes are
+  // off — which an empty library must not be mistaken for.
+  const noBrain =
+    enrichment !== null &&
+    (['captions', 'text', 'objects', 'embedding'] as const).every((k) => enrichment.providers[k] === null);
+  // Whether any photos are going off this computer: said on every screen.
+  const [cloud, setCloud] = useState(false);
+  const loadBrains = useCallback((): void => {
+    api
+      .brains()
+      .then((o) => setCloud(o.off_this_computer))
+      .catch(() => undefined);
+  }, []);
+  useEffect(loadBrains, [view.kind, loadBrains]);
 
   // Places and things are both entities; the owner thinks of them as two
   // lists, so the sidebar shows them as two.
@@ -767,6 +788,8 @@ export default function App() {
         return 'Security';
       case 'exports':
         return 'Exports';
+      case 'brains':
+        return 'Brains';
       case 'together': {
         const name = (id: number): string =>
           people.find((p) => p.cluster_id === id)?.display_name ?? `Person ${id}`;
@@ -838,6 +861,25 @@ export default function App() {
                   ? `${pending} to enrich`
                   : `${standIns} ${standIns === 1 ? 'pass' : 'passes'} without a model`}
               </button>
+            </>
+          ) : null}
+          {cloud ? (
+            <>
+              {' · '}
+              <Link
+                to={href({ kind: 'brains' })}
+                className="statlink cloud-chip"
+                title="Some of your photos are being sent off this computer to a brain"
+              >
+                ☁ photos leave this computer
+              </Link>
+            </>
+          ) : noBrain && pending === 0 ? (
+            <>
+              {' · '}
+              <Link to={href({ kind: 'brains' })} className="statlink" title="Tessera has no AI of its own">
+                no AI brain yet
+              </Link>
             </>
           ) : null}
           {unreadable > 0 ? (
@@ -1055,6 +1097,13 @@ export default function App() {
             <Security />
           ) : view.kind === 'exports' ? (
             <Exports />
+          ) : view.kind === 'brains' ? (
+            <Brains
+              onChanged={() => {
+                loadBrains();
+                loadPending();
+              }}
+            />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (

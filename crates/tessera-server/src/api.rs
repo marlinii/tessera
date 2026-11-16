@@ -134,6 +134,7 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::rescue::routes())
         .merge(crate::exports::routes())
         .merge(crate::studio::routes())
+        .merge(crate::brains::routes())
         .merge(crate::suggestions::routes())
         .layer(axum::middleware::from_fn(no_store))
         .layer(axum::middleware::from_fn_with_state(
@@ -601,11 +602,18 @@ async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
     let store = st.store.clone();
-    let embedder = st.embedder.clone();
+    let embedder = st.embedder.get();
     let limit = query.limit.unwrap_or(50).min(500);
     let semantic = query.mode.as_deref() == Some("semantic");
+    if semantic && embedder.is_none() {
+        return Err(ApiError::BadRequest(
+            "Search by meaning needs a brain — add one on the Brains screen. Searching by words \
+             works without one."
+                .into(),
+        ));
+    }
     let out = blocking(move || {
-        let ids = if semantic {
+        let ids = if let (true, Some(embedder)) = (semantic, embedder) {
             SemanticIndex::new(embedder.as_ref(), store.as_ref()).search(&query.q, limit)?
         } else {
             store.search(&query.q, limit)?
@@ -677,6 +685,8 @@ struct Details {
     tags: Vec<tessera_core::Tag>,
     appearance: Option<tessera_core::Appearance>,
     derived_from: Option<tessera_core::Derivation>,
+    /// Every time this photo was sent off this computer to a brain.
+    sent: Vec<tessera_core::Sent>,
     group: Option<Burst>,
     /// What the library thinks this photo is a photo of.
     entities: Vec<tessera_core::Entity>,
@@ -724,6 +734,7 @@ async fn photo_details(
             tags: store.tags_for(pid)?,
             appearance: store.appearance_for(pid)?,
             derived_from: store.derivation_of(pid)?,
+            sent: tessera_core::AiBrainStore::sends_of(store.as_ref(), pid)?,
             group,
             photo,
         }))
@@ -754,6 +765,7 @@ async fn photo_details(
         "tags": d.tags,
         "appearance": d.appearance,
         "derived_from": d.derived_from,
+        "sent": d.sent,
         "group": d.group,
     })))
 }

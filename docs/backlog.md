@@ -1489,6 +1489,53 @@ restore and expand stay with the pixel provider, which invents nothing), and
 **composites**, which need that model, the face layer, and their own answer
 to whether a person may be put into a picture.
 
+### 67. Tessera shipped models, and fetched them by itself — done
+
+The owner's call (2026-11-16): *users add their own AI "brains" to get AI
+capabilities* — a local model or a cloud service, their choice per capability,
+with an emphasized warning before anything but a local model sees their photos,
+vaults above all. `docs/brains.md`.
+
+- **No AI by default.** The daemon starts with every AI slot empty
+  (`AppState::without_brains`); descriptions, text, tags, search by meaning,
+  faces and painting are off — said in the header, the enrichment strip and the
+  Faces screen — until a brain is added. Nothing is downloaded at start: a local
+  model loads only from disk (`present()` looks, never fetches), and is fetched
+  only when the owner presses *Get it* after seeing size, publisher, licence.
+- **Brains** (`tessera-core::ai_brain`, migration 0039): a local model, or a
+  service in the OpenAI-compatible or Anthropic dialect
+  (`tessera-ai::service`), its key in the system keychain. Providers sit in
+  runtime-swappable slots; assigning or removing takes effect at once.
+- **Where it really runs**, found out: loopback / private network / internet,
+  and — because every Ollama model on this machine turned out to be a
+  `-cloud` model answering on `localhost` — Ollama is asked, and a model with a
+  `remote_host` is placed on the internet.
+- **The warning**, server-enforced: a brain off this computer is assigned only
+  with the current warning's version; sensitive photos (with screenshots and
+  documents, which are only known once read) and vaults (open ones only) are
+  separate tick-boxes, off by default; the work lists exclude what is not
+  ticked (`reach_sql`); every photo handed over is recorded (`ai_send`), shown
+  on the Brains screen, the photo's panel, and as ☁ in the header.
+- Pictures sent are re-encoded from pixels at most 1568 px — no EXIF, no name.
+
+Found while building it: `start_enrichment` started a new worker on every call
+when one was already running (the cell was offered a worker it then dropped,
+with its thread still going). Harmless while the daemon called it once; with
+brains, two workers would send every photo twice. Now `get_or_init`.
+
+Measured against a vision model already on this machine (Qwen3.6-35B-A3B under
+llama-server, as a service on this computer): it read a pole photo's stamped
+overlay line for line — the "Index number" ocrs had read as "naexnum" — at
+about two minutes a photo; tags in five.
+
+Tests: `a_library_starts_with_no_ai_and_says_so`,
+`a_brain_on_this_computer_needs_no_warning_and_reads_everything`,
+`a_brain_off_this_computer_waits_for_the_warning_and_takes_only_what_was_ticked`,
+and `service` unit tests (addresses, what is sent, reasoning stripped).
+
+Not built: search by meaning or painting through a service; spotting a local
+server that forwards elsewhere other than Ollama.
+
 ## Next, from this round
 
 - **Phase 5, the rest.** An inpainting model for Studio (restoration,

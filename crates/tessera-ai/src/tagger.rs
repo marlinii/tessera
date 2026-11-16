@@ -348,7 +348,7 @@ impl<E: Embedder + ?Sized> ObjectDetector for EmbeddingTagger<E> {
 
 /// The searchable word inside a prompt phrase: `"a utility pole"` → `"utility
 /// pole"`. The article helps the model and hurts the owner.
-fn tag_name(phrase: &str) -> String {
+pub(crate) fn tag_name(phrase: &str) -> String {
     let lower = phrase.trim().to_lowercase();
     for article in ["a ", "an ", "the "] {
         if let Some(rest) = lower.strip_prefix(article) {

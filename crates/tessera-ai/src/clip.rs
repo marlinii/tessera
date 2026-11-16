@@ -53,6 +53,13 @@ impl std::fmt::Debug for ClipEmbedder {
 }
 
 impl ClipEmbedder {
+    /// Whether the model is already on this computer — looked for on disk
+    /// only, never fetched.
+    pub fn present() -> bool {
+        let repo = hf_hub::Cache::from_env().model(HF_REPO.to_string());
+        repo.get("pytorch_model.bin").is_some() && repo.get("tokenizer.json").is_some()
+    }
+
     /// Download (cached) the weights + tokenizer from Hugging Face — each
     /// file checked against its fingerprint — and load them.
     pub fn load() -> Result<Self> {

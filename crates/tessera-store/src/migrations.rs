@@ -119,6 +119,9 @@ const MIGRATIONS: &[&str] = &[
     // v38 — what made a derived image: the model, whether it generated
     //       pixels, whether the file carries a C2PA manifest (§11, Law 8).
     include_str!("sql/0038_made.sql"),
+    // v39 — AI brains the owner adds, what each does, and every photo sent
+    //       off this computer.
+    include_str!("sql/0039_ai_brains.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

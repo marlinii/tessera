@@ -16,8 +16,22 @@ use tessera_ai::{
     ObjectReport, OcrIndex, OcrReport, RollupEngine, SemanticIndex,
 };
 
+use tessera_core::{AiBrainStore, Capability, PhotoId};
+
 use crate::events::ServerEvent;
 use crate::state::AppState;
+
+/// What to do with each photo just before it is handed to `capability`'s
+/// brain: when that brain is off this computer, record that the photo is
+/// leaving (spec §12 — every photo sent is logged).
+fn recorder(st: &AppState, capability: Capability) -> impl Fn(PhotoId) + '_ {
+    let away = st.brains.sending(capability);
+    move |id| {
+        if let Some(brain) = &away {
+            let _ = st.store.record_sends(brain, capability, &[id]);
+        }
+    }
+}
 
 /// Photos per batch for the fast passes. Small enough that a photo dropped
 /// into a watched folder waits seconds rather than minutes, because each batch
@@ -38,7 +52,10 @@ fn count(pending: tessera_core::Result<u64>) -> u64 {
 /// Semantic embeddings (spec §6 Pass 1) — first, because semantic search is
 /// the first thing anyone tries on a fresh library.
 pub(crate) fn embed(st: &AppState, batch: usize) -> tessera_ai::EmbedReport {
-    SemanticIndex::new(st.embedder.as_ref(), st.store.as_ref())
+    let Some(embedder) = st.embedder.get() else {
+        return tessera_ai::EmbedReport::default();
+    };
+    SemanticIndex::new(embedder.as_ref(), st.store.as_ref())
         .with_thumbnails(&st.thumbs)
         .index_pending_report(batch)
         .unwrap_or_default()
@@ -46,7 +63,10 @@ pub(crate) fn embed(st: &AppState, batch: usize) -> tessera_ai::EmbedReport {
 
 /// Photos still waiting to be embedded.
 pub(crate) fn embed_pending(st: &AppState) -> u64 {
-    count(SemanticIndex::new(st.embedder.as_ref(), st.store.as_ref()).pending_count())
+    let Some(embedder) = st.embedder.get() else {
+        return 0;
+    };
+    count(SemanticIndex::new(embedder.as_ref(), st.store.as_ref()).pending_count())
 }
 
 /// Frames of one moment become one burst. Unbatched because it is a single
@@ -64,14 +84,20 @@ pub(crate) fn group_bursts(st: &AppState) -> u64 {
 /// Unbatched for the same reason as grouping: every reading is weighed
 /// against its neighbours, so it is one walk over all of them.
 pub(crate) fn corroborate_places(st: &AppState) -> u64 {
-    OcrIndex::new(st.ocr.as_ref(), st.store.as_ref())
+    // Reads only what is already stored; no reader is asked anything.
+    OcrIndex::new(&tessera_ai::MockOcrReader::new(), st.store.as_ref())
         .corroborate_places()
         .unwrap_or(0)
 }
 
 /// Text in the pixels, and the sensitivity auto-tiering that rides on it.
 pub(crate) fn ocr(st: &AppState, batch: usize) -> OcrReport {
-    OcrIndex::new(st.ocr.as_ref(), st.store.as_ref())
+    let Some(reader) = st.ocr.get() else {
+        return OcrReport::default();
+    };
+    let record = recorder(st, Capability::Text);
+    OcrIndex::new(reader.as_ref(), st.store.as_ref())
+        .sending(&record)
         .index_pending_with(batch, |id, regions| {
             let text = regions
                 .iter()
@@ -87,7 +113,10 @@ pub(crate) fn ocr(st: &AppState, batch: usize) -> OcrReport {
 
 /// Photos still waiting on OCR.
 pub(crate) fn ocr_pending(st: &AppState) -> u64 {
-    count(OcrIndex::new(st.ocr.as_ref(), st.store.as_ref()).pending_count())
+    let Some(reader) = st.ocr.get() else {
+        return 0;
+    };
+    count(OcrIndex::new(reader.as_ref(), st.store.as_ref()).pending_count())
 }
 
 /// How a photo looks: quality, palette, and what kind of image it is.
@@ -105,15 +134,23 @@ pub(crate) fn appearance_pending(st: &AppState) -> u64 {
 
 /// What is in the frame, as searchable tags.
 pub(crate) fn objects(st: &AppState, batch: usize) -> ObjectReport {
-    ObjectIndex::new(st.objects.as_ref(), st.store.as_ref())
+    let Some(detector) = st.objects.get() else {
+        return ObjectReport::default();
+    };
+    let record = recorder(st, Capability::Tags);
+    ObjectIndex::new(detector.as_ref(), st.store.as_ref())
         .with_thumbnails(&st.thumbs)
+        .sending(&record)
         .index_pending(batch)
         .unwrap_or_default()
 }
 
 /// Photos still waiting on object tagging.
 pub(crate) fn objects_pending(st: &AppState) -> u64 {
-    count(ObjectIndex::new(st.objects.as_ref(), st.store.as_ref()).pending_count())
+    let Some(detector) = st.objects.get() else {
+        return 0;
+    };
+    count(ObjectIndex::new(detector.as_ref(), st.store.as_ref()).pending_count())
 }
 
 /// Faces — only when the owner opted in (Design Law 7). With no detector
@@ -141,7 +178,12 @@ pub(crate) fn faces_pending(st: &AppState) -> u64 {
 
 /// The VLM narrative — minutes per photo, so it goes last and goes slowly.
 pub(crate) fn captions(st: &AppState, batch: usize) -> u64 {
-    CaptionIndex::new(st.captioner.as_ref(), st.store.as_ref())
+    let Some(captioner) = st.captioner.get() else {
+        return 0;
+    };
+    let record = recorder(st, Capability::Descriptions);
+    CaptionIndex::new(captioner.as_ref(), st.store.as_ref())
+        .sending(&record)
         .index_pending_with(batch, |id, caption| {
             let _ = st.events.send(ServerEvent::PhotoCaptioned {
                 id: id.0,
@@ -153,7 +195,10 @@ pub(crate) fn captions(st: &AppState, batch: usize) -> u64 {
 
 /// Photos still waiting on a description.
 pub(crate) fn captions_pending(st: &AppState) -> u64 {
-    count(CaptionIndex::new(st.captioner.as_ref(), st.store.as_ref()).pending_count())
+    let Some(captioner) = st.captioner.get() else {
+        return 0;
+    };
+    count(CaptionIndex::new(captioner.as_ref(), st.store.as_ref()).pending_count())
 }
 
 /// Pass 4: rebuild the brain over the enriched library. Idempotent

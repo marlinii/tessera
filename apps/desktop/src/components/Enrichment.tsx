@@ -1,4 +1,6 @@
+import { href } from '../route';
 import type { EnrichmentStatus } from '../types';
+import { Link } from './Link';
 
 /**
  * What each pass is called in the interface, in the order they run.
@@ -39,13 +41,24 @@ export function Enrichment({
   // pending: "nothing left to do" and "nothing here can do it" look the same
   // from the outside, and only one of them is finished.
   const standIns = PASSES.filter((p) => status.providers?.[p.key]?.stand_in);
+  // Off: no brain does these. Not finished — nothing here can do them.
+  const off = PASSES.filter((p) => p.key !== 'appearance' && status.providers?.[p.key] === null);
   const rows = PASSES.filter(
-    (p) => status.pending[p.key] > 0 || running === p.key || standIns.includes(p),
+    (p) =>
+      !off.includes(p) && (status.pending[p.key] > 0 || running === p.key || standIns.includes(p)),
   );
+  const offRow =
+    off.length > 0 ? (
+      <div className="enrich-row note">
+        Off — no brain: {off.map((p) => p.label.toLowerCase()).join(', ')}.{' '}
+        <Link to={href({ kind: 'brains' })}>Add one</Link>
+      </div>
+    ) : null;
   if (rows.length === 0) {
     return (
       <div className="enrichment">
         <div className="enrich-row done">Everything the library can work out, it has worked out.</div>
+        {offRow}
       </div>
     );
   }
@@ -78,6 +91,7 @@ export function Enrichment({
           </div>
         );
       })}
+      {offRow}
       {status.unreadable > 0 ? (
         <div className="enrich-row note">
           {status.unreadable} {status.unreadable === 1 ? 'file' : 'files'} cannot be read by this

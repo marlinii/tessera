@@ -111,7 +111,7 @@ const PAUSED: Record<NonNullable<FacesStatus['paused']>, string> = {
   key_unavailable:
     'The key the face templates are sealed under could not be read from the system keychain — is it locked? Faces stay paused until it can; restart Tessera once it is unlocked.',
   not_loaded: 'The face detector did not load (see Tessera’s log).',
-  not_built: 'This build of Tessera has no face detector, so none runs.',
+  no_brain: 'There is no faces brain yet, so nothing looks for faces. Add one on the Brains screen — it runs on this computer.',
 };
 
 function when(ms: number): string {
@@ -336,10 +336,10 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
           {PAUSED[status.paused ?? 'not_loaded']}
           {status.paused === 'region' ? <RegionPicker status={status} onSaved={setStatus} /> : null}
           {status.paused === 'illinois' ? <Responsibility status={status} onDone={setStatus} /> : null}
-          {status.paused === 'not_built' && !status.kept ? (
+          {status.paused === 'no_brain' ? (
             <>
               {' '}
-              Rebuild the daemon with <code>--features faces</code> to run one.
+              <Link to={href({ kind: 'brains' })}>Brains</Link>
             </>
           ) : null}
           {status.kept && status.paused !== 'loading' ? (

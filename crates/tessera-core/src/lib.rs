@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 
+pub mod ai_brain;
 pub mod appearance;
 pub mod brain;
 pub mod caption;
@@ -35,6 +36,10 @@ pub mod tag;
 pub mod vault;
 pub mod vector;
 
+pub use ai_brain::{
+    warning_for, warning_version, AiBrain, AiBrainStore, Assignment, Capability, Locality,
+    NewAiBrain, Reach, Sent, SendTally, ServiceApi, CLOUD_WARNING,
+};
 pub use appearance::{
     Appearance, AppearanceStore, ColorCount, Gem, KindCount, MediaKind, NewAppearance, Swatch,
 };

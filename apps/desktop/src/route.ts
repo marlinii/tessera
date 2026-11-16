@@ -30,6 +30,8 @@ export type Route =
   | { kind: 'security' }
   // What the library knows, written out and signed (spec §13.2).
   | { kind: 'exports' }
+  // The AI brains the owner added, and what each does (no AI ships built in).
+  | { kind: 'brains' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -82,6 +84,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'security' };
       case 'exports':
         return { kind: 'exports' };
+      case 'brains':
+        return { kind: 'brains' };
       case 'together': {
         const a = id(tail);
         const b = id(third);

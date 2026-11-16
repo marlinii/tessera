@@ -43,9 +43,10 @@ pub struct Workshop {
     /// Where committed edits are written — inside the library's own storage.
     edits_dir: PathBuf,
     thumbs: ThumbnailCache,
-    /// What makes Studio drafts (spec §11): pixel arithmetic unless a
-    /// generative provider is built in.
-    studio: Arc<dyn Studio>,
+    /// What makes Studio drafts (spec §11): pixel arithmetic, unless the
+    /// owner added a painting brain. Shared by every clone, so adding one
+    /// takes effect everywhere at once.
+    studio: Arc<std::sync::RwLock<Arc<dyn Studio>>>,
     /// The library's C2PA identity, made on first use from the hub key.
     credentials: Arc<std::sync::Mutex<Option<Credentials>>>,
 }
@@ -64,20 +65,25 @@ impl Workshop {
             shop: EditWorkshop::new(root.join("drafts")),
             edits_dir: root.join("committed"),
             thumbs,
-            studio: Arc::new(PixelStudio::new()),
+            studio: Arc::new(std::sync::RwLock::new(Arc::new(PixelStudio::new()))),
             credentials: Arc::default(),
         }
     }
 
     /// Make Studio drafts with `studio` instead.
-    pub fn with_studio(mut self, studio: Arc<dyn Studio>) -> Self {
-        self.studio = studio;
+    pub fn with_studio(self, studio: Arc<dyn Studio>) -> Self {
+        self.set_studio(studio);
         self
     }
 
+    /// Make Studio drafts with `studio` from now on.
+    pub fn set_studio(&self, studio: Arc<dyn Studio>) {
+        *self.studio.write().unwrap_or_else(|e| e.into_inner()) = studio;
+    }
+
     /// What makes Studio drafts here.
-    pub fn studio(&self) -> &Arc<dyn Studio> {
-        &self.studio
+    pub fn studio(&self) -> Arc<dyn Studio> {
+        self.studio.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// The library's C2PA identity: its certificate chain over the hub
@@ -155,7 +161,8 @@ impl Workshop {
         ops: &Value,
     ) -> Result<Draft> {
         let source = tessera_index::decode::open(std::path::Path::new(&photo.file_path))?;
-        let mut made = self.studio.make(&source, op)?;
+        let studio = self.studio();
+        let mut made = studio.make(&source, op)?;
         // Generated is for good: whatever is made from a generated picture
         // is one, however plain the tool that made it.
         made.generated |= self.is_generated(photo);
@@ -164,7 +171,7 @@ impl Workshop {
         let mut hasher = blake3::Hasher::new();
         hasher.update(photo.file_path.as_bytes());
         hasher.update(ops.to_string().as_bytes());
-        hasher.update(self.studio.name().as_bytes());
+        hasher.update(studio.name().as_bytes());
         let token = hasher.finalize().to_hex()[..16].to_string();
         let dir = self.shop.draft_dir();
         std::fs::create_dir_all(dir)
@@ -184,7 +191,7 @@ impl Workshop {
             "source_photo_id": photo.id.0,
             "ops": ops,
             "studio": {
-                "model": self.studio.name(),
+                "model": studio.name(),
                 "generated": made.generated,
                 "what": op.describe(),
             },

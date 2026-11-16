@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+pub mod brains;
 mod enrich;
 mod events;
 mod exports;

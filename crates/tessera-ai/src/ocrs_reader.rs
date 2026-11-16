@@ -72,6 +72,16 @@ impl std::fmt::Debug for OcrsReader {
 }
 
 impl OcrsReader {
+    /// Whether both models are already on this computer — on disk only.
+    pub fn present() -> bool {
+        let Ok(dir) = cache_dir() else {
+            return false;
+        };
+        [DETECTION_URL, RECOGNITION_URL]
+            .iter()
+            .all(|url| dir.join(url.rsplit('/').next().unwrap_or("")).exists())
+    }
+
     /// Load (downloading on first use) the detection and recognition models.
     pub fn load() -> Result<Self> {
         let detection = rten::Model::load_file(ensure_model(DETECTION_URL, DETECTION_SHA256)?)

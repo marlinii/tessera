@@ -107,9 +107,8 @@ fn destroy_leftover_key(st: &AppState) {
 /// leaves everything as turning off left it.
 fn start(st: &AppState) -> Result<bool, String> {
     let loader = st
-        .face_loader
-        .clone()
-        .ok_or("this build of Tessera has no face detector")?;
+        .face_loader()
+        .ok_or("there is no faces brain — add one on the Brains screen")?;
     if st.face_keys.is_none() {
         return Err("this Tessera has nowhere to keep the face key".into());
     }
@@ -161,7 +160,7 @@ fn started(st: &AppState) {
 /// why; the library opens either way.
 pub fn resume(st: &AppState) {
     destroy_leftover_key(st);
-    if st.face_loader.is_none() {
+    if st.face_loader().is_none() {
         return;
     }
     match st.store.faces_turned_off() {
@@ -250,15 +249,15 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
         Some(w)
     } else if st.face_loading() {
         Some("loading")
-    } else if st.face_loader.is_none() {
-        Some("not_built")
+    } else if st.face_loader().is_none() {
+        Some("no_brain")
     } else if st.face_key_problem().is_some() {
         Some("key_unavailable")
     } else {
         Some("not_loaded")
     };
     Ok(json!({
-        "available": st.face_loader.is_some(),
+        "available": st.face_loader().is_some(),
         "on": detector.is_some(),
         // When the owner turned them off; faces are on otherwise.
         "off": off,
@@ -308,9 +307,9 @@ async fn status(State(st): State<AppState>) -> ApiResult<Json<Value>> {
 /// Turn faces on — after the owner turned them off, or to try again when
 /// the detector did not load.
 async fn turn_on(State(st): State<AppState>) -> ApiResult<Json<Value>> {
-    if st.face_loader.is_none() {
+    if st.face_loader().is_none() {
         return Err(ShareApiError::Bad(
-            "this build of Tessera has no face detector (build with --features faces)".into(),
+            "there is no faces brain — add one on the Brains screen".into(),
         ));
     }
     if st.face_keys.is_none() {
@@ -452,7 +451,7 @@ async fn set_region(State(st): State<AppState>, Json(req): Json<Region>) -> ApiR
             None => {
                 if s.store.faces_turned_off()?.is_none()
                     && s.face_detector().is_none()
-                    && s.face_loader.is_some()
+                    && s.face_loader().is_some()
                     && !s.face_loading()
                 {
                     start_in_background(&s);

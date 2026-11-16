@@ -5,9 +5,10 @@
 #
 #   tools/package/linux/build.sh
 #
-#   TESSERA_FEATURES   AI passes to build in (default: clip,ocr — semantic
-#                      search and text reading). `ai` adds Moondream captions,
-#                      a multi-gigabyte download that wants a strong machine.
+#   TESSERA_FEATURES   Local models the build can run (default: all of them).
+#                      Only their code is built in: no weights ship, and none
+#                      is downloaded unless the owner asks on the Brains
+#                      screen. Services need no feature at all.
 #
 # Output: target/package/tessera-<version>-linux-<arch>{/,.tar.gz}
 
@@ -15,7 +16,7 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 SRC="$ROOT/tools/package/linux"
-FEATURES="${TESSERA_FEATURES:-clip,ocr}"
+FEATURES="${TESSERA_FEATURES:-clip,ocr,moondream,faces,studio}"
 cd "$ROOT"
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/tessera-server/Cargo.toml | head -n 1)

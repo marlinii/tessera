@@ -18,6 +18,45 @@ use crate::workshop::Workshop;
 /// Where the hub's key is kept in the library's own settings.
 const HUB_KEY: &str = "hub_key";
 
+/// A provider that can be swapped while the daemon runs — or be absent.
+///
+/// Every AI capability sits in one of these: empty until the owner adds a
+/// brain for it, filled the moment they do, emptied when they take it away.
+/// Readers take a clone of what is there, so a pass already under way
+/// finishes its batch with the provider it started with.
+pub struct Slot<T: ?Sized>(Arc<std::sync::RwLock<Option<Arc<T>>>>);
+
+impl<T: ?Sized> Clone for Slot<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: ?Sized> Default for Slot<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+impl<T: ?Sized> Slot<T> {
+    /// A slot holding `provider`.
+    pub fn with(provider: Arc<T>) -> Self {
+        let slot = Self::default();
+        slot.set(Some(provider));
+        slot
+    }
+
+    /// What is in it now.
+    pub fn get(&self) -> Option<Arc<T>> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Put `provider` in, or empty it.
+    pub fn set(&self, provider: Option<Arc<T>>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = provider;
+    }
+}
+
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
 /// Makes the real face detector — loading, and on first use downloading,
@@ -43,18 +82,19 @@ pub struct AppState {
     pub workshop: Workshop,
     /// On-disk thumbnail cache for grid previews.
     pub thumbs: ThumbnailCache,
-    /// The embedder backing semantic search (a mock by default; CLIP with the
-    /// `clip` feature).
-    pub embedder: Arc<dyn Embedder + Send + Sync>,
-    /// The captioner backing the VLM pass (a mock by default; Moondream with
-    /// the `moondream` feature).
-    pub captioner: Arc<dyn Captioner + Send + Sync>,
-    /// The text reader backing the OCR pass (a mock by default; ocrs with the
-    /// `ocr` feature).
-    pub ocr: Arc<dyn OcrReader + Send + Sync>,
-    /// The object detector backing the tag pass (a mock by default; a
-    /// YOLO-class model behind a feature later).
-    pub objects: Arc<dyn ObjectDetector + Send + Sync>,
+    /// Search by meaning — empty until the owner adds a brain for it.
+    pub embedder: Slot<dyn Embedder + Send + Sync>,
+    /// Descriptions — empty until the owner adds a brain for them.
+    pub captioner: Slot<dyn Captioner + Send + Sync>,
+    /// Reading text in photos — empty until the owner adds a brain for it.
+    pub ocr: Slot<dyn OcrReader + Send + Sync>,
+    /// Tags — empty until the owner adds a brain for them.
+    pub objects: Slot<dyn ObjectDetector + Send + Sync>,
+    /// The brains the owner added that are doing something now, by
+    /// capability (see `brains`).
+    pub brains: crate::brains::Running,
+    /// Where API keys for service brains are kept: the system keychain.
+    pub secrets: Option<Arc<dyn crate::keychain::Keyring>>,
     /// The last enrichment tally, and when it was taken.
     ///
     /// Counting what six passes still owe means six scans of the photo table:
@@ -72,9 +112,9 @@ pub struct AppState {
     /// off while the daemon runs; read it through
     /// [`AppState::face_detector`].
     pub faces: Arc<std::sync::RwLock<Option<Arc<dyn FaceDetector + Send + Sync>>>>,
-    /// How this build makes a real detector, when it can (the `faces`
-    /// feature). `None` means no detector ever runs.
-    pub face_loader: Option<FaceLoader>,
+    /// How a detector is made — put here when the owner adds a faces brain
+    /// (or by a test). Empty means no detector ever runs.
+    pub face_loader: Arc<std::sync::RwLock<Option<FaceLoader>>>,
     /// Held by the face pass while it runs a batch, and by withdrawal while
     /// it deletes — so no batch already under way writes a face back after
     /// the owner said stop.
@@ -111,8 +151,27 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Build state around a store, thumbnail cache, and the AI providers;
-    /// creates the event broadcast channel.
+    /// State with no AI at all: what the daemon starts from. Capabilities
+    /// arrive as the owner adds brains for them (see `brains::apply`).
+    pub fn without_brains(store: Arc<SqliteStore>, thumbs: ThumbnailCache) -> Self {
+        let state = Self::new(
+            store,
+            thumbs,
+            Arc::new(tessera_ai::MockEmbedder::new()),
+            Arc::new(tessera_ai::MockCaptioner::new()),
+            Arc::new(tessera_ai::MockOcrReader::new()),
+            Arc::new(tessera_ai::MockObjectDetector::new()),
+        );
+        state.embedder.set(None);
+        state.captioner.set(None);
+        state.ocr.set(None);
+        state.objects.set(None);
+        state
+    }
+
+    /// Build state around a store, thumbnail cache, and the AI providers
+    /// given — a test's, which stand for brains the owner added. Creates
+    /// the event broadcast channel.
     pub fn new(
         store: Arc<SqliteStore>,
         thumbs: ThumbnailCache,
@@ -138,14 +197,16 @@ impl AppState {
             mcp: McpSessions::default(),
             enricher: Arc::new(std::sync::OnceLock::new()),
             thumbs,
-            embedder,
-            captioner,
-            ocr,
-            objects,
+            embedder: Slot::with(embedder),
+            captioner: Slot::with(captioner),
+            ocr: Slot::with(ocr),
+            objects: Slot::with(objects),
+            brains: Default::default(),
+            secrets: None,
             appearance: Arc::new(PixelAnalyzer::new()),
             enrichment: Arc::new(std::sync::Mutex::new(None)),
             faces: Arc::default(),
-            face_loader: None,
+            face_loader: Arc::default(),
             face_pass: Arc::default(),
             face_keys: None,
             face_key_problem: Arc::default(),
@@ -258,7 +319,10 @@ impl AppState {
     /// Separate from construction because the worker needs the state it serves
     /// — and because tests want a state that enriches only when asked.
     pub fn start_enrichment(&self) {
-        let _ = self.enricher.set(Enricher::start(self.clone()));
+        // Started only if none is: building one first and offering it to the
+        // cell would leave its thread running when the cell was already
+        // full — two workers on one library, each sending every photo.
+        self.enricher.get_or_init(|| Enricher::start(self.clone()));
     }
 
     /// Tell the enrichment worker there may be new work. Silent when no worker
@@ -317,8 +381,27 @@ impl AppState {
     }
 
     /// Say how a real detector is made, so faces can run.
-    pub fn with_face_loader(mut self, loader: FaceLoader) -> Self {
-        self.face_loader = Some(loader);
+    pub fn with_face_loader(self, loader: FaceLoader) -> Self {
+        self.set_face_loader(Some(loader));
+        self
+    }
+
+    /// How a detector is made, when there is a faces brain.
+    pub fn face_loader(&self) -> Option<FaceLoader> {
+        self.face_loader
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Put a detector loader in place, or take it away.
+    pub fn set_face_loader(&self, loader: Option<FaceLoader>) {
+        *self.face_loader.write().unwrap_or_else(|e| e.into_inner()) = loader;
+    }
+
+    /// Keep service brains' API keys here.
+    pub fn with_secrets(mut self, keys: Arc<dyn crate::keychain::Keyring>) -> Self {
+        self.secrets = Some(keys);
         self
     }
 

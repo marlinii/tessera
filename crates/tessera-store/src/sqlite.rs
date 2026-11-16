@@ -36,6 +36,10 @@ pub struct SqliteStore {
     /// use it (see `seal`). Never on disk here: the daemon brings it from
     /// the system keychain.
     face_key: RwLock<Option<std::sync::Arc<crate::seal::FaceKey>>>,
+    /// Which photos each capability's brain may be given — set by the
+    /// daemon from what the owner chose (see `reach_sql`). A capability not
+    /// here is done on this computer and may be given every photo.
+    reach: RwLock<std::collections::HashMap<tessera_core::Capability, tessera_core::Reach>>,
     /// The library key the database was opened with — `None` for one that
     /// is not encrypted (an in-memory one, a test's, or a library whose
     /// keychain could not keep a key yet).
@@ -140,6 +144,7 @@ impl SqliteStore {
             conn: Mutex::new(conn),
             unlocked: RwLock::new(open),
             face_key: RwLock::new(None),
+            reach: RwLock::default(),
             library,
         })
     }
@@ -161,6 +166,103 @@ impl SqliteStore {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    /// Say which photos `capability`'s brain may be given. `None`: every
+    /// photo — a brain on this computer.
+    pub fn set_reach(
+        &self,
+        capability: tessera_core::Capability,
+        reach: Option<tessera_core::Reach>,
+    ) {
+        let mut held = self.reach.write().unwrap_or_else(|e| e.into_inner());
+        match reach {
+            Some(reach) => held.insert(capability, reach),
+            None => held.remove(&capability),
+        };
+    }
+
+    /// Which photos `capability`'s brain may be given, as a SQL condition
+    /// on the photo row `alias`. Every pass that can be done by a brain off
+    /// this computer selects its work through this, so a photo held back
+    /// is not "pending" anywhere — not in a count, not in a batch.
+    ///
+    /// Held back unless ticked:
+    /// - sensitive photos, and screenshots and documents — whether one
+    ///   holds a conversation or a passport is only known once it has been
+    ///   read, so it is not sent to be read. This also means nothing goes
+    ///   before the appearance pass (local, pixels only) has looked at it
+    ///   and tiered it.
+    /// - photos in vaults. Ticked, only those in a vault that is open.
+    pub(crate) fn reach_sql(&self, alias: &str, capability: tessera_core::Capability) -> String {
+        let reach = self
+            .reach
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&capability)
+            .copied();
+        let Some(reach) = reach else {
+            return "1".to_string();
+        };
+        let mut parts = Vec::new();
+        if !reach.sensitive {
+            parts.push(format!(
+                "{alias}.sensitivity_tier NOT IN ('sensitive', 'vaulted')
+                 AND EXISTS (SELECT 1 FROM appearance r_a
+                             WHERE r_a.photo_id = {alias}.id AND r_a.kind = 'photo')"
+            ));
+        }
+        if reach.vaulted {
+            parts.push(self.visible(alias));
+        } else {
+            parts.push(format!(
+                "+{alias}.vault_id IS NULL AND {alias}.sensitivity_tier <> 'vaulted'"
+            ));
+        }
+        format!("({})", parts.join(" AND "))
+    }
+
+    /// What the cloud warning counts: the photos a brain off this computer
+    /// would be given with nothing ticked, then how many each tick-box
+    /// concerns — marked sensitive; screenshots and documents (and anything
+    /// the local appearance pass has not looked at yet); in a vault.
+    pub fn reach_counts(&self) -> Result<(u64, u64, u64, u64)> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT
+                 COALESCE(SUM(p.sensitivity_tier NOT IN ('sensitive', 'vaulted')
+                              AND p.vault_id IS NULL
+                              AND EXISTS (SELECT 1 FROM appearance a
+                                          WHERE a.photo_id = p.id AND a.kind = 'photo')), 0),
+                 COALESCE(SUM(p.sensitivity_tier IN ('sensitive', 'vaulted')), 0),
+                 COALESCE(SUM(NOT EXISTS (SELECT 1 FROM appearance a
+                                          WHERE a.photo_id = p.id AND a.kind = 'photo')), 0),
+                 COALESCE(SUM(p.vault_id IS NOT NULL), 0)
+             FROM photo p WHERE p.status = 'active'",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)? as u64,
+                    r.get::<_, i64>(1)? as u64,
+                    r.get::<_, i64>(2)? as u64,
+                    r.get::<_, i64>(3)? as u64,
+                ))
+            },
+        )
+        .map_err(Error::storage)
+    }
+
+    /// How many active photos `capability`'s brain is not given.
+    pub fn held_back(&self, capability: tessera_core::Capability) -> Result<u64> {
+        let reach = self.reach_sql("p", capability);
+        let conn = self.lock();
+        conn.query_row(
+            &format!("SELECT COUNT(*) FROM photo p WHERE p.status = 'active' AND NOT ({reach})"),
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n as u64)
+        .map_err(Error::storage)
     }
 
     pub(crate) fn set_open_vaults(&self, f: impl FnOnce(&mut HashSet<i64>)) {

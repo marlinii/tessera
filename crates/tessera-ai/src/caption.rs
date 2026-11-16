@@ -69,6 +69,7 @@ impl Captioner for MockCaptioner {
 pub struct CaptionIndex<'a, C: ?Sized, S> {
     captioner: &'a C,
     store: &'a S,
+    before: Option<&'a dyn Fn(PhotoId)>,
 }
 
 impl<'a, C, S> CaptionIndex<'a, C, S>
@@ -78,7 +79,20 @@ where
 {
     /// Create a caption pass over `captioner` and `store`.
     pub fn new(captioner: &'a C, store: &'a S) -> Self {
-        Self { captioner, store }
+        Self {
+            captioner,
+            store,
+            before: None,
+        }
+    }
+
+    /// Call `before` with each photo just before it is handed to the
+    /// provider — which, for a brain off this computer, is the moment it
+    /// leaves. The daemon records it there (spec §12: every photo sent is
+    /// logged).
+    pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
+        self.before = Some(before);
+        self
     }
 
     /// Photos still needing this model's caption at the current pass version.
@@ -117,6 +131,9 @@ where
                 continue;
             };
             if let Ok(image) = tessera_index::decode::open(std::path::Path::new(&photo.file_path)) {
+                if let Some(before) = self.before {
+                    before(id);
+                }
                 let text = self.captioner.caption(&image)?;
                 self.store.put_caption(id, model, version, &text)?;
                 on_caption(id, &text);

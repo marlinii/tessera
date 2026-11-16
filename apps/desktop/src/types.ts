@@ -55,6 +55,7 @@ export interface ProviderInfo {
   name: string;
   stand_in: boolean;
 }
+/** `null` where no brain does a pass: it is off, not done. */
 
 export interface EnrichmentStatus {
   pending: {
@@ -66,13 +67,13 @@ export interface EnrichmentStatus {
     captions: number;
   };
   total_pending: number;
-  /** Which model backs each pass — `faces` is null when faces are off. */
+  /** Which brain backs each pass — null where none does, and the pass is off. */
   providers: {
-    embedding: ProviderInfo;
-    text: ProviderInfo;
-    appearance: ProviderInfo;
-    objects: ProviderInfo;
-    captions: ProviderInfo;
+    embedding: ProviderInfo | null;
+    text: ProviderInfo | null;
+    appearance: ProviderInfo | null;
+    objects: ProviderInfo | null;
+    captions: ProviderInfo | null;
     faces: ProviderInfo | null;
   };
   /** In the library, but this build cannot read their pixels. */
@@ -245,6 +246,8 @@ export interface PhotoDetails {
   quality: Quality | null;
   appearance: Appearance | null;
   derived_from: Derivation | null;
+  /** Every time this photo was sent off this computer to a brain. */
+  sent?: SentRecord[];
   group: Burst | null;
   /** What the library thinks this photo is a photo of (spec §6 Pass 4). */
   entities: Entity[];
@@ -297,7 +300,7 @@ export interface FacesStatus {
    * load, or this build has none. Nothing new is scanned meanwhile;
    * turning faces off still deletes.
    */
-  paused: 'region' | 'illinois' | 'loading' | 'key_unavailable' | 'not_loaded' | 'not_built' | null;
+  paused: 'region' | 'illinois' | 'loading' | 'key_unavailable' | 'not_loaded' | 'no_brain' | null;
   /** Where the owner said they live. */
   region: string | null;
   /** In Illinois: the owner's statement that consent is theirs to get. */
@@ -1057,4 +1060,98 @@ export interface PhotoReceipt {
   signed?: boolean;
   by_this_hub?: boolean;
   file?: 'same' | 'changed' | 'missing';
+}
+
+/** Something the library can do once a brain does it. */
+export type Capability = 'descriptions' | 'text' | 'tags' | 'search' | 'faces' | 'painting';
+
+/** Where a brain really runs — what photos given to it reach. */
+export type Locality = 'this_computer' | 'this_network' | 'internet';
+
+/** A brain the owner added: a local model, or a service. */
+export interface BrainInfo {
+  id: number;
+  name: string;
+  /** A local model's id. */
+  family: string | null;
+  /** A service's dialect. */
+  api: 'openai' | 'anthropic' | null;
+  endpoint: string | null;
+  model: string | null;
+  has_key: boolean;
+  locality: Locality;
+  /** Where photos given to it go, in words. */
+  destination: string;
+  /** What it can do. */
+  does: Capability[];
+  /** A local model's files are on this computer. */
+  present: boolean | null;
+  /** What last went wrong asking it, while it holds it back. */
+  problem: string | null;
+  created_at: number;
+}
+
+/** A local model Tessera knows how to run. */
+export interface BrainFamily {
+  id: string;
+  name: string;
+  publisher: string;
+  does: Capability[];
+  size: string;
+  licence: string;
+  page: string;
+  /** This build of Tessera can run it. */
+  built: boolean;
+  present: boolean;
+  fetching: boolean;
+  fetch_failed: string | null;
+}
+
+export interface CapabilityState {
+  capability: Capability;
+  brain: number | null;
+  status: 'loading' | 'ready' | 'missing' | 'failed' | null;
+  problem: string | null;
+  reach: { sensitive: boolean; vaulted: boolean } | null;
+  warned_at: number | null;
+  /** Photos it is not given. */
+  held_back: number;
+  /** A service can do this. */
+  by_service: boolean;
+}
+
+export interface BrainsOverview {
+  capabilities: CapabilityState[];
+  brains: BrainInfo[];
+  families: BrainFamily[];
+  sent: { brain: string; destination: string; capability: Capability; photos: number; last: number }[];
+  off_this_computer: boolean;
+  keys_place: string | null;
+}
+
+export interface NewBrain {
+  name?: string;
+  family?: string;
+  api?: 'openai' | 'anthropic';
+  endpoint?: string;
+  model?: string;
+  key?: string;
+}
+
+/** What the owner reads before a brain off this computer is given photos. */
+export interface BrainWarning {
+  leaves: boolean;
+  locality: Locality;
+  destination: string;
+  text: string;
+  version: string;
+  held: { ordinary: number; sensitive: number; screenshots_and_documents: number; vaulted: number };
+}
+
+/** One time a photo was sent off this computer. */
+export interface SentRecord {
+  brain: string;
+  destination: string;
+  capability: Capability;
+  at: number;
 }

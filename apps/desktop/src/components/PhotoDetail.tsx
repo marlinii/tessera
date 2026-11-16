@@ -337,6 +337,15 @@ export function PhotoDetail({
                     : ''}
                 </p>
               ) : null}
+              {(details.sent ?? []).length > 0 ? (
+                <p className="sent-note">
+                  ☁ Sent off this computer:{' '}
+                  {(details.sent ?? [])
+                    .map((s) => `to ${s.destination} for ${s.capability} on ${new Date(s.at).toLocaleDateString()}`)
+                    .join('; ')}
+                  .
+                </p>
+              ) : null}
               {receipt?.receipt ? (
                 <p className={`receipt ${receipt.file === 'same' && receipt.signed ? '' : 'warn'}`}>
                   {!receipt.signed

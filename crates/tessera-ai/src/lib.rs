@@ -30,6 +30,7 @@ pub mod ocr;
 pub mod rescue;
 pub mod rollup;
 pub mod semantic;
+pub mod service;
 pub mod story;
 pub mod studio;
 pub mod tagger;
@@ -63,6 +64,7 @@ pub use objects::{MockObjectDetector, ObjectDetector, ObjectIndex, ObjectReport}
 pub use ocr::{MockOcrReader, OcrIndex, OcrReader, OcrReport};
 pub use rollup::{BrainReport, RollupEngine};
 pub use semantic::{EmbedReport, SemanticIndex};
+pub use service::{Service, ServiceCaptioner, ServiceReader, ServiceTagger};
 pub use studio::{Made, PixelStudio, Studio, StudioOp, Style, STUDIO_OPS};
 pub use tagger::{EmbeddingTagger, DEFAULT_VOCABULARY};
 

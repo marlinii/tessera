@@ -7020,6 +7020,7 @@ dependencies = [
 name = "tessera-ai"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "candle-core",
  "candle-nn",
  "candle-transformers",
@@ -7038,6 +7039,8 @@ dependencies = [
  "time",
  "tokenizers 0.23.1",
  "ureq 2.12.1",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -7124,6 +7127,7 @@ name = "tessera-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64 0.22.1",
  "blake3",
  "getrandom 0.3.4",
  "image",

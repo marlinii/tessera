@@ -12,6 +12,11 @@ import type {
   Entity,
   FacesStatus,
   SecurityStatus,
+  BrainInfo,
+  BrainWarning,
+  BrainsOverview,
+  Capability,
+  NewBrain,
   DraftAbout,
   PhotoProvenance,
   StudioDraft,
@@ -259,6 +264,22 @@ export const api = {
   you: (): Promise<YouStats> => getJson('/api/you'),
   faces: (): Promise<FacesStatus> => getJson('/api/faces'),
   security: (): Promise<SecurityStatus> => getJson('/api/security'),
+  brains: (): Promise<BrainsOverview> => getJson('/api/brains'),
+  addBrain: (brain: NewBrain): Promise<BrainInfo> => sendJson('POST', '/api/brains', brain),
+  removeBrain: (id: number): Promise<unknown> => sendJson('DELETE', `/api/brains/${id}`),
+  testBrain: (id: number): Promise<{ ok: boolean | null; answer?: string }> =>
+    sendJson('POST', `/api/brains/${id}/test`),
+  brainWarning: (id: number): Promise<BrainWarning> => getJson(`/api/brains/${id}/warning`),
+  fetchBrain: (family: string): Promise<unknown> => sendJson('POST', `/api/brains/fetch/${family}`),
+  assignBrain: (a: {
+    capability: Capability;
+    brain: number;
+    sensitive?: boolean;
+    vaulted?: boolean;
+    accepted_warning?: string;
+  }): Promise<unknown> => sendJson('PUT', '/api/brains/assign', a),
+  unassignBrain: (capability: Capability): Promise<unknown> =>
+    sendJson('DELETE', `/api/brains/assign/${capability}`),
   exports: (): Promise<ExportList> => getJson('/api/exports'),
   makeExport: (options: ExportOptions): Promise<ExportMade> => sendJson('POST', '/api/exports', options),
   checkExport: (name: string): Promise<ExportChecked> => getJson(`/api/exports/${name}`),
