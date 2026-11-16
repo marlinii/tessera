@@ -59,6 +59,17 @@ moondream = [
     "dep:hf-hub",
     "dep:sha2",
 ]
+# A generative Studio provider (spec §11): Stable Diffusion 1.5 redrawing
+# photos in painted styles, on candle, CPU. ~2.1 GB of weights downloaded on
+# first use; minutes an image. What it makes is labelled generated, for good.
+studio = [
+    "dep:candle-core",
+    "dep:candle-nn",
+    "dep:candle-transformers",
+    "dep:tokenizers",
+    "dep:hf-hub",
+    "dep:sha2",
+]
 # Real OCR reader (ocrs, pure-Rust rten runtime, CPU) for the deep-scan pass
 # (spec §6 Pass 2). Small models (~20MB), downloaded on first use and cached.
 ocr = ["dep:ocrs", "dep:rten", "dep:ureq", "dep:sha2"]
@@ -71,6 +82,10 @@ faces = ["dep:rten", "rten/onnx_format", "rten/random", "dep:ureq", "dep:sha2", 
 [[example]]
 name = "clip_demo"
 required-features = ["clip"]
+
+[[example]]
+name = "studio_demo"
+required-features = ["studio"]
 
 [[example]]
 name = "tag_demo"

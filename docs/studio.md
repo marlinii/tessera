@@ -20,9 +20,31 @@ detail that was not photographed, so what it makes is **edited**, not
 generated, and is labelled that way. On a 12-megapixel photo each takes one
 to two seconds.
 
-A generative provider — diffusion, for real restoration, outpainting and
-styles — fills the same seam (`tessera_ai::Studio`) and says the opposite of
-itself. **None is built in yet**; see "Not built".
+## The generative provider
+
+A build with the `studio` feature (`cargo build --release -p tessera-server
+--features clip,ocr,studio`) adds four **painted styles** — watercolour, oil,
+pencil, storybook — made by a real model: Stable Diffusion 1.5,
+image-to-image, in pure Rust on the CPU (`tessera_ai::DiffusionStudio`).
+
+- **Everything it makes is generated**, and labelled so for good. It does not
+  only change how a photo is drawn: on a photo of two utility poles it turned
+  the second pole into tree trunks and removed the wires. That is what the
+  label is for.
+- **Nobody types a prompt.** Each style's words to the model are fixed in the
+  code, so a style can redraw the picture you have and cannot be asked for a
+  different one.
+- **Restore, expand and the plain styles stay with the pixel provider** even
+  in this build. Restoring must not invent, and this model invents.
+- **It is slow and it is big.** About 2.1 GB of weights, fetched the first
+  time a painted style is asked for (not at start), each file checked against
+  a pinned SHA-256. On this 12-core CPU, about three and a half minutes
+  a picture (measured: 196–220 s). It draws at 512 pixels on the long side and the result is
+  enlarged to twice that.
+- **The model has its own licence** (CreativeML OpenRAIL-M), with use
+  restrictions that are the owner's to read. It is not part of the default
+  build or of the `ai` feature, and is never downloaded unless this feature
+  was built in and a painted style was asked for.
 
 ## How a picture gets made
 
@@ -103,13 +125,11 @@ there regardless.
 
 ## Not built
 
-- **A generative model.** Restoration that rebuilds missing detail,
-  colourising, real outpainting, painted styles — and composites of people
-  never photographed together — need diffusion. The seam is ready and tested
-  with a stand-in that claims to generate; no real model is wired in. It is
-  minutes an image on a CPU and gigabytes to download, and the choice of
-  model is the owner's.
-- **Composites** (`generate_composite`). Needs the generative model and the
+- **Generative restoration, colourising and real outpainting.** The model
+  built in redraws; rebuilding missing detail in a damaged scan, or painting
+  what lies beyond a photo's edge, need an inpainting model and are not
+  wired in. Expand still fills with a blur of the picture itself.
+- **Composites** (`generate_composite`). Needs an inpainting model and the
   face layer together, and its own answer to "may this person be put into a
   picture" — not a thing to add quietly.
 - **Credentials on exports' pictures** beyond what the files already carry,

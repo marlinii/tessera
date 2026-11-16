@@ -1474,16 +1474,25 @@ Tests: `a_made_picture_says_so_under_the_hubs_own_key`,
 `an_agent_uses_studio_only_once_the_owner_turns_it_on`, the studio unit
 tests, and the two-hub share test.
 
-Not built: **a generative model** — the seam is proven with a stand-in that
-claims to generate, but no diffusion model is wired in, so there is no real
-restoration of missing detail, outpainting or painted style yet; and
+**A generative provider**, behind the `studio` feature: Stable Diffusion 1.5
+image-to-image on candle (`DiffusionStudio`) — watercolour, oil, pencil,
+storybook. Weights pinned by SHA-256 and fetched on first use, not at start;
+prompts fixed in code, never typed. Proven through the live daemon: 196–220 s
+a picture on this CPU, kept, credential intact, labelled generated. Running
+it showed why the label matters (a second pole came back as tree trunks, a
+pencil drawing grew palm trees) and two faults: at strength 0.55 it kept too
+little of the photo (now 0.45), and "pencil" came out in colour until the
+model was handed the photo in grey.
+
+Not built: generative **restoration and outpainting** (an inpainting model;
+restore and expand stay with the pixel provider, which invents nothing), and
 **composites**, which need that model, the face layer, and their own answer
 to whether a person may be put into a picture.
 
 ## Next, from this round
 
-- **Phase 5, the rest.** A generative provider for Studio (and then
-  composites), and the enterprise backend — spec §16. A cross-hub graph that shows a peer's
+- **Phase 5, the rest.** An inpainting model for Studio (restoration,
+  outpainting, then composites), and the enterprise backend — spec §16. A cross-hub graph that shows a peer's
   people (with their owner's agreement, per share) is not built: it would
   send face-layer names across, and wants its own consent design.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about

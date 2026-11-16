@@ -178,7 +178,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_workshop(library_root.join("tessera-edits"))
         // So do photographs rescued from screenshots (spec §10.4).
         .with_rescued(library_root.join("rescued"))
-        .with_exports(library_root.join("exports"))
+        .with_exports(library_root.join("exports"));
+    // A generative Studio, when this build has one. Its weights load the
+    // first time a painted style is asked for, so starting costs nothing.
+    #[cfg(feature = "studio")]
+    let state = state.with_studio(Arc::new(tessera_ai::DiffusionStudio::new()));
+    let state = state
         // Face templates are sealed under a key kept in the system keychain —
         // or the key file the owner named — never in the library (Design Law 7).
         .with_face_keyring(tessera_server::keychain::configured_faces())

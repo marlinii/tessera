@@ -56,5 +56,10 @@ ocr = ["tessera-ai/ocr"]
 # Make the real face detector (YuNet + SFace) available. Even built in, it
 # runs only once the owner has consented in the app (Design Law 7).
 faces = ["tessera-ai/faces"]
+# A generative Studio (spec §11): Stable Diffusion 1.5 redrawing photos in
+# painted styles. ~2.1 GB of weights, fetched the first time someone asks for
+# a painted style — not at start. Not part of `ai`: it is the one model that
+# makes pictures rather than reading them, and is chosen on purpose.
+studio = ["tessera-ai/studio"]
 # Everything real: CLIP semantic search + Moondream captions + ocrs OCR.
 ai = ["clip", "moondream", "ocr"]

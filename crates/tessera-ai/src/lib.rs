@@ -21,7 +21,8 @@ pub mod face;
     feature = "clip",
     feature = "moondream",
     feature = "ocr",
-    feature = "faces"
+    feature = "faces",
+    feature = "studio"
 ))]
 pub mod fingerprint;
 pub mod objects;
@@ -35,6 +36,9 @@ pub mod tagger;
 
 #[cfg(feature = "clip")]
 pub mod clip;
+
+#[cfg(feature = "studio")]
+pub mod diffusion;
 
 #[cfg(feature = "moondream")]
 pub mod moondream;
@@ -64,6 +68,9 @@ pub use tagger::{EmbeddingTagger, DEFAULT_VOCABULARY};
 
 #[cfg(feature = "clip")]
 pub use clip::ClipEmbedder;
+
+#[cfg(feature = "studio")]
+pub use diffusion::DiffusionStudio;
 
 #[cfg(feature = "moondream")]
 pub use moondream::MoondreamCaptioner;
