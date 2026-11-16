@@ -12,6 +12,11 @@ import type {
   Entity,
   FacesStatus,
   SecurityStatus,
+  DraftAbout,
+  PhotoProvenance,
+  StudioDraft,
+  StudioInfo,
+  StudioOp,
   ExportChecked,
   ExportList,
   ExportMade,
@@ -164,6 +169,11 @@ export const api = {
   addToAlbum: (albumId: number, photoId: number): Promise<{ status: string }> =>
     postJson(`/api/albums/${albumId}/photos`, { photo_id: photoId }),
   editDraftUrl: (token: string): string => `${BASE}/api/edits/${token}`,
+  aboutDraft: (token: string): Promise<DraftAbout> => getJson(`/api/edits/${token}/about`),
+  studio: (): Promise<StudioInfo> => getJson('/api/studio'),
+  studioDraft: (photo: number, op: StudioOp): Promise<StudioDraft> =>
+    sendJson('POST', '/api/studio/draft', { photo, op }),
+  provenance: (photo: number): Promise<PhotoProvenance> => getJson(`/api/photos/${photo}/provenance`),
   keepEdit: (token: string): Promise<{ photo_id: number; file_path: string }> =>
     postJson(`/api/edits/${token}/commit`, {}),
   discardEdit: (token: string): Promise<{ discarded: boolean }> =>

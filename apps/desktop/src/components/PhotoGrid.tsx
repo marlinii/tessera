@@ -262,6 +262,18 @@ export function PhotoGrid({
                     <span className="unreadable-why">could not be read</span>
                   </span>
                 )}
+                {tile.photo.made ? (
+                  <span
+                    className={`madebadge ${tile.photo.made}`}
+                    title={
+                      tile.photo.made === 'generated'
+                        ? 'a model generated this picture'
+                        : 'made from one of your photos, by editing it'
+                    }
+                  >
+                    {tile.photo.made === 'generated' ? '✦ generated' : 'edited'}
+                  </span>
+                ) : null}
                 {tile.count > 1 && tile.group ? (
                   <span
                     className="badge burst"

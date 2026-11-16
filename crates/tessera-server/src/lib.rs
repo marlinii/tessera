@@ -22,6 +22,7 @@ mod security;
 mod share_api;
 mod state;
 mod stories;
+mod studio;
 mod suggestions;
 pub mod unlock;
 mod watch;

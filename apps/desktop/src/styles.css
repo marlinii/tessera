@@ -2905,3 +2905,97 @@ ul.destroyed {
 .receipt.warn {
   color: #f0b35b;
 }
+
+/* Made, not taken (spec §11, Design Law 8): on the tile, top right, always. */
+.tile .madebadge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.7);
+  color: var(--text);
+}
+
+.tile .madebadge.generated {
+  background: #f0b35b;
+  color: #1b1405;
+  font-weight: 600;
+}
+
+.kindbadge.made {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.kindbadge.made.generated {
+  border-color: #f0b35b;
+  color: #f0b35b;
+}
+
+.made-note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+
+.made-note.generated {
+  color: var(--text);
+  border-left: 3px solid #f0b35b;
+  padding: 6px 10px;
+}
+
+/* Studio, on a photo. */
+.studio {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.studio summary {
+  cursor: pointer;
+  color: var(--text);
+}
+
+.studio-says {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 6px 0;
+}
+
+.studio-row {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.studio-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+/*
+ * A draft's picture is a direct child of the modal's row, so without this it
+ * is as wide as the file: a phone photo is three thousand pixels, and the
+ * side with Keep and Discard on it went off the screen.
+ */
+.modal.draft .detail-img {
+  min-width: 0;
+  max-height: 90vh;
+}
+
+.modal.draft .detail-side {
+  flex: none;
+}
+
+/* A shared picture its owner's library made rather than took in. */
+.remote-made {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.remote-made.generated {
+  color: #f0b35b;
+  font-weight: 600;
+}

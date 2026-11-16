@@ -133,6 +133,7 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::people::routes())
         .merge(crate::rescue::routes())
         .merge(crate::exports::routes())
+        .merge(crate::studio::routes())
         .merge(crate::suggestions::routes())
         .layer(axum::middleware::from_fn(no_store))
         .layer(axum::middleware::from_fn_with_state(
@@ -237,6 +238,10 @@ struct PhotoSummary {
     /// Whether this is the frame the library would keep out of that burst.
     #[serde(skip_serializing_if = "Option::is_none")]
     group_best: Option<bool>,
+    /// Set on a picture the library made rather than took in: `"edited"`,
+    /// or `"generated"` when a trained model made any of it (Design Law 8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made: Option<&'static str>,
 }
 
 impl From<Photo> for PhotoSummary {
@@ -254,6 +259,7 @@ impl From<Photo> for PhotoSummary {
             group: p.live_photo_pair_id,
             group_size: None,
             group_best: None,
+            made: None,
         }
     }
 }
@@ -266,9 +272,17 @@ impl From<Photo> for PhotoSummary {
 /// would quietly under-report it. One query per distinct burst, so a page with
 /// no bursts costs nothing.
 fn resolve_groups(
-    store: &impl PhotoStore,
+    store: &(impl PhotoStore + tessera_core::EditStore),
     summaries: &mut [PhotoSummary],
 ) -> tessera_core::Result<()> {
+    // And which of them the library made: a made picture is badged
+    // wherever it is listed, never only where someone thinks to look.
+    let ids: Vec<PhotoId> = summaries.iter().map(|s| PhotoId(s.id)).collect();
+    for (id, generated) in store.made_among(&ids)? {
+        for s in summaries.iter_mut().filter(|s| s.id == id.0) {
+            s.made = Some(if generated { "generated" } else { "edited" });
+        }
+    }
     let groups: std::collections::BTreeSet<String> =
         summaries.iter().filter_map(|s| s.group.clone()).collect();
     for group in groups {

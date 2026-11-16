@@ -12,6 +12,9 @@ fn map_derivation(row: &Row) -> rusqlite::Result<Derivation> {
         ops_json: row.get(2)?,
         created_by: row.get(3)?,
         created_at: Timestamp(row.get(4)?),
+        model: row.get(5)?,
+        generated: row.get::<_, i64>(6)? != 0,
+        credentialed: row.get::<_, i64>(7)? != 0,
     })
 }
 
@@ -39,10 +42,48 @@ impl EditStore for SqliteStore {
         Ok(())
     }
 
+    fn mark_made(
+        &self,
+        photo: PhotoId,
+        model: Option<&str>,
+        generated: bool,
+        credentialed: bool,
+    ) -> Result<()> {
+        let conn = self.lock();
+        conn.execute(
+            "UPDATE derivation SET model = ?2, generated = ?3, credentialed = ?4
+             WHERE photo_id = ?1",
+            params![photo.0, model, generated as i64, credentialed as i64],
+        )
+        .map_err(Error::storage)?;
+        Ok(())
+    }
+
+    fn made_among(&self, photos: &[PhotoId]) -> Result<Vec<(PhotoId, bool)>> {
+        if photos.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Ids are integers this process owns: formatted, not bound.
+        let ids: Vec<String> = photos.iter().map(|p| p.0.to_string()).collect();
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT photo_id, generated FROM derivation WHERE photo_id IN ({})",
+                ids.join(",")
+            ))
+            .map_err(Error::storage)?;
+        let rows = stmt
+            .query_map([], |r| Ok((PhotoId(r.get(0)?), r.get::<_, i64>(1)? != 0)))
+            .map_err(Error::storage)?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(Error::storage)
+    }
+
     fn derivation_of(&self, photo: PhotoId) -> Result<Option<Derivation>> {
         let conn = self.lock();
         conn.query_row(
-            "SELECT photo_id, source_id, ops_json, created_by, created_at
+            "SELECT photo_id, source_id, ops_json, created_by, created_at,
+                    model, generated, credentialed
              FROM derivation WHERE photo_id = ?1",
             [photo.0],
             map_derivation,
@@ -55,7 +96,8 @@ impl EditStore for SqliteStore {
         let conn = self.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT photo_id, source_id, ops_json, created_by, created_at
+                "SELECT photo_id, source_id, ops_json, created_by, created_at,
+                    model, generated, credentialed
                  FROM derivation WHERE source_id = ?1 ORDER BY created_at, photo_id",
             )
             .map_err(Error::storage)?;

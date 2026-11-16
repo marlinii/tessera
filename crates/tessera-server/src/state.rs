@@ -283,7 +283,16 @@ impl AppState {
 
     /// Point the editing surface at the library's own storage.
     pub fn with_workshop(mut self, root: impl Into<std::path::PathBuf>) -> Self {
-        self.workshop = Workshop::new(self.store.clone(), root, self.thumbs.clone());
+        let studio = self.workshop.studio().clone();
+        self.workshop =
+            Workshop::new(self.store.clone(), root, self.thumbs.clone()).with_studio(studio);
+        self
+    }
+
+    /// Make Studio drafts with a different provider — a generative one
+    /// (spec §11). What it makes is labelled by what it says of itself.
+    pub fn with_studio(mut self, studio: Arc<dyn tessera_ai::Studio>) -> Self {
+        self.workshop = self.workshop.with_studio(studio);
         self
     }
 

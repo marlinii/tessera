@@ -46,7 +46,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use tessera_core::{
     AlbumId, AlbumKind, AlbumStore, AppearanceStore, CaptionStore, ContentHash, ContentLevel,
-    DecodeStore, FaceStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus,
+    DecodeStore, EditStore, FaceStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus,
     PhotoStore, RelayStore, Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId,
     ShareStore, SpaceId, Timestamp, VaultStore,
 };
@@ -67,6 +67,7 @@ pub trait ShareLibrary:
     + DecodeStore
     + VaultStore
     + FaceStore
+    + EditStore
 {
 }
 
@@ -81,6 +82,7 @@ impl<T> ShareLibrary for T where
         + DecodeStore
         + VaultStore
         + FaceStore
+        + EditStore
 {
 }
 
@@ -475,6 +477,17 @@ pub(crate) fn entries<S: ShareLibrary>(
                 }
                 None => {}
             }
+        }
+        // Made, not taken — said with every share, whatever else it
+        // carries: a preview has no room for a content credential, and a
+        // generated picture must not arrive looking like a photograph
+        // (Design Law 8).
+        if let Some(made) = store.derivation_of(photo.id)? {
+            entry["made"] = json!(if made.generated {
+                "generated"
+            } else {
+                "edited"
+            });
         }
         if share.memory >= MemoryLevel::Facts {
             if let Some(location) = store.get_location(photo.id)? {

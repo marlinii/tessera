@@ -147,6 +147,11 @@ const CAMERA_COUNTERS: &[&str] = &[
 /// deliberately, by a person or by the system that issued the work.
 pub fn from_filename(file_name: &str) -> Option<AssetId> {
     let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+    // A copy Tessera made of a photo is named after it — "… (edited)",
+    // "… (edited 2)" — and is a picture of the same thing: the name
+    // underneath is the one to read. Left on, the suffix turned the capture
+    // app's own counter into a ticket nobody issued.
+    let stem = strip_edited(stem);
     // A state suffix says which half of a before/after this is; the identity
     // is what remains, which is how the two halves find each other.
     let stem = strip_suffix_ci(stem, &["pre", "post", "before", "after"]).unwrap_or(stem);
@@ -168,6 +173,24 @@ pub fn from_filename(file_name: &str) -> Option<AssetId> {
         kind: "ticket".to_string(),
         value,
     })
+}
+
+/// Trim the ` (edited)` / ` (edited 3)` Tessera adds to what it makes.
+fn strip_edited(stem: &str) -> &str {
+    let Some(at) = stem.rfind(" (edited") else {
+        return stem;
+    };
+    let tail = &stem[at + " (edited".len()..];
+    let numbered = tail.strip_suffix(')').is_some_and(|n| {
+        n.is_empty()
+            || n.strip_prefix(' ')
+                .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    });
+    if numbered {
+        &stem[..at]
+    } else {
+        stem
+    }
 }
 
 /// Trim one `_pre` / `-post` / `.after` from the end, case-insensitively.
@@ -440,6 +463,18 @@ mod tests {
         // The capture app's own name: the index is in the overlay, read from
         // the pixels, and the rest of this is a timestamp.
         assert_eq!(from_filename("MAW_243_20260628_132305.jpg"), None);
+        // Nor is Tessera's own copy of one — and a copy of a ticket's photo
+        // is a photo of the same ticket.
+        assert_eq!(from_filename("MAW_243_20260628_132305 (edited).jpg"), None);
+        assert_eq!(
+            from_filename("MAW_243_20260628_132305 (edited 2).jpg"),
+            None
+        );
+        assert_eq!(
+            from_filename("NJUNS-4471_Pre (edited 3).jpg"),
+            from_filename("NJUNS-4471_Pre.jpg")
+        );
+        assert!(from_filename("NJUNS-4471_Pre.jpg").is_some());
         // A name with no number in it names nothing.
         assert_eq!(from_filename("front.jpg"), None);
         assert_eq!(from_filename("scan.jpeg"), None);

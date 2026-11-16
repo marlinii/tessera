@@ -30,6 +30,7 @@ pub mod rescue;
 pub mod rollup;
 pub mod semantic;
 pub mod story;
+pub mod studio;
 pub mod tagger;
 
 #[cfg(feature = "clip")]
@@ -58,6 +59,7 @@ pub use objects::{MockObjectDetector, ObjectDetector, ObjectIndex, ObjectReport}
 pub use ocr::{MockOcrReader, OcrIndex, OcrReader, OcrReport};
 pub use rollup::{BrainReport, RollupEngine};
 pub use semantic::{EmbedReport, SemanticIndex};
+pub use studio::{Made, PixelStudio, Studio, StudioOp, Style, STUDIO_OPS};
 pub use tagger::{EmbeddingTagger, DEFAULT_VOCABULARY};
 
 #[cfg(feature = "clip")]

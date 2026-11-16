@@ -1078,6 +1078,27 @@ export default function App() {
         </main>
       </div>
 
+      {selected !== null ? (
+        <PhotoDetail
+          id={selected}
+          albums={albums}
+          vaults={vaults}
+          onVaulted={() => {
+            loadVaults();
+            refreshOverview();
+            openRoute(place.route);
+          }}
+          onClose={() => select(null)}
+          onOpen={select}
+          onDraft={setDraft}
+          onChanged={() => {
+            refreshOverview();
+            loadAlbums();
+          }}
+        />
+      ) : null}
+
+      {/* After the photo panel, so a draft asked for from it is on top of it. */}
       {draft ? (
         <EditDraft
           draft={draft}
@@ -1097,25 +1118,6 @@ export default function App() {
             const token = draft.preview_url.split('/').pop() ?? '';
             api.discardEdit(token).catch(() => undefined);
             setDraft(null);
-          }}
-        />
-      ) : null}
-
-      {selected !== null ? (
-        <PhotoDetail
-          id={selected}
-          albums={albums}
-          vaults={vaults}
-          onVaulted={() => {
-            loadVaults();
-            refreshOverview();
-            openRoute(place.route);
-          }}
-          onClose={() => select(null)}
-          onOpen={select}
-          onChanged={() => {
-            refreshOverview();
-            loadAlbums();
           }}
         />
       ) : null}

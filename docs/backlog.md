@@ -1428,10 +1428,62 @@ proofs, a receipt in MCP's `get_photo_details`. An exported original carries
 whatever is in its pixels and EXIF — a pole photo's burnt-in coordinates
 included; only the datasets leave coordinates out.
 
+### 66. Nothing could make a picture, and nothing would have said it was made — done
+
+Phase 5's third part: Studio and C2PA (spec §11, §14.1, Design Law 8;
+`docs/studio.md`).
+
+- **The honesty layer first.** A derived photo now records what made it,
+  whether a trained model generated any of it, and whether its file carries
+  a credential (migration 0038). Tiles are badged everywhere photos are
+  listed; shares carry `made` at every level; exports keep a generated
+  picture out of the caption set. **Generated is for good**: anything made
+  from a generated picture is one.
+- **C2PA.** Every kept draft — a caption as much as a Studio result — is
+  written with a signed manifest inside the file (`c2pa` 0.92, pure-Rust
+  crypto, no network features). The library signs with a certificate it makes
+  for itself over the hub key, so a paired hub's credential reads "signed by
+  Laura's library". `GET /api/photos/:id/provenance` reads any file's.
+- **Studio.** The `Studio` seam in `tessera-ai`, and `PixelStudio` — restore,
+  five styles, expand — which is arithmetic and says so (*edited*). Drafts
+  ride the existing preview/keep flow; three MCP tools (`restore_photo`,
+  `stylize`, `expand_photo`), off by default, in their own category.
+
+What running it on real pole photos turned up:
+
+- The draft was drawn **under** the photo panel, so "Draft" appeared to do
+  nothing; and with a 12-megapixel draft the picture was 3000 px wide and
+  pushed Keep and Discard off the screen. (The second was true of caption
+  drafts since they were built — only ever tried on 480-px test images.)
+- Keeping an edit of `MAW_322_….jpg` invented a ticket asset called
+  `MAW_322_… (EDITED)`: the capture-app rule did not see through Tessera's
+  own suffix. A copy is now a photo of what its original is of.
+- A "sketch" style that was noise on foliage: reworked, then renamed **ink**,
+  which is what it is. Poster was a speckle of three channels rounding
+  separately; it now steps lightness and keeps colour.
+- Writing the tests found the washing-out hole: a plain filter over a
+  generated picture came out labelled *edited*.
+
+Release build, 12 MP: restore 1.0 s, poster 1.5 s, ink 1.1 s, expand 2.1 s.
+
+Tests: `a_made_picture_says_so_under_the_hubs_own_key`,
+`a_picture_changed_after_signing_no_longer_holds`,
+`the_owner_restores_a_scan_and_the_kept_copy_says_what_it_is`,
+`a_generated_picture_says_so_everywhere_for_good`,
+`studio_asks_for_one_thing_and_refuses_what_it_cannot_do`,
+`an_agent_uses_studio_only_once_the_owner_turns_it_on`, the studio unit
+tests, and the two-hub share test.
+
+Not built: **a generative model** — the seam is proven with a stand-in that
+claims to generate, but no diffusion model is wired in, so there is no real
+restoration of missing detail, outpainting or painted style yet; and
+**composites**, which need that model, the face layer, and their own answer
+to whether a person may be put into a picture.
+
 ## Next, from this round
 
-- **Phase 5, the rest.** Studio, C2PA manifests on what it makes, and the
-  enterprise backend — spec §16. A cross-hub graph that shows a peer's
+- **Phase 5, the rest.** A generative provider for Studio (and then
+  composites), and the enterprise backend — spec §16. A cross-hub graph that shows a peer's
   people (with their owner's agreement, per share) is not built: it would
   send face-layer names across, and wants its own consent design.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about

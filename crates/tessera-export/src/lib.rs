@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod export;
+pub mod provenance;
 pub mod sign;
 
 pub use export::{
