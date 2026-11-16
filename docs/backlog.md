@@ -1536,6 +1536,27 @@ and `service` unit tests (addresses, what is sent, reasoning stripped).
 Not built: search by meaning or painting through a service; spotting a local
 server that forwards elsewhere other than Ollama.
 
+### 68. A service brain meant knowing an address — done
+
+The owner's call (2026-11-16): every model provider can be signed in to and
+used as a brain. A catalog of twenty-nine providers by name (and any other by
+address), and a sign-in step that checks the key with the provider and lists
+its models (`docs/brains.md`, "Signing in to a provider"). Checking the
+addresses for real turned up what a from-memory list would have hidden: seven
+providers hand their model list to anyone, so "signed in" would have been
+claimed for a wrong key — the list is now asked for a second time without the
+key, and the screen says when a key is still unchecked; and two list nothing
+at all. Test: `signing_in_checks_the_key_and_lists_what_it_may_use`.
+
+**And by subscription** (same day): a plan has no key, and no provider lets
+another program sign in as its subscriber — Google suspends accounts for it,
+so there is no Gemini route. What they do ship is their own app, so a
+subscription brain runs it: Claude Code for a Claude plan, Codex for a ChatGPT
+plan (`apps.rs`), held to the one picture, sign-in never seen. Tests:
+`claude_code_is_asked_about_one_file_and_may_read_no_other`,
+`codex_is_given_the_picture_read_only_and_its_last_message_is_the_answer`,
+`an_app_that_is_signed_out_says_how_to_sign_in_and_nothing_is_guessed`.
+
 ## Next, from this round
 
 - **Phase 5, the rest.** An inpainting model for Studio (restoration,

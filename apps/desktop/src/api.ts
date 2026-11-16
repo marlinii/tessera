@@ -15,6 +15,7 @@ import type {
   BrainInfo,
   BrainWarning,
   BrainsOverview,
+  Locality,
   Capability,
   NewBrain,
   DraftAbout,
@@ -266,6 +267,12 @@ export const api = {
   security: (): Promise<SecurityStatus> => getJson('/api/security'),
   brains: (): Promise<BrainsOverview> => getJson('/api/brains'),
   addBrain: (brain: NewBrain): Promise<BrainInfo> => sendJson('POST', '/api/brains', brain),
+  signInToProvider: (p: {
+    api: 'openai' | 'anthropic' | 'app';
+    endpoint: string;
+    key?: string;
+  }): Promise<{ models: string[]; key_checked: boolean; locality: Locality; destination: string }> =>
+    sendJson('POST', '/api/brains/sign-in', p),
   removeBrain: (id: number): Promise<unknown> => sendJson('DELETE', `/api/brains/${id}`),
   testBrain: (id: number): Promise<{ ok: boolean | null; answer?: string }> =>
     sendJson('POST', `/api/brains/${id}/test`),

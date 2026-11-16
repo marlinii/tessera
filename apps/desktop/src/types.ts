@@ -1075,7 +1075,7 @@ export interface BrainInfo {
   /** A local model's id. */
   family: string | null;
   /** A service's dialect. */
-  api: 'openai' | 'anthropic' | null;
+  api: 'openai' | 'anthropic' | 'app' | null;
   endpoint: string | null;
   model: string | null;
   has_key: boolean;
@@ -1127,12 +1127,27 @@ export interface BrainsOverview {
   sent: { brain: string; destination: string; capability: Capability; photos: number; last: number }[];
   off_this_computer: boolean;
   keys_place: string | null;
+  /** The providers an owner can sign in to. */
+  providers: BrainProvider[];
+}
+
+/** A model provider, as offered on the Brains screen. */
+export interface BrainProvider {
+  id: string;
+  name: string;
+  api: 'openai' | 'anthropic' | 'app';
+  /** `{…}` marks a part the owner fills in. */
+  endpoint: string;
+  key: boolean;
+  key_page: string;
+  model: string;
+  note: string;
 }
 
 export interface NewBrain {
   name?: string;
   family?: string;
-  api?: 'openai' | 'anthropic';
+  api?: 'openai' | 'anthropic' | 'app';
   endpoint?: string;
   model?: string;
   key?: string;

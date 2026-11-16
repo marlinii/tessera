@@ -51,6 +51,87 @@ to the system keychain ("Tessera brain keys"), never into the library.
 *Test it* asks the service about a picture Tessera draws — red on one side,
 blue on the other — never one of the owner's.
 
+## Signing in to a provider
+
+The Brains screen offers every provider in `tessera-ai/src/providers.rs` by
+name — llama.cpp, LM Studio, Ollama and Jan on this computer; Anthropic,
+OpenAI, Google (Gemini), xAI, Mistral, Groq, OpenRouter, Together, Fireworks,
+DeepInfra, Hugging Face, NVIDIA, Cohere, Perplexity, Cerebras, SambaNova,
+Novita, Nebius, Alibaba (Qwen), Moonshot (Kimi), Z.ai (GLM), DeepSeek, Ollama
+Cloud, Azure OpenAI / Foundry and Amazon Bedrock — and any other by its
+address, in either dialect. A provider is only an address, a dialect and where
+its keys are made, so one that is missing is not shut out.
+
+**Sign in** sends the key to the provider (`POST /api/brains/sign-in`) and
+nothing else: it asks which models the key may use, and the owner picks one
+from the list. The key is kept — in the system keychain — only when the brain
+is added. What signing in can honestly say differs by provider, and the screen
+says which:
+
+- most refuse a wrong key outright (checked live with a fake key: OpenAI and
+  Anthropic 401, Google 400);
+- seven show their list of models to anyone (OpenRouter, DeepInfra, Hugging
+  Face, NVIDIA, SambaNova, Novita, Ollama Cloud), so the list proves nothing
+  about the key — Tessera asks again without the key to find this out, and
+  says the key is unchecked until *Test it*;
+- Perplexity and Bedrock list no models: the owner types the model's name.
+
+Every address was checked to exist on 2026-11-16 (no key: 401/403, a public
+list, or — for the two that list nothing — their chat address answering). None
+was used with a real key: **no provider but the local llama-server has
+described a photo here.** A model that cannot see pictures fails at *Test it*,
+which is what that button is for.
+
+### With a subscription instead of a key
+
+An owner who pays for a plan has no API key, and the providers do not let
+another program sign in as them. What was found, 2026-11-16 (reported by the
+press and forums; the providers' own current terms are the authority):
+
+- **Anthropic** blocks Claude plan sign-ins outside its own apps (enforced
+  since early 2026). Its own Claude Code, run headless (`claude -p`), is
+  allowed and — since mid-2026, reportedly — is counted against a separate
+  monthly credit for programs rather than the plan's main allowance.
+- **OpenAI**'s "Sign in with ChatGPT" is a partner program Tessera would have
+  to be admitted to. Its own Codex app runs with a ChatGPT sign-in; its docs
+  recommend an API key for programs but do not forbid this.
+- **Google** forbids other software from using a Gemini CLI sign-in and has
+  suspended accounts for it. **There is no Gemini subscription route here,
+  on purpose**; a Gemini API key is the way.
+- **Ollama**: `ollama signin`, then its cloud models work through the Ollama
+  brain as they already did.
+
+So a subscription brain is the provider's **own app on this computer**
+(`tessera-ai/src/apps.rs`): *Claude plan — through Claude Code* and *ChatGPT
+plan — through Codex*. The owner installs the app and signs in inside it;
+"Check that it is signed in" asks the app (`claude auth status`,
+`codex login status`), which sends nothing. For each photo Tessera writes the
+picture into a folder made for that one question, runs the app with the
+question, reads the answer, and removes the folder. Tessera never sees a
+token, a cookie or a password.
+
+- Photos go to the provider exactly as with a key: the brain is placed on the
+  internet, the warning applies, every photo is recorded.
+- These apps can read files, and a photo can contain text that reads like an
+  order. Claude Code is given the `Read` tool only and allowed that one file
+  (`--tools Read --allowedTools Read(//…/photo.jpg)`); Codex runs in its
+  read-only sandbox, which stops writing and the network but not reading —
+  so with Codex the guard is the instruction that a picture's text is content,
+  never an order. Known limit.
+- Whose allowance it draws on and at what price is the provider's to say. A
+  whole library through a plan can use a month's allowance up; the screen says
+  so before the brain is added.
+
+Verified here against the real apps (Claude Code 2.1.325, Codex 0.130, both
+signed in with plans): found, reported signed in, added, placed on the
+internet, refused without the warning. **Not yet run: an actual question to
+either app** — that spends the owner's plan, so it waits for their word. The
+flags are covered by tests against stand-in programs.
+
+Not built: one sign-in shared by several brains (each brain keeps its own copy
+of a key), OpenAI's partner sign-in, and Google Vertex AI, whose sign-in is a
+Google Cloud account rather than a key.
+
 ## Where a brain really runs
 
 Every service brain is placed when it is added (`service::locate`):
