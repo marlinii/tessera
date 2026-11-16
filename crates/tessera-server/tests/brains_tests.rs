@@ -86,6 +86,20 @@ async fn completions(State(asked): State<Asked>, Json(body): Json<Value>) -> Jso
     }))
 }
 
+/// The models a key may use — to a caller with the right key.
+async fn models(headers: axum::http::HeaderMap) -> (StatusCode, Json<Value>) {
+    if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer the-right-key") {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": { "message": "bad key" } })),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(json!({ "data": [{ "id": "vision-large" }, { "id": "models/vision-small" }] })),
+    )
+}
+
 async fn tags() -> Json<Value> {
     Json(json!({ "models": [
         { "name": "near-model:latest" },
@@ -98,6 +112,7 @@ async fn model_server() -> (SocketAddr, Asked) {
     let router = Router::new()
         .route("/v1/chat/completions", post(completions))
         .route("/api/tags", get(tags))
+        .route("/v1/models", get(models))
         .with_state(asked.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -486,4 +501,59 @@ async fn a_brain_off_this_computer_waits_for_the_warning_and_takes_only_what_was
     assert_eq!(e["providers"]["captions"], Value::Null);
     assert!(!l.state.store.captions_for(plain).unwrap().is_empty());
     assert_eq!(l.state.store.send_tallies().unwrap()[0].photos, 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_in_checks_the_key_and_lists_what_it_may_use() {
+    let (addr, asked) = model_server().await;
+    let l = library();
+    let (_, overview) = call(&l, "GET", "/api/brains", None).await;
+    let providers = overview["providers"].as_array().unwrap();
+    for wanted in [
+        "anthropic",
+        "openai",
+        "google",
+        "xai",
+        "mistral",
+        "openrouter",
+        "azure",
+        "bedrock",
+        "ollama",
+        "other",
+    ] {
+        assert!(
+            providers.iter().any(|p| p["id"] == wanted),
+            "{wanted} is offered"
+        );
+    }
+
+    let endpoint = format!("http://{addr}/v1");
+    let (status, body) = call(
+        &l,
+        "POST",
+        "/api/brains/sign-in",
+        Some(json!({ "api": "openai", "endpoint": endpoint, "key": "a-wrong-key" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body.to_string().contains("refused the key"), "{body}");
+
+    let (status, body) = call(
+        &l,
+        "POST",
+        "/api/brains/sign-in",
+        Some(json!({ "api": "openai", "endpoint": endpoint, "key": " the-right-key " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["models"], json!(["vision-large", "vision-small"]));
+    assert_eq!(
+        body["key_checked"], true,
+        "the list did not come without the key"
+    );
+    assert_eq!(body["locality"], "this_computer");
+
+    // Signing in kept nothing and sent no picture.
+    assert!(l.state.store.list_brains().unwrap().is_empty());
+    assert!(asked.0.lock().unwrap().is_empty());
 }

@@ -56,6 +56,8 @@ pub struct Service {
     model: String,
     key: Option<Zeroizing<String>>,
     agent: ureq::Agent,
+    /// For a subscription brain: the provider's app, and where it is.
+    app: Option<(crate::apps::App, std::path::PathBuf)>,
     id: String,
     trouble: Mutex<Option<(Instant, String)>>,
 }
@@ -80,6 +82,17 @@ impl Service {
         model: &str,
         key: Option<Zeroizing<String>>,
     ) -> Result<Self> {
+        if api == ServiceApi::App {
+            // The "address" is which app; the model may be left to the app.
+            let app = crate::apps::App::parse(endpoint)?;
+            let program = app.find().ok_or_else(|| {
+                bad(format!(
+                    "`{}` is not installed on this computer",
+                    app.program()
+                ))
+            })?;
+            return Ok(Self::through(app, program, model));
+        }
         let endpoint = endpoint.trim().trim_end_matches('/').to_string();
         let url = url::Url::parse(&endpoint).map_err(|e| bad(format!("{endpoint}: {e}")))?;
         if !matches!(url.scheme(), "http" | "https") {
@@ -101,9 +114,30 @@ impl Service {
             model,
             key: key.filter(|k| !k.trim().is_empty()),
             agent: ureq::AgentBuilder::new().timeout(TIMEOUT).build(),
+            app: None,
             id,
             trouble: Mutex::new(None),
         })
+    }
+
+    /// A subscription brain: `app`, at `program`, asked for `model` (or
+    /// whichever the app uses when none is named).
+    pub fn through(app: crate::apps::App, program: std::path::PathBuf, model: &str) -> Self {
+        let model = model.trim().to_string();
+        Self {
+            api: ServiceApi::App,
+            endpoint: app.id().to_string(),
+            id: format!(
+                "app:{}@{}",
+                if model.is_empty() { "default" } else { &model },
+                app.id()
+            ),
+            model,
+            key: None,
+            agent: ureq::AgentBuilder::new().timeout(TIMEOUT).build(),
+            app: Some((app, program)),
+            trouble: Mutex::new(None),
+        }
     }
 
     /// The name its results are recorded under — model and host, so that
@@ -130,6 +164,12 @@ impl Service {
         let result = match self.api {
             ServiceApi::Openai => self.ask_openai(&jpeg, prompt),
             ServiceApi::Anthropic => self.ask_anthropic(&jpeg, prompt),
+            ServiceApi::App => match &self.app {
+                Some((app, program)) => app
+                    .ask(program, &self.model, &jpeg, prompt)
+                    .map(|text| Answer::Text(without_thinking(&text))),
+                None => Err(bad("this brain has no app to ask")),
+            },
         };
         let mut held = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
         match &result {
@@ -137,6 +177,116 @@ impl Service {
             Ok(_) => *held = None,
         }
         result
+    }
+
+    /// Sign in: ask the service which models this key may use. Sends the
+    /// key and nothing else — no picture, nothing of the library.
+    ///
+    /// Also says whether the key was really checked. Several providers
+    /// show their list of models to anyone, so getting the list proves
+    /// nothing about the key there: the list is asked for again without
+    /// it, and if it still comes, the key is unchecked until first use.
+    pub fn models(api: ServiceApi, endpoint: &str, key: Option<&str>) -> Result<SignedIn> {
+        if api == ServiceApi::App {
+            // Signed in or not is the app's to say; it lists no models, and
+            // uses its own unless one is named.
+            let app = crate::apps::App::parse(endpoint)?;
+            let program = app.find().ok_or_else(|| {
+                bad(format!(
+                    "`{}` is not installed on this computer — install it, then {}",
+                    app.program(),
+                    app.how_to_sign_in()
+                ))
+            })?;
+            app.signed_in(&program)?;
+            return Ok(SignedIn {
+                models: Vec::new(),
+                key_checked: true,
+            });
+        }
+        let key = key.map(str::trim).filter(|k| !k.is_empty());
+        let models = Self::list(api, endpoint, key)?;
+        let key_checked = match key {
+            Some(_) => Self::list(api, endpoint, None).is_err(),
+            None => false,
+        };
+        Ok(SignedIn {
+            models,
+            key_checked,
+        })
+    }
+
+    fn list(api: ServiceApi, endpoint: &str, key: Option<&str>) -> Result<Vec<String>> {
+        // The model is not known yet; any name makes a client.
+        let service = Self::new(
+            api,
+            endpoint,
+            "-",
+            key.map(|k| Zeroizing::new(k.to_string())),
+        )?;
+        let (url, mut headers) = match api {
+            ServiceApi::App => return Ok(Vec::new()),
+            ServiceApi::Openai => (format!("{}/models", service.endpoint), Vec::new()),
+            ServiceApi::Anthropic => (
+                format!("{}/v1/models?limit=1000", service.endpoint),
+                vec![("anthropic-version", ANTHROPIC_VERSION.to_string())],
+            ),
+        };
+        if let Some(key) = &service.key {
+            headers.push(match api {
+                ServiceApi::Anthropic => ("x-api-key", key.as_str().to_string()),
+                _ => ("authorization", format!("Bearer {}", key.as_str())),
+            });
+        }
+        let mut request = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(20))
+            .build()
+            .get(&url);
+        for (name, value) in &headers {
+            request = request.set(name, value);
+        }
+        let listed: Value = match request.call() {
+            Ok(response) => response
+                .into_string()
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .ok_or_else(|| bad("the service's list of models could not be read"))?,
+            Err(ureq::Error::Status(code, response)) => {
+                let said = response.into_string().unwrap_or_default().to_lowercase();
+                // Some say 400 for a key they do not know.
+                return Err(bad(match code {
+                    401 | 403 => format!("the service refused the key ({code})"),
+                    400 if said.contains("key") => "the service refused the key (400)".to_string(),
+                    404 => "this service does not list its models — type the model's name \
+                            instead; the key is checked the first time the brain is tested"
+                        .to_string(),
+                    _ => format!(
+                        "the service answered {code} when asked for its models — check the address"
+                    ),
+                }));
+            }
+            Err(e) => return Err(bad(format!("the service could not be reached: {e}"))),
+        };
+        // `data` everywhere but a few that answer with a bare list.
+        let entries = listed["data"]
+            .as_array()
+            .or_else(|| listed["models"].as_array())
+            .or_else(|| listed.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut models: Vec<String> = entries
+            .iter()
+            .filter_map(|m| {
+                m["id"]
+                    .as_str()
+                    .or_else(|| m["name"].as_str())
+                    .or(m.as_str())
+            })
+            .map(|id| id.trim_start_matches("models/").to_string())
+            .collect();
+        models.sort();
+        models.dedup();
+        Ok(models)
     }
 
     /// Check that the service answers and can see a picture — with a
@@ -300,6 +450,15 @@ impl Service {
     }
 }
 
+/// What signing in to a service found.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct SignedIn {
+    /// The models it lists.
+    pub models: Vec<String>,
+    /// Whether the key was checked: the list came with it and not without.
+    pub key_checked: bool,
+}
+
 /// What a service said about a picture.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Answer {
@@ -364,6 +523,13 @@ fn without_thinking(text: &str) -> String {
 /// Ollama, it is asked which its model is, and a model it runs elsewhere
 /// is placed where it runs.
 pub fn locate(api: ServiceApi, endpoint: &str, model: &str) -> (Locality, String) {
+    if api == ServiceApi::App {
+        // The app is here; what it is given goes to its maker.
+        return match crate::apps::App::parse(endpoint) {
+            Ok(app) => (Locality::Internet, app.destination().to_string()),
+            Err(_) => (Locality::Internet, endpoint.to_string()),
+        };
+    }
     let Ok(url) = url::Url::parse(endpoint.trim()) else {
         return (Locality::Internet, endpoint.to_string());
     };

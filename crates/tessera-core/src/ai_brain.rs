@@ -102,6 +102,9 @@ pub enum ServiceApi {
     Openai,
     /// Anthropic's `POST /v1/messages`.
     Anthropic,
+    /// A provider's own app on this computer, which the owner signed in to
+    /// with a subscription — Tessera runs it and never sees the sign-in.
+    App,
 }
 
 impl ServiceApi {
@@ -110,6 +113,7 @@ impl ServiceApi {
         match self {
             ServiceApi::Openai => "openai",
             ServiceApi::Anthropic => "anthropic",
+            ServiceApi::App => "app",
         }
     }
 
@@ -118,6 +122,7 @@ impl ServiceApi {
         match s {
             "openai" => Ok(ServiceApi::Openai),
             "anthropic" => Ok(ServiceApi::Anthropic),
+            "app" => Ok(ServiceApi::App),
             other => Err(Error::InvalidData(format!("no service API called {other}"))),
         }
     }

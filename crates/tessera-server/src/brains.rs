@@ -510,6 +510,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/brains/:id/test", post(test))
         .route("/api/brains/:id/warning", get(warning))
         .route("/api/brains/fetch/:family", post(start_fetch))
+        .route("/api/brains/sign-in", post(sign_in))
         .route("/api/brains/assign", put(assign))
         .route("/api/brains/assign/:capability", delete(unassign))
 }
@@ -612,6 +613,35 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             "sent": s.store.send_tallies()?,
             "off_this_computer": s.brains.any_off_this_computer(),
             "keys_place": s.secrets.as_ref().map(|k| k.place()),
+            "providers": tessera_ai::providers::providers(),
+        })))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct SignIn {
+    api: ServiceApi,
+    endpoint: String,
+    #[serde(default)]
+    key: Option<String>,
+}
+
+/// Sign in to a provider: check the key with it and list the models the
+/// key may use. Sends the key to the provider and nothing else; keeps
+/// nothing — the key is kept only when a brain is added.
+async fn sign_in(Json(req): Json<SignIn>) -> ApiResult<Json<Value>> {
+    blocking(move || {
+        let key = req.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        let found = Service::models(req.api, &req.endpoint, key)?;
+        let host = tessera_ai::service::locate(req.api, &req.endpoint, "");
+        Ok(Json(json!({
+            "models": found.models,
+            // False where the provider shows its models to anyone: the key
+            // is then unchecked until the brain is first used.
+            "key_checked": found.key_checked,
+            "locality": host.0,
+            "destination": host.1,
         })))
     })
     .await
@@ -701,7 +731,10 @@ async fn add(State(st): State<AppState>, Json(req): Json<Add>) -> ApiResult<Json
                         .name
                         .clone()
                         .filter(|n| !n.trim().is_empty())
-                        .unwrap_or_else(|| format!("{model} at {destination}")),
+                        .unwrap_or_else(|| match (api, model.trim()) {
+                            (ServiceApi::App, "") => destination.clone(),
+                            (_, model) => format!("{model} at {destination}"),
+                        }),
                     api: Some(api),
                     endpoint: Some(endpoint.trim().trim_end_matches('/').to_string()),
                     model: Some(model.trim().to_string()),

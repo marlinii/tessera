@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod appearance;
+pub mod apps;
 pub mod assets;
 pub mod caption;
 pub mod embedder;
@@ -29,6 +30,7 @@ pub mod objects;
 pub mod ocr;
 pub mod rescue;
 pub mod rollup;
+pub mod providers;
 pub mod semantic;
 pub mod service;
 pub mod story;

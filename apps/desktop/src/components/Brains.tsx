@@ -4,12 +4,12 @@ import { api } from '../api';
 import type {
   BrainFamily,
   BrainInfo,
+  BrainProvider,
   BrainWarning,
   BrainsOverview,
   Capability,
   CapabilityState,
   Locality,
-  NewBrain,
 } from '../types';
 
 const CAPABILITIES: Record<Capability, { name: string; what: string }> = {
@@ -26,46 +26,6 @@ const WHERE: Record<Locality, string> = {
   this_network: 'on your network',
   internet: 'on the internet',
 };
-
-/** Ready-made answers for the most common services. */
-const PRESETS: { label: string; brain: NewBrain; needsKey: boolean; modelHint: string }[] = [
-  {
-    label: 'llama.cpp on this computer',
-    brain: { api: 'openai', endpoint: 'http://127.0.0.1:8080/v1' },
-    needsKey: false,
-    modelHint: 'the model or alias it serves',
-  },
-  {
-    label: 'LM Studio on this computer',
-    brain: { api: 'openai', endpoint: 'http://127.0.0.1:1234/v1' },
-    needsKey: false,
-    modelHint: 'a vision model you loaded',
-  },
-  {
-    label: 'Ollama',
-    brain: { api: 'openai', endpoint: 'http://127.0.0.1:11434/v1' },
-    needsKey: false,
-    modelHint: 'e.g. qwen2.5vl — a “-cloud” model runs on Ollama’s servers',
-  },
-  {
-    label: 'Anthropic (Claude)',
-    brain: { api: 'anthropic', endpoint: 'https://api.anthropic.com', model: 'claude-opus-5-5' },
-    needsKey: true,
-    modelHint: 'claude-opus-5-5',
-  },
-  {
-    label: 'OpenAI',
-    brain: { api: 'openai', endpoint: 'https://api.openai.com/v1' },
-    needsKey: true,
-    modelHint: 'a vision-capable model',
-  },
-  {
-    label: 'Another OpenAI-compatible service',
-    brain: { api: 'openai', endpoint: '' },
-    needsKey: false,
-    modelHint: 'its model name',
-  },
-];
 
 function Where({ brain }: { brain: BrainInfo }) {
   return (
@@ -153,29 +113,65 @@ function CloudWarning({
   );
 }
 
-function AddService({ onAdded }: { onAdded: (b: BrainInfo) => void }) {
-  const [preset, setPreset] = useState(0);
-  const [endpoint, setEndpoint] = useState(PRESETS[0].brain.endpoint ?? '');
-  const [model, setModel] = useState(PRESETS[0].brain.model ?? '');
+/**
+ * Sign in to a provider and pick one of its models. Signing in sends the
+ * key to the provider to be checked, and nothing else; no photo goes
+ * anywhere until the brain is given something to do — and, off this
+ * computer, not until the warning is accepted.
+ */
+function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdded: (b: BrainInfo) => void }) {
+  const [id, setId] = useState(providers[0]?.id ?? '');
+  const chosen = providers.find((p) => p.id === id) ?? providers[0];
+  const [endpoint, setEndpoint] = useState(chosen?.endpoint ?? '');
+  const [model, setModel] = useState(chosen?.model ?? '');
   const [key, setKey] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const chosen = PRESETS[preset];
+  const [signedIn, setSignedIn] = useState<{
+    models: string[];
+    key_checked: boolean;
+    locality: Locality;
+    destination: string;
+  } | null>(
+    null,
+  );
+  if (!chosen) return null;
 
-  const pick = (i: number): void => {
-    setPreset(i);
-    setEndpoint(PRESETS[i].brain.endpoint ?? '');
-    setModel(PRESETS[i].brain.model ?? '');
+  const pick = (next: string): void => {
+    const p = providers.find((x) => x.id === next);
+    setId(next);
+    setEndpoint(p?.endpoint ?? '');
+    setModel(p?.model ?? '');
+    setKey('');
+    setSignedIn(null);
     setError(null);
+  };
+  const unfilled = endpoint.includes('{');
+  // A subscription: the provider's own app on this computer holds the
+  // sign-in, so there is no address and no key to give.
+  const viaApp = chosen.api === 'app';
+  const signIn = (): void => {
+    setBusy(true);
+    setError(null);
+    setSignedIn(null);
+    api
+      .signInToProvider({ api: chosen.api, endpoint, key: key || undefined })
+      .then((r) => {
+        setSignedIn(r);
+        if (!r.models.includes(model)) setModel(r.models.includes(chosen.model) ? chosen.model : '');
+      })
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
   };
   const add = (): void => {
     setBusy(true);
     setError(null);
     api
-      .addBrain({ api: chosen.brain.api, endpoint, model, key: key || undefined, name: name || undefined })
+      .addBrain({ api: chosen.api, endpoint, model, key: key || undefined, name: name || undefined })
       .then((b) => {
         setKey('');
+        setSignedIn(null);
         onAdded(b);
       })
       .catch((e: Error) => setError(e.message))
@@ -184,42 +180,113 @@ function AddService({ onAdded }: { onAdded: (b: BrainInfo) => void }) {
   return (
     <div className="brain-form">
       <label>
-        Service{' '}
-        <select value={preset} onChange={(e) => pick(Number(e.target.value))}>
-          {PRESETS.map((p, i) => (
-            <option key={p.label} value={i}>
-              {p.label}
+        Provider{' '}
+        <select value={id} onChange={(e) => pick(e.target.value)}>
+          {providers.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
             </option>
           ))}
         </select>
       </label>
-      <label>
-        Address <input value={endpoint} onChange={(e) => setEndpoint(e.target.value)} placeholder="https://…/v1" />
+      {chosen.note ? <p className="brains-muted">{chosen.note}</p> : null}
+      <label hidden={viaApp}>
+        Address{' '}
+        <input
+          value={endpoint}
+          onChange={(e) => {
+            setEndpoint(e.target.value);
+            setSignedIn(null);
+          }}
+          placeholder="https://…/v1"
+        />
       </label>
-      <label>
-        Model <input value={model} onChange={(e) => setModel(e.target.value)} placeholder={chosen.modelHint} />
-      </label>
-      <label>
+      <label hidden={viaApp}>
         API key{' '}
         <input
           type="password"
           autoComplete="off"
           value={key}
-          onChange={(e) => setKey(e.target.value)}
-          placeholder={chosen.needsKey ? 'needed' : 'if it needs one'}
+          onChange={(e) => {
+            setKey(e.target.value);
+            setSignedIn(null);
+          }}
+          placeholder={chosen.key ? 'your key from this provider' : 'only if it needs one'}
         />
+        {chosen.key_page ? (
+          <>
+            {' '}
+            <a href={chosen.key_page} target="_blank" rel="noreferrer">
+              Get a key
+            </a>
+          </>
+        ) : null}
       </label>
-      <label>
-        Call it <input value={name} onChange={(e) => setName(e.target.value)} placeholder="optional" />
-      </label>
-      <p className="brains-muted">
-        The key is kept in your system keychain, never in the library. Adding a service sends nothing: Tessera
-        only finds out where it really runs. You choose what it does next, and anything that would send photos off
-        this computer asks you first.
-      </p>
-      <button type="button" disabled={busy || !endpoint || !model} onClick={add}>
-        {busy ? 'Adding…' : 'Add this service'}
+      <button type="button" disabled={busy || !endpoint || unfilled || (chosen.key && !key)} onClick={signIn}>
+        {busy && !signedIn ? 'Checking…' : viaApp ? 'Check that it is signed in' : 'Sign in'}
       </button>
+      {viaApp && chosen.key_page ? (
+        <>
+          {' '}
+          <a href={chosen.key_page} target="_blank" rel="noreferrer">
+            Get the app
+          </a>
+        </>
+      ) : null}
+      {unfilled ? <span className="brains-muted"> Fill in the part of the address in braces.</span> : null}
+      {signedIn ? (
+        <>
+          <p className="faces-done">
+            {viaApp
+              ? '✓ The app is installed and signed in with your plan.'
+              : signedIn.key_checked || !key
+              ? `✓ Signed in — ${signedIn.models.length.toLocaleString()} models.`
+              : `${signedIn.models.length.toLocaleString()} models listed — but this provider shows its list to anyone, so your key is not checked yet. Use “Test it” after adding the brain.`}{' '}
+            This runs{' '}
+            {signedIn.locality === 'this_computer' ? 'on this computer' : `off this computer, at ${signedIn.destination}`}.
+          </p>
+          <label>
+            Model{' '}
+            {signedIn.models.length > 0 ? (
+              <select value={model} onChange={(e) => setModel(e.target.value)}>
+                <option value="">Choose a model that can see pictures…</option>
+                {signedIn.models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder={viaApp ? 'leave empty to use the app’s own' : 'its model name'}
+              />
+            )}
+          </label>
+          <label>
+            Call it <input value={name} onChange={(e) => setName(e.target.value)} placeholder="optional" />
+          </label>
+          <button type="button" className="primary" disabled={busy || (!model && !viaApp)} onClick={add}>
+            Add this brain
+          </button>
+        </>
+      ) : viaApp ? null : (
+        <p className="brains-muted">
+          Or, if the provider does not list its models:{' '}
+          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="type the model’s name" />{' '}
+          <button type="button" disabled={busy || !endpoint || unfilled || !model} onClick={add}>
+            Add without signing in
+          </button>
+        </p>
+      )}
+      <p className="brains-muted">
+        With an API key: signing in sends your key to the provider to be checked, and nothing else; the key is
+        then kept in your system keychain, never in the library. With a subscription: you sign in inside the
+        provider’s own app, and Tessera asks that app — it never sees your sign-in. Either way, no photo goes
+        anywhere until you give the brain something to do, and off this computer not until you have read and
+        accepted the warning.
+      </p>
       {error ? <p className="faces-error">{error}</p> : null}
     </div>
   );
@@ -491,7 +558,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
             A model on this computer
           </button>
           <button type="button" className={tab === 'service' ? 'on' : ''} onClick={() => setTab('service')}>
-            A service
+            A provider or service
           </button>
         </div>
         {tab === 'local' ? (
@@ -508,6 +575,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
           </>
         ) : (
           <AddService
+            providers={overview.providers}
             onAdded={() => {
               load();
             }}
