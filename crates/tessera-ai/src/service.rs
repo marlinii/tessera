@@ -1,0 +1,611 @@
+//! Service brains: a model server the owner connects, asked over HTTP.
+//!
+//! Two dialects cover nearly every server there is:
+//!
+//! - **OpenAI-compatible** `POST {endpoint}/chat/completions` — OpenAI
+//!   itself, and llama.cpp's `llama-server`, LM Studio, Ollama, vLLM and
+//!   most hosted model APIs.
+//! - **Anthropic** `POST {endpoint}/v1/messages`.
+//!
+//! What is sent is a picture and a question, and nothing else: the photo is
+//! decoded, shrunk to [`LONG_SIDE`] and encoded again as a fresh JPEG, so
+//! no EXIF travels — no location, no time, no camera, no file name. What is
+//! *in* the picture travels; the owner was told so before any of this ran.
+//!
+//! Where a server really runs is found out, not assumed: see [`locate`].
+
+use std::io::Cursor;
+use std::net::IpAddr;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use image::{imageops, DynamicImage, RgbImage};
+use serde_json::{json, Value};
+use tessera_core::{Error, Locality, NewOcrRegion, NewTag, Result, ServiceApi};
+use zeroize::Zeroizing;
+
+use crate::caption::Captioner;
+use crate::objects::ObjectDetector;
+use crate::ocr::OcrReader;
+
+/// The long side of the picture sent. Enough to read a street sign in a
+/// phone photo; the size every current vision model takes without
+/// shrinking it again.
+pub const LONG_SIDE: u32 = 1568;
+/// A local model on a CPU can take minutes over one photo.
+const TIMEOUT: Duration = Duration::from_secs(600);
+/// After a failure — a wrong key, a server that is off — wait this long
+/// before asking again, rather than asking every few seconds forever.
+const BACK_OFF: Duration = Duration::from_secs(60);
+/// The API version this was written against (Anthropic).
+const ANTHROPIC_VERSION: &str = "2026-10-21";
+
+const DESCRIBE: &str = "Describe this photograph in one or two plain sentences: what is in it \
+and what is happening. Say only what you can see. Do not guess who anyone is or name them. \
+Do not mention the image itself — no \"this image shows\".";
+
+const READ: &str = "Transcribe every piece of legible text in this image, exactly as written, \
+one line of the image per line of your answer. Do not add, explain, translate or correct \
+anything. If there is no legible text, answer with exactly: NONE";
+
+/// A model server, and how to ask it about a picture.
+pub struct Service {
+    api: ServiceApi,
+    endpoint: String,
+    model: String,
+    key: Option<Zeroizing<String>>,
+    agent: ureq::Agent,
+    id: String,
+    trouble: Mutex<Option<(Instant, String)>>,
+}
+
+impl std::fmt::Debug for Service {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Service").field("id", &self.id).finish()
+    }
+}
+
+fn bad(msg: impl Into<String>) -> Error {
+    Error::InvalidData(msg.into())
+}
+
+impl Service {
+    /// A service at `endpoint` (an OpenAI-compatible server's base URL,
+    /// with its `/v1`; Anthropic's root), running `model`, with the owner's
+    /// key if it needs one.
+    pub fn new(
+        api: ServiceApi,
+        endpoint: &str,
+        model: &str,
+        key: Option<Zeroizing<String>>,
+    ) -> Result<Self> {
+        let endpoint = endpoint.trim().trim_end_matches('/').to_string();
+        let url = url::Url::parse(&endpoint).map_err(|e| bad(format!("{endpoint}: {e}")))?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(bad("a service is reached over http or https"));
+        }
+        let model = model.trim().to_string();
+        if model.is_empty() {
+            return Err(bad("which model? A service needs the model's name"));
+        }
+        let id = format!(
+            "{}:{}@{}",
+            api.as_str(),
+            model,
+            url.host_str().unwrap_or("?")
+        );
+        Ok(Self {
+            api,
+            endpoint,
+            model,
+            key: key.filter(|k| !k.trim().is_empty()),
+            agent: ureq::AgentBuilder::new().timeout(TIMEOUT).build(),
+            id,
+            trouble: Mutex::new(None),
+        })
+    }
+
+    /// The name its results are recorded under — model and host, so that
+    /// changing either redoes the work.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The last thing that went wrong, while it is still holding the
+    /// service back.
+    pub fn problem(&self) -> Option<String> {
+        let held = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
+        held.as_ref()
+            .filter(|(at, _)| at.elapsed() < BACK_OFF)
+            .map(|(_, why)| why.clone())
+    }
+
+    /// Ask a question about a picture; the answer as text.
+    pub fn ask(&self, image: &DynamicImage, prompt: &str) -> Result<Answer> {
+        if let Some(why) = self.problem() {
+            return Err(bad(format!("{} is not answering: {why}", self.id)));
+        }
+        let jpeg = picture(image);
+        let result = match self.api {
+            ServiceApi::Openai => self.ask_openai(&jpeg, prompt),
+            ServiceApi::Anthropic => self.ask_anthropic(&jpeg, prompt),
+        };
+        let mut held = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
+        match &result {
+            Err(e) => *held = Some((Instant::now(), e.to_string())),
+            Ok(_) => *held = None,
+        }
+        result
+    }
+
+    /// Check that the service answers and can see a picture — with a
+    /// picture Tessera draws, never one of the owner's.
+    pub fn test(&self) -> Result<String> {
+        let image = DynamicImage::ImageRgb8(test_card());
+        match self.ask(
+            &image,
+            "What colours are the two halves of this image? Answer in a few words.",
+        )? {
+            Answer::Text(text) => Ok(text),
+            Answer::Declined => Err(bad("the service declined to look at a test picture")),
+        }
+    }
+
+    fn post(&self, url: &str, body: &Value, headers: &[(&str, String)]) -> Result<Value> {
+        let mut request = self.agent.post(url).set("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.set(name, value);
+        }
+        match request.send_string(&body.to_string()) {
+            Ok(response) => {
+                let text = response
+                    .into_string()
+                    .map_err(|e| bad(format!("the answer could not be read: {e}")))?;
+                serde_json::from_str(&text)
+                    .map_err(|e| bad(format!("the answer was not JSON: {e}")))
+            }
+            Err(ureq::Error::Status(code, response)) => {
+                let text = response.into_string().unwrap_or_default();
+                let said = serde_json::from_str::<Value>(&text)
+                    .ok()
+                    .and_then(|v| {
+                        v["error"]["message"]
+                            .as_str()
+                            .or_else(|| v["error"].as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| text.chars().take(200).collect());
+                Err(bad(match code {
+                    401 | 403 => format!("the service refused the key ({code}): {said}"),
+                    404 => format!("no such model or address ({code}): {said}"),
+                    429 => format!("the service says too many requests (429): {said}"),
+                    _ => format!("the service answered {code}: {said}"),
+                }))
+            }
+            Err(e) => Err(bad(format!("the service could not be reached: {e}"))),
+        }
+    }
+
+    fn ask_openai(&self, jpeg: &[u8], prompt: &str) -> Result<Answer> {
+        let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        let body = json!({
+            "model": self.model,
+            // Room for a model that thinks before it answers.
+            "max_tokens": 4096,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    { "type": "text", "text": prompt },
+                    { "type": "image_url",
+                      "image_url": { "url": format!("data:image/jpeg;base64,{data}") } },
+                ],
+            }],
+        });
+        let mut headers = Vec::new();
+        if let Some(key) = &self.key {
+            headers.push(("authorization", format!("Bearer {}", key.as_str())));
+        }
+        let answer = self.post(
+            &format!("{}/chat/completions", self.endpoint),
+            &body,
+            &headers,
+        )?;
+        let choice = &answer["choices"][0];
+        if choice["finish_reason"] == "content_filter" {
+            return Ok(Answer::Declined);
+        }
+        let text = choice["message"]["content"].as_str().unwrap_or_default();
+        let text = without_thinking(text);
+        if text.is_empty() {
+            return Err(bad(if choice["finish_reason"] == "length" {
+                "the model ran out of room before answering"
+            } else {
+                "the model gave no answer"
+            }));
+        }
+        Ok(Answer::Text(text))
+    }
+
+    fn ask_anthropic(&self, jpeg: &[u8], prompt: &str) -> Result<Answer> {
+        let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        let mut body = json!({
+            "model": self.model,
+            "max_tokens": 4096,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    { "type": "image",
+                      "source": { "type": "base64", "media_type": "image/jpeg", "data": data } },
+                    { "type": "text", "text": prompt },
+                ],
+            }],
+        });
+        let model = self.model.as_str();
+        // Describing and reading a photo is routine work: the least effort
+        // that does it, on the models that take an effort setting.
+        const EFFORT: [&str; 9] = [
+            "claude-fable-5",
+            "claude-mythos-5",
+            "claude-opus-5",
+            "claude-opus-4-8",
+            "claude-opus-4-7",
+            "claude-opus-4-6",
+            "claude-sonnet-5",
+            "claude-sonnet-4-6",
+            "claude-haiku-5",
+        ];
+        if EFFORT.iter().any(|m| model.starts_with(m)) {
+            body["output_config"] = json!({ "effort": "low" });
+        }
+        let mut headers = vec![("anthropic-version", ANTHROPIC_VERSION.to_string())];
+        if let Some(key) = &self.key {
+            headers.push(("x-api-key", key.as_str().to_string()));
+        }
+        // On the models that decline by category, let the service hand a
+        // declined photo to its own fallback model rather than leave it
+        // undescribed. Same service, same destination.
+        const FALLBACK: [&str; 5] = [
+            "claude-fable-5-2",
+            "claude-fable-5-1",
+            "claude-opus-5-5",
+            "claude-opus-5",
+            "claude-sonnet-5-5",
+        ];
+        if FALLBACK.contains(&model) {
+            body["fallbacks"] = json!("default");
+            headers.push(("anthropic-beta", "server-side-fallback-2026-07-01".into()));
+        }
+        let answer = self.post(&format!("{}/v1/messages", self.endpoint), &body, &headers)?;
+        if answer["stop_reason"] == "refusal" {
+            return Ok(Answer::Declined);
+        }
+        let text: String = answer["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Err(bad(if answer["stop_reason"] == "max_tokens" {
+                "the model ran out of room before answering"
+            } else {
+                "the model gave no answer"
+            }));
+        }
+        Ok(Answer::Text(text))
+    }
+}
+
+/// What a service said about a picture.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Answer {
+    /// Its answer.
+    Text(String),
+    /// It would not look at this one. Recorded as nothing found, so the
+    /// photo is not asked about again and again.
+    Declined,
+}
+
+/// The picture as sent: no larger than [`LONG_SIDE`], a new JPEG made from
+/// the pixels alone — nothing of the original file's metadata.
+pub fn picture(image: &DynamicImage) -> Vec<u8> {
+    let rgb = image.to_rgb8();
+    let (w, h) = rgb.dimensions();
+    let long = w.max(h).max(1);
+    let rgb = if long > LONG_SIDE {
+        let scale = f64::from(LONG_SIDE) / f64::from(long);
+        imageops::resize(
+            &rgb,
+            ((f64::from(w) * scale).round() as u32).max(1),
+            ((f64::from(h) * scale).round() as u32).max(1),
+            imageops::FilterType::Triangle,
+        )
+    } else {
+        rgb
+    };
+    let mut out = Cursor::new(Vec::new());
+    let _ = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 88).encode_image(&rgb);
+    out.into_inner()
+}
+
+/// A picture to test a service with: red on the left, blue on the right.
+fn test_card() -> RgbImage {
+    RgbImage::from_fn(256, 128, |x, _| {
+        if x < 128 {
+            image::Rgb([220, 30, 30])
+        } else {
+            image::Rgb([30, 60, 220])
+        }
+    })
+}
+
+/// A reasoning model's thinking, where a server leaves it in the answer.
+fn without_thinking(text: &str) -> String {
+    let mut text = text.to_string();
+    while let (Some(start), Some(end)) = (text.find("<think>"), text.find("</think>")) {
+        if end < start {
+            break;
+        }
+        text.replace_range(start..end + "</think>".len(), "");
+    }
+    text.trim().to_string()
+}
+
+/// Where a service really runs, and what to call where photos go.
+///
+/// The address says some of it: this computer, the owner's own network,
+/// or the internet. But an address on this computer is not proof the
+/// photos stay here — Ollama answers on `localhost` for its cloud models
+/// and runs them on its own servers. When the server on this computer is
+/// Ollama, it is asked which its model is, and a model it runs elsewhere
+/// is placed where it runs.
+pub fn locate(api: ServiceApi, endpoint: &str, model: &str) -> (Locality, String) {
+    let Ok(url) = url::Url::parse(endpoint.trim()) else {
+        return (Locality::Internet, endpoint.to_string());
+    };
+    let host = url.host_str().unwrap_or_default().to_string();
+    let shown = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.clone(),
+    };
+    let locality = host_locality(&host);
+    if locality != Locality::ThisComputer || api != ServiceApi::Openai {
+        return (locality, shown);
+    }
+    if let Some(remote) = ollama_remote(&url, model) {
+        return (
+            Locality::Internet,
+            format!("{remote} (through Ollama on this computer)"),
+        );
+    }
+    (Locality::ThisComputer, format!("this computer ({shown})"))
+}
+
+/// Where an address is, by the address alone.
+pub fn host_locality(host: &str) -> Locality {
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    if host == "localhost" || host.ends_with(".localhost") {
+        return Locality::ThisComputer;
+    }
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        if ip.is_loopback() {
+            return Locality::ThisComputer;
+        }
+        let private = match ip {
+            IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+            IpAddr::V6(v6) => {
+                let first = v6.segments()[0];
+                (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+            }
+        };
+        return if private {
+            Locality::ThisNetwork
+        } else {
+            Locality::Internet
+        };
+    }
+    if host.ends_with(".local") || host.ends_with(".lan") || host.ends_with(".home.arpa") {
+        return Locality::ThisNetwork;
+    }
+    Locality::Internet
+}
+
+/// If the server at `url` is Ollama and runs `model` somewhere else, where.
+fn ollama_remote(url: &url::Url, model: &str) -> Option<String> {
+    let mut tags = url.clone();
+    tags.set_path("/api/tags");
+    tags.set_query(None);
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(4))
+        .build();
+    let listed: Value = agent
+        .get(tags.as_str())
+        .call()
+        .ok()
+        .and_then(|r| r.into_string().ok())
+        .and_then(|t| serde_json::from_str(&t).ok())?;
+    let wanted = model.trim();
+    let entry = listed["models"].as_array()?.iter().find(|m| {
+        let name = m["name"].as_str().unwrap_or_default();
+        name == wanted || name.strip_suffix(":latest") == Some(wanted)
+    })?;
+    let remote = entry["remote_host"].as_str()?;
+    Some(
+        url::Url::parse(remote)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| remote.to_string()),
+    )
+}
+
+/// Descriptions, from a service.
+pub struct ServiceCaptioner(pub std::sync::Arc<Service>);
+
+impl Captioner for ServiceCaptioner {
+    fn model_id(&self) -> &str {
+        self.0.id()
+    }
+
+    fn caption(&self, image: &DynamicImage) -> Result<String> {
+        Ok(match self.0.ask(image, DESCRIBE)? {
+            Answer::Text(text) => text,
+            Answer::Declined => String::new(),
+        })
+    }
+}
+
+/// Text in a photo, from a service. The service gives lines, not places
+/// on the picture, so regions carry no box.
+pub struct ServiceReader(pub std::sync::Arc<Service>);
+
+impl OcrReader for ServiceReader {
+    fn provider(&self) -> &str {
+        self.0.id()
+    }
+
+    fn read_text(
+        &self,
+        _path: &std::path::Path,
+        image: &DynamicImage,
+    ) -> Result<Vec<NewOcrRegion>> {
+        let Answer::Text(text) = self.0.ask(image, READ)? else {
+            return Ok(Vec::new());
+        };
+        if text.trim().eq_ignore_ascii_case("none") {
+            return Ok(Vec::new());
+        }
+        Ok(text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(NewOcrRegion::text)
+            .collect())
+    }
+}
+
+/// Tags, from a service — chosen from the same vocabulary the local tagger
+/// uses, so a library tagged by either reads the same, and a job site is a
+/// job site whoever looked at it.
+pub struct ServiceTagger {
+    service: std::sync::Arc<Service>,
+    labels: Vec<String>,
+    prompt: String,
+}
+
+impl ServiceTagger {
+    /// Tags from `service`, out of [`crate::DEFAULT_VOCABULARY`].
+    pub fn new(service: std::sync::Arc<Service>) -> Self {
+        let labels: Vec<String> = crate::DEFAULT_VOCABULARY
+            .iter()
+            .map(|p| crate::tagger::tag_name(p))
+            .collect();
+        let prompt = format!(
+            "Which of these labels name something clearly visible in this photo? Answer with \
+             the matching labels only, exactly as written, separated by commas — at most five. \
+             If none fit, answer NONE.\n\nLabels: {}",
+            labels.join(", ")
+        );
+        Self {
+            service,
+            labels,
+            prompt,
+        }
+    }
+}
+
+impl ObjectDetector for ServiceTagger {
+    fn provider(&self) -> &str {
+        self.service.id()
+    }
+
+    fn detect(&self, _path: &std::path::Path, image: &DynamicImage) -> Result<Vec<NewTag>> {
+        let Answer::Text(text) = self.service.ask(image, &self.prompt)? else {
+            return Ok(Vec::new());
+        };
+        let mut tags: Vec<NewTag> = Vec::new();
+        for said in text.split([',', '\n']) {
+            let said = said
+                .trim()
+                .trim_matches(|c: char| c == '.' || c == '"' || c == '*' || c == '-')
+                .trim()
+                .to_lowercase();
+            // Only the vocabulary: a free answer is not a tag.
+            if self.labels.contains(&said) && !tags.iter().any(|t| t.tag == said) {
+                tags.push(NewTag {
+                    tag: said,
+                    confidence: 0.9,
+                });
+            }
+            if tags.len() == 5 {
+                break;
+            }
+        }
+        Ok(tags)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_an_address_is() {
+        for (host, want) in [
+            ("localhost", Locality::ThisComputer),
+            ("127.0.0.1", Locality::ThisComputer),
+            ("[::1]", Locality::ThisComputer),
+            ("192.168.1.20", Locality::ThisNetwork),
+            ("10.0.0.5", Locality::ThisNetwork),
+            ("172.20.1.1", Locality::ThisNetwork),
+            ("nas.local", Locality::ThisNetwork),
+            ("[fd00::2]", Locality::ThisNetwork),
+            ("api.openai.com", Locality::Internet),
+            ("8.8.8.8", Locality::Internet),
+            ("172.32.0.1", Locality::Internet),
+        ] {
+            assert_eq!(host_locality(host), want, "{host}");
+        }
+    }
+
+    #[test]
+    fn what_is_sent_is_the_picture_alone_and_no_bigger_than_it_needs() {
+        let big = DynamicImage::new_rgb8(4000, 3000);
+        let jpeg = picture(&big);
+        let back = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((back.width(), back.height()), (LONG_SIDE, 1176));
+        // A fresh JPEG: no APP1 segment, so no EXIF of any kind.
+        assert!(!jpeg.windows(6).any(|w| w == b"Exif\0\0"));
+        let small = picture(&DynamicImage::new_rgb8(300, 200));
+        assert_eq!(image::load_from_memory(&small).unwrap().width(), 300);
+    }
+
+    #[test]
+    fn a_reasoning_models_thinking_is_not_the_answer() {
+        assert_eq!(
+            without_thinking("<think>red? maybe</think>\n Red and blue."),
+            "Red and blue."
+        );
+        assert_eq!(without_thinking("Just this."), "Just this.");
+    }
+
+    #[test]
+    fn a_service_needs_a_real_address_and_a_model() {
+        assert!(Service::new(ServiceApi::Openai, "ftp://x", "m", None).is_err());
+        assert!(Service::new(ServiceApi::Openai, "http://127.0.0.1:8080/v1", " ", None).is_err());
+        let s = Service::new(
+            ServiceApi::Openai,
+            "http://127.0.0.1:8080/v1/",
+            "qwen",
+            None,
+        )
+        .unwrap();
+        assert_eq!(s.id(), "openai:qwen@127.0.0.1");
+    }
+}

@@ -114,6 +114,7 @@ pub struct ObjectIndex<'a, D: ?Sized, S> {
     detector: &'a D,
     store: &'a S,
     thumbnails: Option<&'a tessera_index::ThumbnailCache>,
+    before: Option<&'a dyn Fn(PhotoId)>,
 }
 
 impl<'a, D, S> ObjectIndex<'a, D, S>
@@ -127,7 +128,17 @@ where
             detector,
             store,
             thumbnails: None,
+            before: None,
         }
+    }
+
+    /// Call `before` with each photo just before it is handed to the
+    /// provider — which, for a brain off this computer, is the moment it
+    /// leaves. The daemon records it there (spec §12: every photo sent is
+    /// logged).
+    pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
+        self.before = Some(before);
+        self
     }
 
     /// Read from thumbnails where they exist.
@@ -174,6 +185,9 @@ where
                     Err(_) => continue,
                 },
             };
+            if let Some(before) = self.before {
+                before(id);
+            }
             let mut tags = self.detector.detect(Path::new(&photo.file_path), &image)?;
             tags.retain(|t| t.confidence >= MIN_CONFIDENCE);
             self.store.replace_ai_tags(id, version, &tags)?;

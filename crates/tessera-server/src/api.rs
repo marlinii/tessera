@@ -133,6 +133,8 @@ pub fn app(state: AppState) -> Router {
         .merge(crate::people::routes())
         .merge(crate::rescue::routes())
         .merge(crate::exports::routes())
+        .merge(crate::studio::routes())
+        .merge(crate::brains::routes())
         .merge(crate::suggestions::routes())
         .layer(axum::middleware::from_fn(no_store))
         .layer(axum::middleware::from_fn_with_state(
@@ -237,6 +239,10 @@ struct PhotoSummary {
     /// Whether this is the frame the library would keep out of that burst.
     #[serde(skip_serializing_if = "Option::is_none")]
     group_best: Option<bool>,
+    /// Set on a picture the library made rather than took in: `"edited"`,
+    /// or `"generated"` when a trained model made any of it (Design Law 8).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made: Option<&'static str>,
 }
 
 impl From<Photo> for PhotoSummary {
@@ -254,6 +260,7 @@ impl From<Photo> for PhotoSummary {
             group: p.live_photo_pair_id,
             group_size: None,
             group_best: None,
+            made: None,
         }
     }
 }
@@ -266,9 +273,17 @@ impl From<Photo> for PhotoSummary {
 /// would quietly under-report it. One query per distinct burst, so a page with
 /// no bursts costs nothing.
 fn resolve_groups(
-    store: &impl PhotoStore,
+    store: &(impl PhotoStore + tessera_core::EditStore),
     summaries: &mut [PhotoSummary],
 ) -> tessera_core::Result<()> {
+    // And which of them the library made: a made picture is badged
+    // wherever it is listed, never only where someone thinks to look.
+    let ids: Vec<PhotoId> = summaries.iter().map(|s| PhotoId(s.id)).collect();
+    for (id, generated) in store.made_among(&ids)? {
+        for s in summaries.iter_mut().filter(|s| s.id == id.0) {
+            s.made = Some(if generated { "generated" } else { "edited" });
+        }
+    }
     let groups: std::collections::BTreeSet<String> =
         summaries.iter().filter_map(|s| s.group.clone()).collect();
     for group in groups {
@@ -587,11 +602,18 @@ async fn search(
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
     let store = st.store.clone();
-    let embedder = st.embedder.clone();
+    let embedder = st.embedder.get();
     let limit = query.limit.unwrap_or(50).min(500);
     let semantic = query.mode.as_deref() == Some("semantic");
+    if semantic && embedder.is_none() {
+        return Err(ApiError::BadRequest(
+            "Search by meaning needs a brain — add one on the Brains screen. Searching by words \
+             works without one."
+                .into(),
+        ));
+    }
     let out = blocking(move || {
-        let ids = if semantic {
+        let ids = if let (true, Some(embedder)) = (semantic, embedder) {
             SemanticIndex::new(embedder.as_ref(), store.as_ref()).search(&query.q, limit)?
         } else {
             store.search(&query.q, limit)?
@@ -663,6 +685,8 @@ struct Details {
     tags: Vec<tessera_core::Tag>,
     appearance: Option<tessera_core::Appearance>,
     derived_from: Option<tessera_core::Derivation>,
+    /// Every time this photo was sent off this computer to a brain.
+    sent: Vec<tessera_core::Sent>,
     group: Option<Burst>,
     /// What the library thinks this photo is a photo of.
     entities: Vec<tessera_core::Entity>,
@@ -710,6 +734,7 @@ async fn photo_details(
             tags: store.tags_for(pid)?,
             appearance: store.appearance_for(pid)?,
             derived_from: store.derivation_of(pid)?,
+            sent: tessera_core::AiBrainStore::sends_of(store.as_ref(), pid)?,
             group,
             photo,
         }))
@@ -740,6 +765,7 @@ async fn photo_details(
         "tags": d.tags,
         "appearance": d.appearance,
         "derived_from": d.derived_from,
+        "sent": d.sent,
         "group": d.group,
     })))
 }

@@ -248,6 +248,14 @@ impl std::fmt::Debug for YunetSfaceDetector {
 }
 
 impl YunetSfaceDetector {
+    /// Whether both models are already on this computer — on disk only.
+    pub fn present() -> bool {
+        let Ok(dir) = cache_dir() else {
+            return false;
+        };
+        [&YUNET, &SFACE].iter().all(|m| dir.join(m.name).exists())
+    }
+
     /// Load both models — downloading and verifying them on first use.
     pub fn load() -> Result<Self> {
         let yunet = Model::load(model_bytes(&YUNET)?).map_err(model_error)?;

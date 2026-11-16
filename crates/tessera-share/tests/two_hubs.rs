@@ -184,6 +184,22 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
     );
     assert_eq!(listed[0].caption, None, "descriptions are not");
     assert_eq!(listed[0].score, Some(0.73), "how good a photo it is, too");
+    assert_eq!(listed[0].made, None, "a photo that was taken says nothing");
+
+    // Were it a picture a model generated, it would say so to the peer —
+    // at any level of sharing, since a preview carries no credential.
+    {
+        use tessera_core::EditStore;
+        store
+            .record_derivation(plain, elsewhere, "[]", "owner")
+            .unwrap();
+        store.mark_made(plain, Some("a-model"), true, true).unwrap();
+        let listed = crew.hub.remote_list(&owner_as_seen, share.0).await.unwrap();
+        assert_eq!(listed[0].made.as_deref(), Some("generated"));
+        store.mark_made(plain, None, false, false).unwrap();
+        let listed = crew.hub.remote_list(&owner_as_seen, share.0).await.unwrap();
+        assert_eq!(listed[0].made.as_deref(), Some("edited"));
+    }
 
     // The original, byte for byte; and a preview.
     let full = crew

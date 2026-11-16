@@ -5,6 +5,7 @@
 //! `tessera-core` this is the free/open standalone core (master spec §4).
 #![forbid(unsafe_code)]
 
+mod ai_brains;
 mod appearance;
 mod brain;
 mod captions;

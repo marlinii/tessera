@@ -118,6 +118,9 @@ export function AlbumsPanel({
       <Link to={href({ kind: 'security' })} className={nav({ kind: 'security' }, '')}>
         🔐 Security
       </Link>
+      <Link to={href({ kind: 'brains' })} className={nav({ kind: 'brains' }, '')}>
+        🧠 Brains
+      </Link>
       <Link to={href({ kind: 'exports' })} className={nav({ kind: 'exports' }, '')}>
         📦 Exports
       </Link>

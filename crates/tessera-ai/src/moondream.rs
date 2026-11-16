@@ -61,6 +61,12 @@ impl MoondreamCaptioner {
     /// Download (cached) the quantized weights + tokenizer from Hugging Face.
     ///
     /// Each file checked against its fingerprint.
+    /// Whether the model is already on this computer — on disk only.
+    pub fn present() -> bool {
+        let repo = hf_hub::Cache::from_env().model(HF_REPO.to_string());
+        repo.get("model-q4_0.gguf").is_some() && repo.get("tokenizer.json").is_some()
+    }
+
     pub fn load() -> Result<Self> {
         let api = hf_hub::api::sync::Api::new().map_err(vlm_err)?;
         // The cached copy when there is one — so a library starts offline —

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod api;
+pub mod brains;
 mod enrich;
 mod events;
 mod exports;
@@ -22,6 +23,7 @@ mod security;
 mod share_api;
 mod state;
 mod stories;
+mod studio;
 mod suggestions;
 pub mod unlock;
 mod watch;

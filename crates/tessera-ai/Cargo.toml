@@ -30,7 +30,12 @@ ocrs = { version = "0.12.2", optional = true }
 rten = { version = "0.24.0", optional = true, default-features = false, features = [
     "rten_format",
 ] }
-ureq = { version = "2", optional = true }
+# Talking to a service brain (always built: a service is how an owner with no
+# local model gets any AI at all) and fetching local models on request.
+ureq = "2"
+url = "2"
+base64 = "0.22"
+zeroize = "1"
 sha2 = { version = "0.10", optional = true }
 rten-tensor = { version = "0.24.0", optional = true }
 
@@ -59,18 +64,33 @@ moondream = [
     "dep:hf-hub",
     "dep:sha2",
 ]
+# A generative Studio provider (spec §11): Stable Diffusion 1.5 redrawing
+# photos in painted styles, on candle, CPU. ~2.1 GB of weights downloaded on
+# first use; minutes an image. What it makes is labelled generated, for good.
+studio = [
+    "dep:candle-core",
+    "dep:candle-nn",
+    "dep:candle-transformers",
+    "dep:tokenizers",
+    "dep:hf-hub",
+    "dep:sha2",
+]
 # Real OCR reader (ocrs, pure-Rust rten runtime, CPU) for the deep-scan pass
 # (spec §6 Pass 2). Small models (~20MB), downloaded on first use and cached.
-ocr = ["dep:ocrs", "dep:rten", "dep:ureq", "dep:sha2"]
+ocr = ["dep:ocrs", "dep:rten", "dep:sha2"]
 # Real face pass (spec §6 Pass 2, opt-in): YuNet detection (MIT) + SFace
 # identity embeddings (Apache-2.0), both from the OpenCV model zoo, run as
 # ONNX on the pure-Rust rten runtime, CPU-only. ~39MB, downloaded on first
 # use and checked against a pinned SHA-256.
-faces = ["dep:rten", "rten/onnx_format", "rten/random", "dep:ureq", "dep:sha2", "dep:rten-tensor"]
+faces = ["dep:rten", "rten/onnx_format", "rten/random", "dep:sha2", "dep:rten-tensor"]
 
 [[example]]
 name = "clip_demo"
 required-features = ["clip"]
+
+[[example]]
+name = "studio_demo"
+required-features = ["studio"]
 
 [[example]]
 name = "tag_demo"

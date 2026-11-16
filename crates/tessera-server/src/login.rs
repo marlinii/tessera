@@ -76,7 +76,7 @@ pub fn token_hash(token: &str) -> String {
 }
 
 /// 32 random bytes as hex.
-fn random_hex(bytes: usize) -> std::io::Result<Zeroizing<String>> {
+pub(crate) fn random_hex(bytes: usize) -> std::io::Result<Zeroizing<String>> {
     let mut raw = Zeroizing::new(vec![0u8; bytes]);
     getrandom::fill(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
     let mut out = Zeroizing::new(String::with_capacity(bytes * 2));

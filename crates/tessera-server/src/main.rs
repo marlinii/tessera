@@ -96,89 +96,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| std::path::Path::new("."))
         .join("tessera-thumbnails");
 
-    // A model that cannot load — first run with no network, a full disk — is
-    // a stand-in for now, not a library that will not open. The passes record
-    // which provider produced their facts, so the real model redoes the work
-    // by itself on the first start where it loads.
-    #[cfg(feature = "clip")]
-    let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> = {
-        eprintln!("loading CLIP embedder (first run downloads weights)…");
-        match tessera_ai::ClipEmbedder::load() {
-            Ok(clip) => Arc::new(clip),
-            Err(e) => {
-                eprintln!(
-                    "  CLIP unavailable ({e}); semantic search runs on a stand-in until it loads"
-                );
-                Arc::new(tessera_ai::MockEmbedder::new())
-            }
-        }
-    };
-    #[cfg(not(feature = "clip"))]
-    let embedder: Arc<dyn tessera_ai::Embedder + Send + Sync> =
-        Arc::new(tessera_ai::MockEmbedder::new());
-
-    #[cfg(feature = "moondream")]
-    let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> = {
-        eprintln!("loading Moondream captioner (first run downloads weights)…");
-        match tessera_ai::MoondreamCaptioner::load() {
-            Ok(moondream) => Arc::new(moondream),
-            Err(e) => {
-                eprintln!(
-                    "  Moondream unavailable ({e}); captions run on a stand-in until it loads"
-                );
-                Arc::new(tessera_ai::MockCaptioner::new())
-            }
-        }
-    };
-    #[cfg(not(feature = "moondream"))]
-    let captioner: Arc<dyn tessera_ai::Captioner + Send + Sync> =
-        Arc::new(tessera_ai::MockCaptioner::new());
-
-    #[cfg(feature = "ocr")]
-    let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> = {
-        eprintln!("loading ocrs text reader (first run downloads ~20MB)…");
-        match tessera_ai::OcrsReader::load() {
-            Ok(ocrs) => Arc::new(ocrs),
-            Err(e) => {
-                eprintln!(
-                    "  ocrs unavailable ({e}); text reading runs on a stand-in until it loads"
-                );
-                Arc::new(tessera_ai::MockOcrReader::new())
-            }
-        }
-    };
-    #[cfg(not(feature = "ocr"))]
-    let ocr: Arc<dyn tessera_ai::OcrReader + Send + Sync> =
-        Arc::new(tessera_ai::MockOcrReader::new());
-
-    // Real tagging rides the embedder that is already loaded for semantic
-    // search (spec §6 Pass 2): no second model, no second download. Without
-    // the `clip` feature there is no real embedder to ask, so the pass falls
-    // back to the mock.
-    #[cfg(feature = "clip")]
-    let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> = {
-        eprintln!("preparing object tags over the CLIP embedder…");
-        match tessera_ai::EmbeddingTagger::new(embedder.clone()) {
-            Ok(tagger) => Arc::new(tagger),
-            Err(e) => {
-                eprintln!("  tagger unavailable ({e}); falling back to the mock detector");
-                Arc::new(tessera_ai::MockObjectDetector::new())
-            }
-        }
-    };
-    #[cfg(not(feature = "clip"))]
-    let objects: Arc<dyn tessera_ai::ObjectDetector + Send + Sync> =
-        Arc::new(tessera_ai::MockObjectDetector::new());
-
+    // No AI is loaded here, and nothing is fetched: each capability is done
+    // by a brain the owner added, read from the library below
+    // (`brains::apply`) — a service at once, a local model from disk in the
+    // background.
     let encrypted = store.encrypted();
     let thumbs = ThumbnailCache::new(thumb_dir, 384).with_key(store.file_key());
-    let state = AppState::new(store, thumbs.clone(), embedder, captioner, ocr, objects)
+    let state = AppState::without_brains(store, thumbs.clone())
         // Drafts and committed edits live with the library, never in the owner's
         // photo folders (spec §8.3).
         .with_workshop(library_root.join("tessera-edits"))
         // So do photographs rescued from screenshots (spec §10.4).
         .with_rescued(library_root.join("rescued"))
-        .with_exports(library_root.join("exports"))
+        .with_exports(library_root.join("exports"));
+    let state = state
+        // Service brains' API keys live in the system keychain.
+        .with_secrets(tessera_server::keychain::configured_brains())
         // Face templates are sealed under a key kept in the system keychain —
         // or the key file the owner named — never in the library (Design Law 7).
         .with_face_keyring(tessera_server::keychain::configured_faces())
@@ -222,12 +155,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The real face detector, when this build has one. It loads at every
     // start unless the owner turned faces off (Design Law 7) — in the
     // background, so the first start's model download holds nothing up.
-    #[cfg(feature = "faces")]
-    let state = state.with_face_loader(std::sync::Arc::new(|| {
-        let detector: std::sync::Arc<dyn tessera_ai::FaceDetector + Send + Sync> =
-            std::sync::Arc::new(tessera_ai::YunetSfaceDetector::load()?);
-        Ok(detector)
-    }));
 
     // When the decoder changes, everything derived from pixels was computed
     // from the wrong pixels — a format it could not read before, or photos it
@@ -254,6 +181,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Who is doing the work, and whether any of it is a stand-in. Said before
     // the first pass runs, because "0 photos have text" means two completely
     // different things depending on the answer.
+    // Put the owner's brains to work. Faces resume from here too, once a
+    // faces brain has loaded.
+    tessera_server::brains::apply(&state);
     tessera_server::faces::resume(&state);
     // Templates of people never named are destroyed on schedule.
     tessera_server::faces::keep_schedule(&state);

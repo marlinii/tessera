@@ -21,6 +21,9 @@
 //!   photo, in part.
 //! - Nothing of the face layer is written: no person, no name, no
 //!   correction about one.
+//! - A picture a trained model generated is never written out as a photo
+//!   with a description: a model trained on it would learn a made thing as
+//!   a real one (Design Law 8). In the graph it stays, and says what it is.
 //! - Photos are named by content hash. Folder names and file paths stay
 //!   home, and so do coordinates — places go by name.
 //! - The manifest is signed by the hub's key and says what use the owner
@@ -34,8 +37,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tessera_core::{
-    BrainStore, CaptionStore, EntityKind, Error, Photo, PhotoId, PhotoStore, Receipt, ReceiptStore,
-    Result, RollupScope, SensitivityTier, TagStore, Timestamp,
+    BrainStore, CaptionStore, EditStore, EntityKind, Error, Photo, PhotoId, PhotoStore, Receipt,
+    ReceiptStore, Result, RollupScope, SensitivityTier, TagStore, Timestamp,
 };
 
 use crate::sign::{self, Signer};
@@ -47,8 +50,11 @@ const SIGNATURE: &str = "manifest.sig";
 const IMAGES: &str = "images";
 
 /// Everything an export reads.
-pub trait Source: PhotoStore + CaptionStore + BrainStore + TagStore + ReceiptStore {}
-impl<T: PhotoStore + CaptionStore + BrainStore + TagStore + ReceiptStore> Source for T {}
+pub trait Source:
+    PhotoStore + CaptionStore + BrainStore + TagStore + ReceiptStore + EditStore
+{
+}
+impl<T: PhotoStore + CaptionStore + BrainStore + TagStore + ReceiptStore + EditStore> Source for T {}
 
 /// One of the datasets an export can hold.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -476,6 +482,10 @@ struct Captioned<'a> {
 fn captions<'a, S: Source>(store: &S, view: &'a View) -> Result<Vec<Captioned<'a>>> {
     let mut out = Vec::new();
     for photo in &view.photos {
+        // A generated picture is not a photo of anything.
+        if store.derivation_of(photo.id)?.is_some_and(|d| d.generated) {
+            continue;
+        }
         let Some(caption) = store
             .captions_for(photo.id)?
             .into_iter()
@@ -741,6 +751,17 @@ impl Graph {
             }
             if let Some(about) = of_photo.get(&photo.id) {
                 value["about"] = json!(about);
+            }
+            // Made, not taken: from what, and whether a model generated it.
+            if let Some(made) = store.derivation_of(photo.id)? {
+                if let Some(source) = hash_of.get(&made.source_id) {
+                    value["isBasedOn"] = json!(format!("tessera:photo/{source}"));
+                }
+                value["digitalSourceType"] = json!(if made.generated {
+                    "http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"
+                } else {
+                    "http://cv.iptc.org/newscodes/digitalsourcetype/algorithmicMedia"
+                });
             }
             g.photos.push(value);
         }

@@ -20,7 +20,7 @@ ladder and says vaulted content is *"excluded from everything, period —
 federation, spaces, exports, cloud inference, and (by default) local agents —
 regardless of any grant"*.
 
-Two deliberate departures:
+Three deliberate departures:
 
 1. **Vaults are containers, not a tier.** One boolean meant one hidden area,
    with nothing to name and nothing to arrange. The owner makes as many as they
@@ -29,6 +29,11 @@ Two deliberate departures:
    thing could be hidden but never deliberately shown to anyone. Sharing turns
    the exclusion from absolute into exact — invisible to everyone except the
    people the owner named.
+3. **A vault can be given to a brain off this computer — if the owner says
+   so** (owner's call, 2026-11-16; `docs/brains.md`). Never by default: it is
+   its own tick-box inside the cloud warning, worded as the strongest of them,
+   and only photos in a vault that is open are sent — the same rule as
+   sharing one. Every photo sent is recorded.
 
 What has *not* changed is what the absence looks like from outside. A peer a
 vault is not shared with is never told it is empty, or refused, or that it

@@ -3167,10 +3167,10 @@ async fn the_face_layer_is_guarded_at_the_door() {
     }
     assert!(store.corrections_for("").unwrap().is_empty());
 
-    // No detector built in: kept, said so, and deletable.
+    // No faces brain: kept, said so, and deletable.
     let j = body_json(send(Request::get("/api/faces").body(Body::empty()).unwrap()).await).await;
     assert_eq!(j["on"], false);
-    assert_eq!(j["paused"], "not_built");
+    assert_eq!(j["paused"], "no_brain");
     assert_eq!(j["agreed"]["version"], "an older wording");
     assert_eq!(j["kept"], true);
     assert_eq!(j["faces"], 1);

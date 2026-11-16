@@ -273,7 +273,10 @@ fn compute_status(st: &AppState) -> Value {
     // stand-in reports "done" for every photo and finds nothing, which is
     // indistinguishable from a library with nothing to find unless the
     // library says so.
-    let provider = |name: &str| json!({ "name": name, "stand_in": tessera_ai::is_stand_in(name) });
+    // Null where no brain does the pass: the pass is off, not done.
+    let provider = |name: Option<String>| {
+        name.map(|name| json!({ "stand_in": tessera_ai::is_stand_in(&name), "name": name }))
+    };
     json!({
         "pending": {
             "embedding": embedding,
@@ -285,12 +288,12 @@ fn compute_status(st: &AppState) -> Value {
         },
         "total_pending": embedding + text + appearance + objects + faces + captions,
         "providers": {
-            "embedding": provider(st.embedder.model_id()),
-            "text": provider(st.ocr.provider()),
-            "appearance": provider(st.appearance.provider()),
-            "objects": provider(st.objects.provider()),
-            "captions": provider(st.captioner.model_id()),
-            "faces": st.face_detector().map(|f| provider(f.provider())),
+            "embedding": provider(st.embedder.get().map(|p| p.model_id().to_string())),
+            "text": provider(st.ocr.get().map(|p| p.provider().to_string())),
+            "appearance": provider(Some(st.appearance.provider().to_string())),
+            "objects": provider(st.objects.get().map(|p| p.provider().to_string())),
+            "captions": provider(st.captioner.get().map(|p| p.model_id().to_string())),
+            "faces": provider(st.face_detector().map(|f| f.provider().to_string())),
         },
         // Not pending — nothing is waiting on these. They are in the library
         // and could not be read, and they will be tried again when the decoder

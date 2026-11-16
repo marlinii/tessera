@@ -6,8 +6,9 @@ use std::path::Path;
 
 use serde_json::Value;
 use tessera_core::{
-    BrainStore, CaptionStore, ContentHash, EntityKind, EventKind, Location, NewPhoto, PhotoId,
-    PhotoStore, ReceiptStore, RollupScope, SensitivityTier, TagStore, Timestamp, VaultStore,
+    BrainStore, CaptionStore, ContentHash, EditStore, EntityKind, EventKind, Location, NewPhoto,
+    PhotoId, PhotoStore, ReceiptStore, RollupScope, SensitivityTier, TagStore, Timestamp,
+    VaultStore,
 };
 use tessera_export::{export, verify, Kind, Options, Signer, Usage};
 use tessera_store::SqliteStore;
@@ -410,6 +411,48 @@ fn a_stand_in_caption_is_not_exported_and_a_changed_file_is_not_copied() {
     assert_eq!(report.pictures_missing, 1);
     assert_eq!(report.manifest.pictures, 0);
     assert!(verify(&dir).unwrap().ok());
+
+    // A picture a model generated from the described photo has a
+    // description too — and is not exported as a photo of anything.
+    let generated = l.photo(
+        "made.jpg",
+        MARCH_22 + 5,
+        "A dog on a porch, as a watercolour.",
+    );
+    l.store
+        .record_derivation(generated, real, "[]", "owner")
+        .unwrap();
+    l.store
+        .mark_made(generated, Some("a-model"), true, true)
+        .unwrap();
+    let dir = l.out("made");
+    export(
+        &l.store,
+        &l.signer,
+        &dir,
+        &Options {
+            kinds: vec![Kind::Captions, Kind::Graph],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(lines(&dir, "captions.jsonl").len(), 1);
+    assert!(!everything(&dir).contains("watercolour"));
+    let graph: Value =
+        serde_json::from_slice(&fs::read(dir.join("graph.jsonld")).unwrap()).unwrap();
+    let made = graph["@graph"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n.get("isBasedOn").is_some())
+        .unwrap();
+    assert!(made["digitalSourceType"]
+        .as_str()
+        .unwrap()
+        .ends_with("compositeWithTrainedAlgorithmicMedia"));
+    l.store
+        .set_status(generated, tessera_core::PhotoStatus::Missing)
+        .unwrap();
 
     // A dataset with nothing in it yet is said to be empty, not written
     // as an empty file.

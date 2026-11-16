@@ -64,6 +64,7 @@ pub fn category(tool: &str) -> &'static str {
         // that is off by default entirely (Design Law 7).
         "get_person_clusters" | "get_person" | "label_cluster" => "faces",
         "preview_edit" | "commit_edit" | "discard_edit" => "edit",
+        "restore_photo" | "stylize" | "expand_photo" => "studio",
         // Their own category: they are the only tools whose words leave
         // this machine, to be read by someone else.
         t if crate::peers::is_peer_tool(t) => "peers",

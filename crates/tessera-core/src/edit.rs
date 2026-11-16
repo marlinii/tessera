@@ -26,6 +26,14 @@ pub struct Derivation {
     pub created_by: String,
     /// When the derived image was committed.
     pub created_at: Timestamp,
+    /// What made it, when Studio did: the provider's name.
+    pub model: Option<String>,
+    /// Whether a trained model generated any of its pixels (Design Law 8).
+    /// An image for which this is true is *made*, not edited, and says so
+    /// wherever it is shown.
+    pub generated: bool,
+    /// Whether the file carries a signed C2PA manifest saying all this.
+    pub credentialed: bool,
 }
 
 /// Storage for derivation records.
@@ -38,6 +46,19 @@ pub trait EditStore {
         ops_json: &str,
         created_by: &str,
     ) -> Result<()>;
+
+    /// Say what made a derived photo. No-op for a photo with no derivation.
+    fn mark_made(
+        &self,
+        photo: PhotoId,
+        model: Option<&str>,
+        generated: bool,
+        credentialed: bool,
+    ) -> Result<()>;
+
+    /// Which of `photos` were derived, and whether each was generated —
+    /// what a grid needs to badge its tiles, in one query.
+    fn made_among(&self, photos: &[PhotoId]) -> Result<Vec<(PhotoId, bool)>>;
 
     /// Where a photo came from, if it was derived rather than captured.
     fn derivation_of(&self, photo: PhotoId) -> Result<Option<Derivation>>;

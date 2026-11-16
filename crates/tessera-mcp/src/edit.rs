@@ -30,6 +30,10 @@ pub struct Draft {
     pub width: u32,
     /// Draft height in pixels.
     pub height: u32,
+    /// Whether a trained model generated any of it (Design Law 8) — said
+    /// with every Studio draft, so nobody is shown a made picture as an
+    /// edited one.
+    pub generated: bool,
 }
 
 /// A draft that became a photo in the library.
@@ -120,6 +124,42 @@ pub fn definitions() -> Vec<Value> {
             },
         }),
         json!({
+            "name": "restore_photo",
+            "description": "STUDIO — draft a restored copy of a photo (faded tones, colour cast, softness; upscale doubles a small picture) and show it to the owner. Nothing is saved: commit_edit keeps it, discard_edit throws it away. The result says whether a trained model generated any of it; say so to the owner.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "photo_id": { "type": "integer" },
+                    "upscale": { "type": "boolean" },
+                },
+                "required": ["photo_id"],
+            },
+        }),
+        json!({
+            "name": "stylize",
+            "description": "STUDIO — draft a photo redrawn in a style and show it to the owner. Styles depend on what this library has; an unknown one is refused with the list. Nothing is saved until commit_edit.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "photo_id": { "type": "integer" },
+                    "style": { "type": "string" },
+                },
+                "required": ["photo_id", "style"],
+            },
+        }),
+        json!({
+            "name": "expand_photo",
+            "description": "STUDIO — draft a photo given more room, out to an aspect ratio like \"16:9\" or \"1:1\", and show it to the owner. The whole original stays in the middle. Nothing is saved until commit_edit.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "photo_id": { "type": "integer" },
+                    "aspect": { "type": "string" },
+                },
+                "required": ["photo_id", "aspect"],
+            },
+        }),
+        json!({
             "name": "commit_edit",
             "description": "WRITE — keep a draft: it becomes a new photo in the library, recorded as derived from the original. The original is untouched either way. Confirm with the owner first; denied unless they granted it.",
             "inputSchema": {
@@ -146,6 +186,9 @@ pub fn default_granted(tool: &str) -> Option<bool> {
     match tool {
         "preview_edit" | "discard_edit" => Some(true),
         "commit_edit" => Some(false),
+        // Studio makes pictures that were never taken, and can take minutes
+        // of the owner's computer: off until the owner turns it on.
+        "restore_photo" | "stylize" | "expand_photo" => Some(false),
         _ => None,
     }
 }
@@ -161,8 +204,30 @@ pub fn call<S: Library>(conn: &Connection<'_, S>, name: &str, args: &Value) -> O
         "preview_edit" => preview_edit(conn, args),
         "commit_edit" => commit_edit(conn, args),
         "discard_edit" => discard_edit(conn, args),
+        "restore_photo" => studio(
+            conn,
+            args,
+            json!({ "op": "restore", "upscale": args["upscale"].as_bool().unwrap_or(false) }),
+        ),
+        "stylize" => studio(
+            conn,
+            args,
+            json!({ "op": "stylize", "style": args["style"] }),
+        ),
+        "expand_photo" => studio(
+            conn,
+            args,
+            json!({ "op": "expand", "aspect": args["aspect"] }),
+        ),
         _ => return None,
     })
+}
+
+/// A Studio tool: one op, drafted and shown like any other draft.
+fn studio<S: Library>(conn: &Connection<'_, S>, args: &Value, op: Value) -> ToolResult {
+    let mut args = args.clone();
+    args["ops"] = json!([op]);
+    preview_edit(conn, &args)
 }
 
 fn preview_edit<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult {
@@ -194,7 +259,12 @@ fn preview_edit<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResul
         "ops": ops,
         "shown": shown,
         "saved": false,
-        "note": "nothing is saved yet — commit_edit keeps it, discard_edit throws it away",
+        "generated": draft.generated,
+        "note": if draft.generated {
+            "a trained model generated this picture — tell the owner; nothing is saved yet: commit_edit keeps it (labelled as generated, for good), discard_edit throws it away"
+        } else {
+            "nothing is saved yet — commit_edit keeps it, discard_edit throws it away"
+        },
     }))
 }
 

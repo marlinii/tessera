@@ -167,6 +167,11 @@ pub struct RemotePhoto {
     /// means it is the owner's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// Set when the owner's library made the picture rather than took it
+    /// in: `"edited"`, or `"generated"` when a trained model made any of
+    /// it. Carried at every level of sharing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made: Option<String>,
     /// Asked out of the space while its owner was away, and not yet
     /// decided. Ours to say, never the owner's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
