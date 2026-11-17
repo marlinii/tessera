@@ -105,10 +105,10 @@ pub fn families() -> Vec<Family> {
         },
         Family {
             id: "sd15",
-            name: "Stable Diffusion 1.5",
+            name: "Stable Diffusion 1.5, with inpainting",
             publisher: "Runway, now stable-diffusion-v1-5",
             does: &[Capability::Painting],
-            size: "2.1 GB",
+            size: "3.8 GB",
             licence: "CreativeML OpenRAIL-M (use restrictions)",
             page: "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5",
             built: cfg!(feature = "studio"),

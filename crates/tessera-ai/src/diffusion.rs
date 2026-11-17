@@ -89,7 +89,25 @@ struct Model {
     text: ClipTextTransformer,
     unet: UNet2DConditionModel,
     vae: AutoEncoderKL,
+    /// The inpainting model — the same pictures and words, a network that
+    /// also takes "what is already there". Loaded the first time a photo
+    /// is given more room, if its file is on this computer.
+    inpaint: Option<UNet2DConditionModel>,
 }
+
+const INPAINT_REPO: &str = "stable-diffusion-v1-5/stable-diffusion-inpainting";
+const INPAINT_FILE: &str = "unet/diffusion_pytorch_model.fp16.safetensors";
+/// Of revision 8a4288a76071f7280aedbdb3253bdb9e9d5d84bb.
+const INPAINT_SHA256: &str = "24b788b4a777748377cc20364eea4ae113c8c42f4468c16bc8c02fdae5492af9";
+/// Steps of a full drawing when there is nothing to start from.
+const OUTPAINT_STEPS: usize = 22;
+/// What the model is told when painting beyond a photo's edges. Fixed,
+/// like the styles: it continues the picture it is given and cannot be
+/// asked for a different one.
+const BEYOND: &str = "a photograph, the scene continuing naturally beyond the frame, same \
+light, same place, seamless, detailed";
+const BEYOND_AVOID: &str = "frame, border, edge, panel, collage, text, watermark, signature, \
+duplicate, blurry, deformed";
 
 /// Stable Diffusion 1.5, redrawing photos in painted styles.
 pub struct DiffusionStudio {
@@ -144,7 +162,14 @@ impl DiffusionStudio {
     /// Fetch the model's files from its publisher, without loading them —
     /// what the owner's "get it" does.
     pub fn fetch() -> Result<()> {
-        files().map(|_| ())
+        files()?;
+        inpaint_file(true).map(|_| ())
+    }
+
+    /// Whether the inpainting model — what gives a photo more room by
+    /// painting it — is on this computer.
+    pub fn can_paint_beyond() -> bool {
+        inpaint_file(false).is_ok()
     }
 
     /// The provider with its model loaded now — downloading it (cached) if
@@ -164,6 +189,25 @@ type Files = (
     std::path::PathBuf,
     std::path::PathBuf,
 );
+
+/// The inpainting network's file: from disk, or — only when `fetch` —
+/// from its publisher; checked either way.
+fn inpaint_file(fetch: bool) -> Result<std::path::PathBuf> {
+    let path = if fetch {
+        hf_hub::api::sync::Api::new()
+            .map_err(err)?
+            .model(INPAINT_REPO.to_string())
+            .get(INPAINT_FILE)
+            .map_err(err)?
+    } else {
+        hf_hub::Cache::from_env()
+            .model(INPAINT_REPO.to_string())
+            .get(INPAINT_FILE)
+            .ok_or_else(|| err("the inpainting model is not on this computer"))?
+    };
+    crate::fingerprint::check(&path, INPAINT_SHA256)?;
+    Ok(path)
+}
 
 fn files() -> Result<Files> {
     let api = hf_hub::api::sync::Api::new().map_err(err)?;
@@ -199,6 +243,7 @@ impl Model {
                 .build_unet(unet, &device, 4, false, DType::F32)
                 .map_err(err)?,
             vae: config.build_vae(vae, &device, DType::F32).map_err(err)?,
+            inpaint: None,
             config,
         })
     }
@@ -214,6 +259,10 @@ impl Model {
     /// What the model is told, as it hears it: the description and, beside
     /// it, what to steer away from.
     fn describe(&self, prompt: &str) -> candle_core::Result<Tensor> {
+        self.describe_avoiding(prompt, AVOID)
+    }
+
+    fn describe_avoiding(&self, prompt: &str, avoid: &str) -> candle_core::Result<Tensor> {
         let encode = |text: &str| -> candle_core::Result<Tensor> {
             let mut ids = self
                 .tokenizer
@@ -228,7 +277,70 @@ impl Model {
             let tokens = Tensor::new(ids.as_slice(), &Device::Cpu)?.unsqueeze(0)?;
             self.text.forward(&tokens)
         };
-        Tensor::cat(&[encode(AVOID)?, encode(prompt)?], 0)
+        Tensor::cat(&[encode(avoid)?, encode(prompt)?], 0)
+    }
+
+    /// Paint what lies beyond a photo. `canvas` holds the photo where it
+    /// belongs and anything at all elsewhere; `keep` is white where the
+    /// photo is. The model is shown the photo and where it ends, and draws
+    /// the rest from nothing.
+    fn paint_beyond(
+        &self,
+        canvas: &RgbImage,
+        keep: &image::GrayImage,
+    ) -> candle_core::Result<RgbImage> {
+        let unet = self
+            .inpaint
+            .as_ref()
+            .ok_or_else(|| candle_core::Error::Msg("the inpainting model is not loaded".into()))?;
+        let (w, h) = canvas.dimensions();
+        let (lw, lh) = ((w / 8) as usize, (h / 8) as usize);
+        let device = Device::Cpu;
+        // The photo with everything beyond it blanked: what is "already there".
+        let mut known = canvas.clone();
+        for (x, y, p) in known.enumerate_pixels_mut() {
+            if keep.get_pixel(x, y)[0] < 128 {
+                *p = image::Rgb([127, 127, 127]);
+            }
+        }
+        let pixels = Tensor::from_vec(known.into_raw(), (h as usize, w as usize, 3), &device)?
+            .permute((2, 0, 1))?
+            .to_dtype(DType::F32)?
+            .affine(2.0 / 255.0, -1.0)?
+            .unsqueeze(0)?;
+        let known_latents = (self.vae.encode(&pixels)?.sample()? * VAE_SCALE)?;
+        // Where to paint, at the size the model thinks in: 1 beyond the
+        // photo, 0 on it.
+        let small = imageops::resize(keep, lw as u32, lh as u32, imageops::FilterType::Nearest);
+        let paint: Vec<f32> = small
+            .pixels()
+            .map(|p| if p[0] < 128 { 1.0 } else { 0.0 })
+            .collect();
+        let paint = Tensor::from_vec(paint, (1, 1, lh, lw), &device)?;
+        let described = self.describe_avoiding(BEYOND, BEYOND_AVOID)?;
+
+        let mut scheduler = self.config.build_scheduler(OUTPAINT_STEPS)?;
+        let mut latents = (known_latents.randn_like(0.0, 1.0)? * scheduler.init_noise_sigma())?;
+        for &t in scheduler.timesteps().to_vec().iter() {
+            let scaled = scheduler.scale_model_input(latents.clone(), t)?;
+            let one = Tensor::cat(&[&scaled, &paint, &known_latents], 1)?;
+            let both = Tensor::cat(&[&one, &one], 0)?;
+            let guess = unet.forward(&both, t as f64, &described)?;
+            let (away, toward) = (guess.i(0..1)?, guess.i(1..2)?);
+            let guess = (&away + ((toward - &away)? * GUIDANCE)?)?;
+            latents = scheduler.step(&guess, t, &latents)?;
+        }
+        let image = self.vae.decode(&(latents / VAE_SCALE)?)?;
+        let image = ((image / 2.0)? + 0.5)?
+            .clamp(0.0, 1.0)?
+            .affine(255.0, 0.0)?
+            .to_dtype(DType::U8)?
+            .i(0)?
+            .permute((1, 2, 0))?
+            .flatten_all()?
+            .to_vec1::<u8>()?;
+        RgbImage::from_raw(w, h, image)
+            .ok_or_else(|| candle_core::Error::Msg("the model returned a different size".into()))
     }
 
     fn redraw(&self, source: &RgbImage, prompt: &str) -> candle_core::Result<RgbImage> {
@@ -289,6 +401,87 @@ fn sized(source: &DynamicImage) -> RgbImage {
     )
 }
 
+impl DiffusionStudio {
+    fn expand_by_painting(
+        &self,
+        source: &DynamicImage,
+        aspect_w: u32,
+        aspect_h: u32,
+        file: &std::path::Path,
+    ) -> Result<Made> {
+        let (sw, sh) = (
+            f64::from(source.width().max(1)),
+            f64::from(source.height().max(1)),
+        );
+        let (aw, ah) = (f64::from(aspect_w), f64::from(aspect_h));
+        if ((sw / sh) / (aw / ah) - 1.0).abs() < 0.02 {
+            return Err(Error::InvalidData(format!(
+                "this picture is already {aspect_w}:{aspect_h}"
+            )));
+        }
+        // The canvas at the model's size, in its multiples of 64; the photo
+        // scaled to fit inside it, touching two opposite edges.
+        let scale = f64::from(LONG_SIDE) / aw.max(ah);
+        let side = |part: f64| (((part * scale) / 64.0).round().max(1.0) as u32) * 64;
+        let (cw, ch) = (side(aw), side(ah));
+        let fit = (f64::from(cw) / sw).min(f64::from(ch) / sh);
+        let (pw, ph) = (
+            ((sw * fit).round() as u32).clamp(1, cw),
+            ((sh * fit).round() as u32).clamp(1, ch),
+        );
+        let (ox, oy) = ((cw - pw) / 2, (ch - ph) / 2);
+        let photo = imageops::resize(&source.to_rgb8(), pw, ph, imageops::FilterType::Lanczos3);
+        let mut canvas = RgbImage::from_pixel(cw, ch, image::Rgb([127, 127, 127]));
+        imageops::replace(&mut canvas, &photo, i64::from(ox), i64::from(oy));
+        let mut keep = image::GrayImage::new(cw, ch);
+        for y in oy..oy + ph {
+            for x in ox..ox + pw {
+                keep.put_pixel(x, y, image::Luma([255]));
+            }
+        }
+
+        let mut held = self.model.lock().unwrap_or_else(|e| e.into_inner());
+        if held.is_none() {
+            *held = Some(Model::load()?);
+        }
+        let model = held.as_mut().expect("loaded above");
+        if model.inpaint.is_none() {
+            model.inpaint = Some(
+                model
+                    .config
+                    .build_unet(file, &Device::Cpu, 9, false, DType::F32)
+                    .map_err(err)?,
+            );
+        }
+        let painted = model.paint_beyond(&canvas, &keep).map_err(err)?;
+
+        // Twice the size, and the photo itself put back over the middle
+        // from the original — sharper than the model's copy of it, and
+        // exactly what was taken. A few pixels of its edge are left to the
+        // model, so the join is the model's and not a hard line.
+        let mut out = imageops::resize(&painted, cw * 2, ch * 2, imageops::FilterType::Lanczos3);
+        let inset = 3;
+        if pw * 2 > inset * 2 + 2 && ph * 2 > inset * 2 + 2 {
+            let sharp = imageops::resize(
+                &source.to_rgb8(),
+                pw * 2 - inset * 2,
+                ph * 2 - inset * 2,
+                imageops::FilterType::Lanczos3,
+            );
+            imageops::replace(
+                &mut out,
+                &sharp,
+                i64::from(ox * 2 + inset),
+                i64::from(oy * 2 + inset),
+            );
+        }
+        Ok(Made {
+            image: out,
+            generated: true,
+        })
+    }
+}
+
 impl Studio for DiffusionStudio {
     fn name(&self) -> &str {
         MODEL_ID
@@ -315,8 +508,16 @@ impl Studio for DiffusionStudio {
                 .map(|(_, _, prompt)| *prompt),
             _ => None,
         };
-        // Restoring, expanding and the plain styles invent nothing: they
-        // are the pixel provider's, and stay edits.
+        // More room, painted — when the inpainting model is on this
+        // computer. What is new is invented, so the result is generated;
+        // the photo itself goes back in the middle untouched.
+        if let StudioOp::Expand { width, height } = op {
+            if let Ok(file) = inpaint_file(false) {
+                return self.expand_by_painting(source, *width, *height, &file);
+            }
+        }
+        // Restoring, the plain styles — and expanding without that model —
+        // invent nothing: they are the pixel provider's, and stay edits.
         let Some(prompt) = prompt else {
             return self.pixel.make(source, op);
         };

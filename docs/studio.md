@@ -36,8 +36,21 @@ package default), but its weights are downloaded only when the owner presses
 - **Nobody types a prompt.** Each style's words to the model are fixed in the
   code, so a style can redraw the picture you have and cannot be asked for a
   different one.
-- **Restore, expand and the plain styles stay with the pixel provider** even
-  in this build. Restoring must not invent, and this model invents.
+- **Restore and the plain styles stay with the pixel provider** even in this
+  build. Restoring must not invent, and this model invents.
+- **Give it room — painted.** With the painting brain's inpainting model on
+  this computer (part of *Get it*, 1.7 GB more), expanding a photo no longer
+  fills the new room with a blur of itself: the model is shown the photo and
+  where it ends, and paints what lies beyond, from nothing, under fixed words
+  ("the scene continuing naturally beyond the frame"). The photo itself is put
+  back over the middle from the original, sharper than the model's copy, with
+  a few pixels of its edge left to the model so the join is not a hard line.
+  Everything around it is invented, so the result is **generated**. Without
+  that file, expand falls back to the blur and stays *edited*.
+  On a pole photo, 3:4 → 16:9: 1024×640 in 209 s on this CPU. The painted
+  sides continue the trees, sky and wires convincingly — and also continue
+  the photo's stamped map inset sideways, as if it were part of the scene.
+  That is what invention looks like, and why it is labelled.
 - **It is slow and it is big.** About 2.1 GB of weights, fetched only when
   the owner asks for them on the Brains screen, each file checked against a
   pinned SHA-256. On this 12-core CPU, about three and a half minutes
@@ -127,10 +140,8 @@ there regardless.
 
 ## Not built
 
-- **Generative restoration, colourising and real outpainting.** The model
-  built in redraws; rebuilding missing detail in a damaged scan, or painting
-  what lies beyond a photo's edge, need an inpainting model and are not
-  wired in. Expand still fills with a blur of the picture itself.
+- **Generative restoration and colourising.** Rebuilding missing detail in a
+  damaged scan needs a mask of the damage, which nothing makes yet.
 - **Composites** (`generate_composite`). Needs an inpainting model and the
   face layer together, and its own answer to "may this person be put into a
   picture" — not a thing to add quietly.
