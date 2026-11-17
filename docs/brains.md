@@ -143,8 +143,17 @@ Tessera returns Codex's page and code and Claude Code's page; adding a brain
 before signing in is refused; cancelling leaves no process behind (each
 sign-in runs in its own process group — Codex's helper outlived a plain kill);
 the owner's own sign-ins in both apps were untouched throughout. **Not yet
-done by anyone: completing a sign-in** (that is the owner's, in a browser) and
-**asking a real question** (that spends their plan).
+done by anyone: completing a sign-in from the Brains screen** (that is the
+owner's, in a browser).
+
+A real question, 2026-11-16, with the owner's word, through the sign-ins
+already on this machine and the same sandbox (`examples/apps_ask`): **Claude
+Code answered the test card — "Red (left) and blue (right)." — in 5.9 s.**
+Codex could not: its ChatGPT sign-in here had expired months before, though
+`codex login status` still said "Logged in" (it only checks that the file is
+there). So "signed in" for Codex means "has a sign-in", and an expired one is
+found at the first question and said as that (`apps::why`), not as the app's
+first line of noise. A Codex answer has therefore still not been seen.
 
 Not built: one sign-in shared by several brains (each brain keeps its own copy
 of a key), OpenAI's partner sign-in, and Google Vertex AI, whose sign-in is a
