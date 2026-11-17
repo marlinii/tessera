@@ -13,6 +13,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let asked: Vec<String> = args.collect();
     std::fs::create_dir_all(&out)?;
 
+    if asked.iter().any(|a| a.starts_with("expand:")) {
+        // Painting beyond a photo needs the inpainting model too.
+        DiffusionStudio::fetch()?;
+    }
     let started = Instant::now();
     let studio = DiffusionStudio::load()?;
     println!("loaded {} in {:.1?}", studio.name(), started.elapsed());
@@ -34,6 +38,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!(
             "{:<12} {}x{} generated={} in {:.1?} -> {}",
             style.name,
+            made.image.width(),
+            made.image.height(),
+            made.generated,
+            started.elapsed(),
+            path.display()
+        );
+    }
+    // More room, painted: `expand:16:9` among the styles asked for.
+    for ask in asked.iter().filter_map(|a| a.strip_prefix("expand:")) {
+        let (w, h) = ask.split_once(':').ok_or("expand:W:H")?;
+        let started = Instant::now();
+        let made = studio.make(
+            &source,
+            &StudioOp::Expand {
+                width: w.parse()?,
+                height: h.parse()?,
+            },
+        )?;
+        let path = out.join(format!("expand-{w}x{h}.jpg"));
+        made.image.save(&path)?;
+        println!(
+            "expand {w}:{h}  {}x{} generated={} in {:.1?} -> {}",
             made.image.width(),
             made.image.height(),
             made.generated,

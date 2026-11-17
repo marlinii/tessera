@@ -38,7 +38,7 @@ missing and left alone.
 | ocrs | reading text | 20 MB | see ocrs-models |
 | CLIP ViT-B/32 | search by meaning, tags | 600 MB | MIT |
 | YuNet + SFace | faces | 39 MB | MIT / Apache-2.0 |
-| Stable Diffusion 1.5 | painted styles | 2.1 GB | CreativeML OpenRAIL-M |
+| Stable Diffusion 1.5, with inpainting | painted styles, and painting beyond a photo's edges | 3.8 GB | CreativeML OpenRAIL-M |
 
 A build includes only the code for these (`--features
 clip,ocr,moondream,faces,studio`, the package default) — never their weights.
