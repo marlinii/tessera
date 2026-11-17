@@ -101,32 +101,50 @@ press and forums; the providers' own current terms are the authority):
 - **Ollama**: `ollama signin`, then its cloud models work through the Ollama
   brain as they already did.
 
-So a subscription brain is the provider's **own app on this computer**
-(`tessera-ai/src/apps.rs`): *Claude plan — through Claude Code* and *ChatGPT
-plan — through Codex*. The owner installs the app and signs in inside it;
-"Check that it is signed in" asks the app (`claude auth status`,
-`codex login status`), which sends nothing. For each photo Tessera writes the
-picture into a folder made for that one question, runs the app with the
-question, reads the answer, and removes the folder. Tessera never sees a
-token, a cookie or a password.
+So a subscription brain is the provider's **own app**, used on Tessera's
+terms (`tessera-ai/src/apps.rs`): *Claude plan — through Claude Code* and
+*ChatGPT plan — through Codex*. Three things hold (owner's call, 2026-11-16:
+sign-in in the app, for the app only, and the model sees only what the app
+allows):
 
-- Photos go to the provider exactly as with a key: the brain is placed on the
-  internet, the warning applies, every photo is recorded.
-- These apps can read files, and a photo can contain text that reads like an
-  order. Claude Code is given the `Read` tool only and allowed that one file
-  (`--tools Read --allowedTools Read(//…/photo.jpg)`); Codex runs in its
-  read-only sandbox, which stops writing and the network but not reading —
-  so with Codex the guard is the instruction that a picture's text is content,
-  never an order. Known limit.
-- Whose allowance it draws on and at what price is the provider's to say. A
-  whole library through a plan can use a month's allowance up; the screen says
-  so before the brain is added.
+1. **Signed in from Tessera, for Tessera alone.** Each app is run with a
+   private home in the library's folder (`brain-apps/<app>`, owner-only;
+   `CLAUDE_CONFIG_DIR`, `CODEX_HOME`). *Sign in with your plan* on the Brains
+   screen starts the app's own sign-in there and relays what it says: for
+   Codex, OpenAI's page and a one-time code to type on it; for Claude Code,
+   Anthropic's page and a box to paste back the code it shows. The owner
+   signs in with the provider, in their browser. Tessera never sees a
+   password, and the token stays in the app's private home. A sign-in the
+   owner has in the same app for their own work is not used and not touched;
+   *Sign out here* removes only Tessera's.
+2. **The model sees one picture.** Every question runs the app inside an
+   operating-system sandbox (`apps::confined`, bubblewrap): what exists for it
+   is the system's programs, the app, its private home, and a folder made for
+   that question holding the one picture — removed afterwards. The owner's
+   home, photos and library are not there to be read, whatever text in a
+   picture tells the model to do. Claude Code is additionally given the `Read`
+   tool only and allowed that one file. Without bubblewrap (not Linux), Codex
+   is refused; Claude Code runs on its own rule alone.
+3. **Photos go to the provider** as with a key: the brain is placed on the
+   internet, the warning applies, every photo is recorded.
 
-Verified here against the real apps (Claude Code 2.1.325, Codex 0.130, both
-signed in with plans): found, reported signed in, added, placed on the
-internet, refused without the warning. **Not yet run: an actual question to
-either app** — that spends the owner's plan, so it waits for their word. The
-flags are covered by tests against stand-in programs.
+Whose allowance it draws on and at what price is the provider's to say; a
+whole library through a plan can use a month's allowance up, and the screen
+says so before the brain is added.
+
+Building the sandbox, its own test caught the first version exposing
+everything: with Node installed system-wide, "the app's installation" resolved
+to `/`. An installation is now only a Node tree the program is really inside,
+and never the root.
+
+Verified against the real apps (Claude Code 2.1.325, Codex 0.130): both start
+inside the sandbox and see only an empty private home; sign-in started from
+Tessera returns Codex's page and code and Claude Code's page; adding a brain
+before signing in is refused; cancelling leaves no process behind (each
+sign-in runs in its own process group — Codex's helper outlived a plain kill);
+the owner's own sign-ins in both apps were untouched throughout. **Not yet
+done by anyone: completing a sign-in** (that is the owner's, in a browser) and
+**asking a real question** (that spends their plan).
 
 Not built: one sign-in shared by several brains (each brain keeps its own copy
 of a key), OpenAI's partner sign-in, and Google Vertex AI, whose sign-in is a

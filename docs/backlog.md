@@ -1557,6 +1557,16 @@ plan (`apps.rs`), held to the one picture, sign-in never seen. Tests:
 `codex_is_given_the_picture_read_only_and_its_last_message_is_the_answer`,
 `an_app_that_is_signed_out_says_how_to_sign_in_and_nothing_is_guessed`.
 
+**Then the owner's terms for it** (same day): signed in from Tessera, for
+Tessera only, and the model sees only what Tessera hands it. Each app gets a
+private home in the library and is signed in from the Brains screen, apart
+from the owner's own sign-in; every question runs under bubblewrap with one
+picture in view. Test: `a_confined_app_sees_its_one_folder_and_nothing_of_the_owners`
+— which failed first, on a sandbox that exposed `/`. Hermes-style direct
+sign-in for Claude and Gemini is not built and will not be: both providers
+forbid it and suspend accounts. Grok, Nous Portal, Qwen, MiniMax and Copilot
+sign-ins need Tessera's own registration with each provider.
+
 ## Next, from this round
 
 - **Phase 5, the rest.** An inpainting model for Studio (restoration,

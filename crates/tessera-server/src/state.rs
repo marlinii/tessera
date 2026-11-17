@@ -148,6 +148,10 @@ pub struct AppState {
     /// Where exports are written (spec §13.2): beside the library, until
     /// the owner moves one.
     pub exports_dir: std::path::PathBuf,
+    /// Tessera's private homes for providers' apps — where a subscription
+    /// sign-in made from the Brains screen lives, apart from any sign-in
+    /// the owner has in the same app for their own use.
+    pub apps_dir: std::path::PathBuf,
 }
 
 impl AppState {
@@ -218,6 +222,7 @@ impl AppState {
             relay: Arc::default(),
             rescued_dir: std::env::temp_dir().join("tessera-rescued"),
             exports_dir: std::env::temp_dir().join("tessera-exports"),
+            apps_dir: std::env::temp_dir().join("tessera-brain-apps"),
         }
     }
 
@@ -336,6 +341,12 @@ impl AppState {
     /// Write rescued photographs into the library's own storage.
     pub fn with_rescued(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.rescued_dir = dir.into();
+        self
+    }
+
+    /// Keep providers' apps' private homes in the library's own storage.
+    pub fn with_apps(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.apps_dir = dir.into();
         self
     }
 

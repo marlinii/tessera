@@ -3167,3 +3167,16 @@ button.danger:disabled {
   color: #f0b35b;
   font-weight: 600;
 }
+
+/* Signing in with a plan: the one-time code, large enough to copy by eye. */
+.plan-code {
+  font-size: 18px;
+  letter-spacing: 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.plan-sign-in {
+  margin: 0 0 10px;
+}

@@ -8,17 +8,31 @@
 //! is used by other software (which is why there is no Gemini here — a
 //! Gemini API key is the way).
 //!
-//! What they do provide is their own command-line app, which the owner
-//! installs and signs in to themselves. So that is what Tessera uses: it
-//! runs the app — `claude -p`, `codex exec` — with a picture and a
-//! question, and reads the answer. The sign-in never leaves the app;
-//! Tessera never sees a token, a cookie or a password. Whose allowance a
-//! request draws on, and at what price, is between the owner and the
-//! provider.
+//! What they do provide is their own command-line app. So that is what
+//! Tessera uses — on three terms of its own:
 //!
-//! Photos go to the provider exactly as with an API key, so a brain like
-//! this is off this computer: the warning applies, and every photo is
-//! recorded.
+//! 1. **The sign-in is Tessera's alone.** The app is run with a private
+//!    home inside the library's own folder (`CODEX_HOME`,
+//!    `CLAUDE_CONFIG_DIR`), and the owner signs in *from Tessera*: the
+//!    Brains screen starts the app's own sign-in and shows its web address
+//!    and code. The owner's everyday sign-in in the same app, if they have
+//!    one, is neither used nor touched, and signing out here does not sign
+//!    them out there. Tessera never sees a password; the app keeps its own
+//!    token in that private home.
+//! 2. **The model sees one file.** Each question runs the app inside an
+//!    operating-system sandbox ([`confined`], bubblewrap): the only things
+//!    that exist for it are the system's programs, the app itself, its
+//!    private home, and a folder holding that one picture. The owner's
+//!    home, photos and library are not there to be read, whatever a
+//!    picture's text may tell the model to do. Where there is no sandbox
+//!    to be had, Codex is refused outright; Claude Code is still held to
+//!    the one file by its own permission rule.
+//! 3. **Photos go to the provider** exactly as with an API key, so a brain
+//!    like this is off this computer: the warning applies, and every photo
+//!    is recorded.
+//!
+//! Whose allowance a request draws on, and at what price, is between the
+//! owner and the provider.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -87,12 +101,51 @@ impl App {
         }
     }
 
-    /// How the owner signs in — in the app, not here.
+    /// What to tell an owner who has not signed in.
     pub fn how_to_sign_in(self) -> &'static str {
         match self {
-            App::ClaudeCode => "open a terminal, run `claude`, and sign in with your Claude plan",
-            App::Codex => "open a terminal, run `codex login`, and sign in with ChatGPT",
+            App::ClaudeCode => "sign in with your Claude plan on the Brains screen",
+            App::Codex => "sign in with ChatGPT on the Brains screen",
         }
+    }
+
+    /// The app, about to be run with Tessera's private home for it — the
+    /// only sign-in it will see or change.
+    pub fn command(self, program: &Path, home: &Path) -> Command {
+        let mut command = Command::new(program);
+        for (name, value) in self.env(home) {
+            command.env(name, value);
+        }
+        command
+    }
+
+    fn env(self, home: &Path) -> [(&'static str, std::ffi::OsString); 1] {
+        match self {
+            App::ClaudeCode => [("CLAUDE_CONFIG_DIR", home.into())],
+            App::Codex => [("CODEX_HOME", home.into())],
+        }
+    }
+
+    /// The arguments that start the app's own sign-in.
+    pub fn sign_in_args(self) -> &'static [&'static str] {
+        match self {
+            App::ClaudeCode => &["auth", "login", "--claudeai"],
+            App::Codex => &["login", "--device-auth"],
+        }
+    }
+
+    /// The arguments that sign out of Tessera's private home.
+    pub fn sign_out_args(self) -> &'static [&'static str] {
+        match self {
+            App::ClaudeCode => &["auth", "logout"],
+            App::Codex => &["logout"],
+        }
+    }
+
+    /// Whether the owner pastes a code back after signing in on the web
+    /// (Claude Code), rather than typing one there (Codex).
+    pub fn takes_a_code(self) -> bool {
+        self == App::ClaudeCode
     }
 
     /// Where the program is on this computer: on the PATH, or where its
@@ -117,22 +170,17 @@ impl App {
 
     /// Whether the app at `program` is signed in, and how — asked of the
     /// app itself, which answers without sending anything.
-    pub fn signed_in(self, program: &Path) -> Result<String> {
+    pub fn signed_in(self, program: &Path, home: &Path) -> Result<String> {
         let (args, timeout): (&[&str], _) = match self {
             App::ClaudeCode => (&["auth", "status"], Duration::from_secs(20)),
             App::Codex => (&["login", "status"], Duration::from_secs(20)),
         };
-        let mut command = Command::new(program);
+        std::fs::create_dir_all(home).map_err(|e| bad(e.to_string()))?;
+        let mut command = self.command(program, home);
         command.args(args);
         let (ok, out, err) = run(command, timeout)?;
         let said = format!("{out}\n{err}");
-        let not = || {
-            bad(format!(
-                "{} is not signed in — {}, then try again",
-                self.program(),
-                self.how_to_sign_in()
-            ))
-        };
+        let not = || bad(format!("not signed in — {}", self.how_to_sign_in()));
         match self {
             App::ClaudeCode => {
                 let status: Value = serde_json::from_str(out.trim()).map_err(|_| not())?;
@@ -159,12 +207,18 @@ impl App {
     }
 
     /// Ask the app about a picture. The picture is put in a folder of its
-    /// own, made for this one question and removed after it, and the app is
-    /// held to that file: Claude Code may read nothing else, Codex runs in
-    /// its read-only sandbox.
-    pub fn ask(self, program: &Path, model: &str, jpeg: &[u8], prompt: &str) -> Result<String> {
+    /// own, made for this one question and removed after it, and the app
+    /// is run confined to it (see the module's second term).
+    pub fn ask(
+        self,
+        program: &Path,
+        home: &Path,
+        model: &str,
+        jpeg: &[u8],
+        prompt: &str,
+    ) -> Result<String> {
         let dir = scratch()?;
-        let result = self.ask_in(program, model, jpeg, prompt, &dir);
+        let result = self.ask_in(program, home, model, jpeg, prompt, &dir);
         let _ = std::fs::remove_dir_all(&dir);
         result
     }
@@ -172,6 +226,7 @@ impl App {
     fn ask_in(
         self,
         program: &Path,
+        home: &Path,
         model: &str,
         jpeg: &[u8],
         prompt: &str,
@@ -180,29 +235,77 @@ impl App {
         let photo = dir.join("photo.jpg");
         std::fs::write(&photo, jpeg)
             .map_err(|e| bad(format!("the picture could not be handed over: {e}")))?;
-        let mut command = Command::new(program);
-        command.current_dir(dir);
+        let mut args: Vec<std::ffi::OsString> = Vec::new();
+        let mut arg = |a: &dyn AsRef<std::ffi::OsStr>| args.push(a.as_ref().to_os_string());
         match self {
             App::ClaudeCode => {
-                command
-                    .arg("-p")
-                    .arg(format!(
-                        "Read the image file photo.jpg in this folder. {prompt}\n\n{GUARD}"
-                    ))
-                    .args([
-                        "--output-format",
-                        "json",
-                        "--no-session-persistence",
-                        "--strict-mcp-config",
-                    ])
-                    .args(["--tools", "Read"])
-                    // Only that one file: anything else it tries to read is refused.
-                    .arg("--allowedTools")
-                    .arg(format!("Read(/{})", photo.display()));
-                if !model.is_empty() {
-                    command.args(["--model", model]);
+                arg(&"-p");
+                arg(&format!(
+                    "Read the image file photo.jpg in this folder. {prompt}\n\n{GUARD}"
+                ));
+                for a in [
+                    "--output-format",
+                    "json",
+                    "--no-session-persistence",
+                    "--strict-mcp-config",
+                    "--tools",
+                    "Read",
+                    // Only that one file: anything else it tries is refused.
+                    "--allowedTools",
+                ] {
+                    arg(&a);
                 }
-                let (ok, out, err) = run(command, TIMEOUT)?;
+                arg(&format!("Read(/{})", photo.display()));
+                if !model.is_empty() {
+                    arg(&"--model");
+                    arg(&model);
+                }
+            }
+            App::Codex => {
+                for a in [
+                    "exec",
+                    "--skip-git-repo-check",
+                    "--ephemeral",
+                    "--sandbox",
+                    "read-only",
+                    "--color",
+                    "never",
+                    "-i",
+                ] {
+                    arg(&a);
+                }
+                arg(&photo);
+                arg(&"-o");
+                arg(&dir.join("answer.txt"));
+                if !model.is_empty() {
+                    arg(&"-m");
+                    arg(&model);
+                }
+                // After `--`, so a prompt is never read as an option.
+                arg(&"--");
+                arg(&format!("{prompt}\n\n{GUARD}"));
+            }
+        }
+        let mut command = match confined(program, home, dir, &self.env(home)) {
+            Some(command) => command,
+            // No sandbox on this system. Claude Code's own rule still holds
+            // it to the one file; nothing holds Codex, so it is not run.
+            None if self == App::ClaudeCode => {
+                let mut command = self.command(program, home);
+                command.current_dir(dir);
+                command
+            }
+            None => {
+                return Err(bad(
+                    "Codex cannot be confined to one picture on this system (it needs \
+                     bubblewrap), so Tessera will not run it",
+                ))
+            }
+        };
+        command.args(&args);
+        let (ok, out, err) = run(command, TIMEOUT)?;
+        match self {
+            App::ClaudeCode => {
                 let answer: Value = serde_json::from_str(out.trim()).map_err(|_| {
                     bad(format!(
                         "Claude Code did not answer: {}",
@@ -222,27 +325,7 @@ impl App {
                     .to_string())
             }
             App::Codex => {
-                let last = dir.join("answer.txt");
-                command
-                    .arg("exec")
-                    .args([
-                        "--skip-git-repo-check",
-                        "--ephemeral",
-                        "--sandbox",
-                        "read-only",
-                    ])
-                    .args(["--color", "never"])
-                    .arg("-i")
-                    .arg(&photo)
-                    .arg("-o")
-                    .arg(&last);
-                if !model.is_empty() {
-                    command.args(["-m", model]);
-                }
-                // After `--`, so a prompt is never read as an option.
-                command.arg("--").arg(format!("{prompt}\n\n{GUARD}"));
-                let (ok, out, err) = run(command, TIMEOUT)?;
-                let answer = std::fs::read_to_string(&last).unwrap_or_default();
+                let answer = std::fs::read_to_string(dir.join("answer.txt")).unwrap_or_default();
                 if !ok || answer.trim().is_empty() {
                     return Err(bad(format!(
                         "Codex could not answer: {}",
@@ -253,6 +336,97 @@ impl App {
             }
         }
     }
+}
+
+/// Where bubblewrap is, when this system has it.
+pub fn sandbox() -> Option<PathBuf> {
+    ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+}
+
+/// `program`, about to be run where nothing exists but the system's own
+/// programs, the app's installation, its private `home`, and `dir`.
+///
+/// Not the owner's home. Not their photos. Not the library. The app can
+/// reach the network — it has to, to ask its provider — and nothing else.
+/// `None` when this system has no sandbox to offer.
+pub fn confined(
+    program: &Path,
+    home: &Path,
+    dir: &Path,
+    env: &[(&'static str, std::ffi::OsString)],
+) -> Option<Command> {
+    let bwrap = sandbox()?;
+    let real = program.canonicalize().ok()?;
+    // What the app is made of: a Node installation (its `bin` and `lib`),
+    // or the folder its own binary sits in.
+    // A Node installation only if the program is really inside one — and
+    // never the system's root, which a system-wide Node would otherwise
+    // make "the installation", opening everything.
+    let install = real
+        .ancestors()
+        .skip(1)
+        .find(|a| {
+            a.components().count() > 2
+                && a.join("bin/node").is_file()
+                && real.starts_with(a.join("lib/node_modules"))
+        })
+        .or_else(|| real.parent())?
+        .to_path_buf();
+    if install.components().count() < 2 {
+        return None;
+    }
+    let mut command = Command::new(bwrap);
+    command.args([
+        "--unshare-all",
+        "--share-net",
+        "--die-with-parent",
+        "--new-session",
+    ]);
+    for system in ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/lib32"] {
+        command.args(["--ro-bind-try", system, system]);
+    }
+    // Enough of /etc to resolve names and trust certificates; no more.
+    for etc in [
+        "/etc/resolv.conf",
+        "/etc/hosts",
+        "/etc/nsswitch.conf",
+        "/etc/passwd",
+        "/etc/group",
+        "/etc/ssl",
+        "/etc/ca-certificates",
+        "/etc/pki",
+        "/etc/alternatives",
+        "/etc/ld.so.cache",
+        "/etc/localtime",
+        "/run/systemd/resolve",
+    ] {
+        command.args(["--ro-bind-try", etc, etc]);
+    }
+    command.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]);
+    command.arg("--ro-bind").arg(&install).arg(&install);
+    command.arg("--bind").arg(home).arg(home);
+    command.arg("--bind").arg(dir).arg(dir);
+    command.arg("--chdir").arg(dir);
+    command.arg("--clearenv");
+    command.arg("--setenv").arg("HOME").arg(home);
+    let mut path = std::ffi::OsString::from(real.parent()?);
+    path.push(":");
+    path.push(install.join("bin"));
+    path.push(":/usr/local/bin:/usr/bin:/bin");
+    command.arg("--setenv").arg("PATH").arg(path);
+    for name in ["LANG", "LC_ALL", "TERM"] {
+        if let Some(value) = std::env::var_os(name) {
+            command.arg("--setenv").arg(name).arg(value);
+        }
+    }
+    for (name, value) in env {
+        command.arg("--setenv").arg(name).arg(value);
+    }
+    command.arg("--").arg(&real);
+    Some(command)
 }
 
 fn first_line(a: &str, b: &str) -> String {
@@ -286,7 +460,7 @@ fn scratch() -> Result<PathBuf> {
 
 /// Run a program to its end or to `timeout`, whichever is first:
 /// (succeeded, what it printed, what it complained of).
-fn run(mut command: Command, timeout: Duration) -> Result<(bool, String, String)> {
+pub fn run(mut command: Command, timeout: Duration) -> Result<(bool, String, String)> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -340,7 +514,8 @@ mod tests {
     #[test]
     fn claude_code_is_asked_about_one_file_and_may_read_no_other() {
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("args");
+        std::fs::create_dir_all(dir.path().join("home")).unwrap();
+        let log = dir.path().join("home/args");
         let fake = script(
             dir.path(),
             "claude",
@@ -352,9 +527,13 @@ echo '{{"is_error": false, "result": " A pole beside a road. "}}'"#,
                 log = log.display()
             ),
         );
-        assert_eq!(App::ClaudeCode.signed_in(&fake).unwrap(), "a Claude plan");
+        let home = dir.path().join("home");
+        assert_eq!(
+            App::ClaudeCode.signed_in(&fake, &home).unwrap(),
+            "a Claude plan"
+        );
         let answer = App::ClaudeCode
-            .ask(&fake, "", b"jpeg bytes", "Describe it.")
+            .ask(&fake, &home, "", b"jpeg bytes", "Describe it.")
             .unwrap();
         assert_eq!(answer, "A pole beside a road.");
         let args = std::fs::read_to_string(&log).unwrap();
@@ -371,7 +550,8 @@ echo '{{"is_error": false, "result": " A pole beside a road. "}}'"#,
     #[test]
     fn codex_is_given_the_picture_read_only_and_its_last_message_is_the_answer() {
         let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("args");
+        std::fs::create_dir_all(dir.path().join("home")).unwrap();
+        let log = dir.path().join("home/args");
         let fake = script(
             dir.path(),
             "codex",
@@ -383,8 +563,21 @@ echo 'POLE 12' > "$out""#,
                 log = log.display()
             ),
         );
-        assert_eq!(App::Codex.signed_in(&fake).unwrap(), "a ChatGPT plan");
-        let answer = App::Codex.ask(&fake, "gpt-x", b"jpeg", "Read it.").unwrap();
+        let home = dir.path().join("home");
+        assert_eq!(
+            App::Codex.signed_in(&fake, &home).unwrap(),
+            "a ChatGPT plan"
+        );
+        if sandbox().is_none() {
+            // Nothing to confine it with: it is refused, not run loose.
+            assert!(App::Codex
+                .ask(&fake, &home, "gpt-x", b"jpeg", "Read it.")
+                .is_err());
+            return;
+        }
+        let answer = App::Codex
+            .ask(&fake, &home, "gpt-x", b"jpeg", "Read it.")
+            .unwrap();
         assert_eq!(answer, "POLE 12");
         let args = std::fs::read_to_string(&log).unwrap();
         assert!(args.contains("--sandbox\nread-only\n"), "{args}");
@@ -397,13 +590,51 @@ echo 'POLE 12' > "$out""#,
         let dir = tempfile::tempdir().unwrap();
         let claude = script(dir.path(), "claude", r#"echo '{"loggedIn": false}'"#);
         let codex = script(dir.path(), "codex", "echo 'Not logged in' >&2; exit 1");
-        let e = App::ClaudeCode.signed_in(&claude).unwrap_err().to_string();
-        assert!(e.contains("run `claude`"), "{e}");
-        let e = App::Codex.signed_in(&codex).unwrap_err().to_string();
-        assert!(e.contains("codex login"), "{e}");
+        let home = dir.path().join("home");
+        let e = App::ClaudeCode
+            .signed_in(&claude, &home)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("Brains screen"), "{e}");
+        let e = App::Codex.signed_in(&codex, &home).unwrap_err().to_string();
+        assert!(e.contains("Brains screen"), "{e}");
         assert!(
             App::parse("gemini").is_err(),
             "no Gemini sign-in: its terms forbid it"
+        );
+    }
+
+    #[test]
+    fn a_confined_app_sees_its_one_folder_and_nothing_of_the_owners() {
+        if sandbox().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (home, work) = (dir.path().join("home"), dir.path().join("work"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("photo.jpg"), "the picture").unwrap();
+        let secret = dir.path().join("secret.txt");
+        std::fs::write(&secret, "the owner's own").unwrap();
+        // The "app": print the picture, then try for the secret and for the
+        // real home's listing.
+        let app = script(
+            &home,
+            "app",
+            &format!(
+                "cat photo.jpg; echo; cat {} 2>&1; ls {} 2>&1; echo \"private=$CODEX_HOME\"",
+                secret.display(),
+                std::env::var("HOME").unwrap_or_else(|_| "/root".into()),
+            ),
+        );
+        let command = confined(&app, &home, &work, &App::Codex.env(&home)).unwrap();
+        let (_, out, _) = run(command, Duration::from_secs(20)).unwrap();
+        assert!(out.contains("the picture"), "{out}");
+        assert!(!out.contains("the owner's own"), "{out}");
+        assert_eq!(out.matches("No such file or directory").count(), 2, "{out}");
+        assert!(
+            out.contains(&format!("private={}", home.display())),
+            "{out}"
         );
     }
 }
