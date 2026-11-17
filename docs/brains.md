@@ -287,8 +287,29 @@ One sign-in serves every brain at a provider: adding a second brain at an
 address that already has a key reuses it, and the key is destroyed only when
 the last brain using it is removed.
 
-Tested against a stand-in service only: **no real embedding model has been
-used** — the vision server on this machine does not serve embeddings.
+**Measured, 2026-11-17**, with Google's **EmbeddingGemma** (622 MB) in Ollama
+on this computer as the search brain — placed *on this computer*, so no
+warning, nothing sent — over six pole photos described by the local vision
+model (llama-server, about three minutes a photo). Every query below put the
+right photo first, though none repeats its description's words:
+
+| query | first | its description says |
+|---|---|---|
+| "a truck parked by a house" | #6 | "a white pickup truck is parked near a house" |
+| "pickup in the background" | #6 | (same) |
+| "transformer on a pole in a yard" | #6 | "a pole with a transformer … in a grassy yard" |
+| "a pair of poles next to each other" | #3 | "two tall wooden utility poles" |
+| "grey overcast day" | #5 | "against a cloudy sky" |
+| "roof of a building behind leaves" | #5 | "foliage … partially covering the shingled roof" |
+| "Woodhaven Avenue" | #1 | the address the overlay names |
+| "photo taken in Ferguson" | #2 | its place |
+
+*Test it* recognised it as an embedding model (768 numbers a text), and the
+sign-in listed it among Ollama's 40 models. For an owner with Ollama, this is
+the recommended search brain: `ollama pull embeddinggemma`.
+
+Ollama Cloud offers no embedding model (its public catalog, 24 models, was
+checked) — Google's models there (Gemma, Gemini Flash) are chat models.
 
 ## Not built
 
