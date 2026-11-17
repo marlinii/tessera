@@ -331,6 +331,14 @@ impl SqliteStore {
     /// Rebuild the full-text row for a photo from its filename, location, EXIF,
     /// and captions.
     pub(crate) fn reindex_fts(conn: &Connection, id: PhotoId) -> Result<()> {
+        // Whatever is searchable about this photo has just changed, so any
+        // vector made from its words (`text:` models) is of the old words:
+        // it goes, and the words pass makes a new one.
+        conn.execute(
+            "DELETE FROM embedding WHERE photo_id = ?1 AND model LIKE 'text:%'",
+            [id.0],
+        )
+        .map_err(Error::storage)?;
         let file_path: Option<String> = conn
             .query_row("SELECT file_path FROM photo WHERE id = ?1", [id.0], |r| {
                 r.get(0)

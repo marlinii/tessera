@@ -36,6 +36,7 @@ pub mod service;
 pub mod story;
 pub mod studio;
 pub mod tagger;
+pub mod words;
 
 #[cfg(feature = "clip")]
 pub mod clip;
@@ -69,6 +70,7 @@ pub use semantic::{EmbedReport, SemanticIndex};
 pub use service::{Service, ServiceCaptioner, ServiceReader, ServiceTagger};
 pub use studio::{Made, PixelStudio, Studio, StudioOp, Style, STUDIO_OPS};
 pub use tagger::{EmbeddingTagger, DEFAULT_VOCABULARY};
+pub use words::{MockTextEmbedder, ServiceTextEmbedder, TextEmbedder, WordsIndex};
 
 #[cfg(feature = "clip")]
 pub use clip::ClipEmbedder;

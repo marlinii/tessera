@@ -100,6 +100,29 @@ async fn models(headers: axum::http::HeaderMap) -> (StatusCode, Json<Value>) {
     )
 }
 
+/// Embeddings: the words of the input, hashed into a small space — and a
+/// record of what words were sent.
+async fn embeddings(State(asked): State<Asked>, Json(body): Json<Value>) -> Json<Value> {
+    let text = body["input"].as_str().unwrap_or_default().to_string();
+    let mut v = vec![0f32; 64];
+    for word in text
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() > 2)
+    {
+        let h = word
+            .bytes()
+            .fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+        v[(h % 64) as usize] += 1.0;
+    }
+    asked
+        .0
+        .lock()
+        .unwrap()
+        .push((format!("EMBED:{text}"), 0, 0, false));
+    Json(json!({ "data": [{ "embedding": v }] }))
+}
+
 async fn tags() -> Json<Value> {
     Json(json!({ "models": [
         { "name": "near-model:latest" },
@@ -113,6 +136,7 @@ async fn model_server() -> (SocketAddr, Asked) {
         .route("/v1/chat/completions", post(completions))
         .route("/api/tags", get(tags))
         .route("/v1/models", get(models))
+        .route("/v1/embeddings", post(embeddings))
         .with_state(asked.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -556,4 +580,125 @@ async fn signing_in_checks_the_key_and_lists_what_it_may_use() {
     // Signing in kept nothing and sent no picture.
     assert!(l.state.store.list_brains().unwrap().is_empty());
     assert!(asked.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_service_searches_by_meaning_over_what_the_library_knows_in_words() {
+    let (addr, asked) = model_server().await;
+    let l = library();
+    let truck = photo(&l, "IMG_0001.png", 10, MediaKind::Photo);
+    let lake = photo(&l, "IMG_0002.png", 60, MediaKind::Photo);
+    l.state
+        .store
+        .put_caption(
+            truck,
+            "a-real-model",
+            1,
+            "A red bucket truck under power lines.",
+        )
+        .unwrap();
+    l.state
+        .store
+        .put_caption(
+            lake,
+            "a-real-model",
+            1,
+            "A still lake at dusk with pine trees.",
+        )
+        .unwrap();
+
+    // Two brains at one provider: the key is given once.
+    let endpoint = format!("http://{addr}/v1");
+    let (_, first) = call(
+        &l,
+        "POST",
+        "/api/brains",
+        Some(json!({ "api": "openai", "endpoint": endpoint, "model": "near-model", "key": "the-right-key" })),
+    )
+    .await;
+    let (status, signed) = call(
+        &l,
+        "POST",
+        "/api/brains/sign-in",
+        Some(json!({ "api": "openai", "endpoint": endpoint })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the kept key signs in: {signed}");
+    assert_eq!(signed["used_kept_key"], true);
+    let (_, embedder) = call(
+        &l,
+        "POST",
+        "/api/brains",
+        Some(json!({ "api": "openai", "endpoint": endpoint, "model": "embed-small" })),
+    )
+    .await;
+    assert_eq!(
+        embedder["has_key"], true,
+        "it shares the first brain's key: {embedder}"
+    );
+    assert!(embedder["does"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c == "search"));
+    let id = embedder["id"].as_i64().unwrap();
+
+    let (status, _) = call(
+        &l,
+        "PUT",
+        "/api/brains/assign",
+        Some(json!({ "capability": "search", "brain": id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    enrich(&l).await;
+
+    let found = |q: &'static str| {
+        let l = &l;
+        async move {
+            let (status, hits) =
+                call(l, "GET", &format!("/api/search?mode=semantic&q={q}"), None).await;
+            assert_eq!(status, StatusCode::OK, "{hits}");
+            hits[0]["id"].as_i64().unwrap()
+        }
+    };
+    assert_eq!(found("truck%20under%20power%20lines").await, truck.0);
+    assert_eq!(found("lake%20with%20pine%20trees").await, lake.0);
+
+    // What went to the service was words — never a path or a file name.
+    let sent: Vec<String> = asked
+        .0
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.0.clone())
+        .collect();
+    assert!(
+        sent.iter().any(|s| s.contains("red bucket truck")),
+        "{sent:?}"
+    );
+    assert!(
+        sent.iter()
+            .all(|s| !s.contains("IMG_") && !s.contains(".png")),
+        "{sent:?}"
+    );
+
+    // Removing one brain leaves the shared key for the other; removing the
+    // last destroys it.
+    let key_id = l
+        .state
+        .store
+        .get_brain(id)
+        .unwrap()
+        .unwrap()
+        .key_id
+        .unwrap();
+    call(&l, "DELETE", &format!("/api/brains/{}", first["id"]), None).await;
+    assert!(l.keys.load_hex(&key_id).unwrap().is_some());
+    call(&l, "DELETE", &format!("/api/brains/{id}"), None).await;
+    assert!(l.keys.load_hex(&key_id).unwrap().is_none());
+
+    // An Anthropic-dialect or subscription brain cannot search: no embeddings.
+    assert!(!tessera_core::Capability::Search.by_api(tessera_core::ServiceApi::Anthropic));
+    assert!(!tessera_core::Capability::Search.by_api(tessera_core::ServiceApi::App));
 }

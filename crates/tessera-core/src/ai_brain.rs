@@ -81,15 +81,26 @@ impl Capability {
         })
     }
 
-    /// Whether a service can do this. Search needs pictures and words in
-    /// one space and faces need templates — no service API gives either —
-    /// and faces would not leave this computer if one did (Design Law 7).
-    /// Painting by service is not built.
+    /// Whether a service can do this. Faces need templates — no service
+    /// API gives them, and faces would not leave this computer if one did
+    /// (Design Law 7). Painting by service is not built. Search by a
+    /// service is over each photo's words, not its picture, and needs an
+    /// embedding model ([`Capability::by_api`]).
     pub fn by_service(self) -> bool {
         matches!(
             self,
-            Capability::Text | Capability::Tags | Capability::Descriptions
+            Capability::Text | Capability::Tags | Capability::Descriptions | Capability::Search
         )
+    }
+
+    /// Whether a service speaking `api` can do this. Looking at a picture
+    /// is something every dialect does; embeddings for search are offered
+    /// only by OpenAI-compatible services.
+    pub fn by_api(self, api: ServiceApi) -> bool {
+        match self {
+            Capability::Search => api == ServiceApi::Openai,
+            other => other.by_service(),
+        }
     }
 }
 
@@ -354,6 +365,10 @@ Tessera cannot take a photo back.
 
 It is not one photo. The brain works through your whole library, and \
 every photo you add from now on, until you take the capability away.
+
+For search by meaning, it is not the picture that is sent but what your \
+library knows of it, in words: its description, the text read in it, its \
+tags, and where and when it was taken.
 
 Photos marked sensitive, screenshots, documents and photos in your vaults \
 are not sent unless you tick them below. Screenshots and documents count \

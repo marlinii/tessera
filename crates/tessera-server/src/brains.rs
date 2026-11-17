@@ -146,6 +146,7 @@ struct Loaded {
     reader: Option<Arc<dyn tessera_ai::OcrReader + Send + Sync>>,
     faces: Option<crate::state::FaceLoader>,
     studio: Option<Arc<dyn tessera_ai::Studio>>,
+    words: Option<Arc<dyn tessera_ai::TextEmbedder>>,
 }
 
 /// Load a local model. The models' own loaders fetch what is missing, so
@@ -305,7 +306,10 @@ impl Running {
 /// Put a capability's provider in place — or take it away.
 fn fill(st: &AppState, capability: Capability, loaded: Option<&Loaded>) {
     match capability {
-        Capability::Search => st.embedder.set(loaded.and_then(|l| l.embedder.clone())),
+        Capability::Search => {
+            st.embedder.set(loaded.and_then(|l| l.embedder.clone()));
+            st.words.set(loaded.and_then(|l| l.words.clone()));
+        }
         Capability::Tags => st.objects.set(loaded.and_then(|l| l.tagger.clone())),
         Capability::Descriptions => st.captioner.set(loaded.and_then(|l| l.captioner.clone())),
         Capability::Text => st.ocr.set(loaded.and_then(|l| l.reader.clone())),
@@ -324,6 +328,25 @@ fn fill(st: &AppState, capability: Capability, loaded: Option<&Loaded>) {
                 .unwrap_or_else(|| Arc::new(tessera_ai::PixelStudio::new())),
         ),
     }
+}
+
+/// The key already kept for a service at this address, and where: what
+/// lets a second brain at the same provider be added without the key
+/// being typed again.
+fn kept_key(
+    st: &AppState,
+    api: ServiceApi,
+    endpoint: &str,
+) -> Option<(String, zeroize::Zeroizing<String>)> {
+    let endpoint = endpoint.trim().trim_end_matches('/');
+    let keys = st.secrets.as_ref()?;
+    st.store
+        .list_brains()
+        .ok()?
+        .into_iter()
+        .filter(|b| b.api == Some(api) && b.endpoint.as_deref() == Some(endpoint))
+        .filter_map(|b| b.key_id)
+        .find_map(|id| Some((id.clone(), keys.load_hex(&id).ok()??)))
 }
 
 /// A service brain, ready to ask.
@@ -416,6 +439,7 @@ pub fn apply(st: &AppState) {
                     captioner: Some(Arc::new(ServiceCaptioner(svc.clone()))),
                     reader: Some(Arc::new(ServiceReader(svc.clone()))),
                     tagger: Some(Arc::new(ServiceTagger::new(svc.clone()))),
+                    words: Some(Arc::new(tessera_ai::ServiceTextEmbedder::new(svc.clone()))),
                     ..Loaded::default()
                 };
                 fill(st, capability, Some(&loaded));
@@ -550,7 +574,7 @@ fn brain_json(st: &AppState, b: &AiBrain) -> Value {
             .unwrap_or_default(),
         None => Capability::ALL
             .iter()
-            .filter(|c| c.by_service())
+            .filter(|c| b.api.is_some_and(|api| c.by_api(api)))
             .map(|c| c.as_str())
             .collect(),
     };
@@ -654,9 +678,16 @@ struct SignIn {
 /// Sign in to a provider: check the key with it and list the models the
 /// key may use. Sends the key to the provider and nothing else; keeps
 /// nothing — the key is kept only when a brain is added.
-async fn sign_in(Json(req): Json<SignIn>) -> ApiResult<Json<Value>> {
+async fn sign_in(State(st): State<AppState>, Json(req): Json<SignIn>) -> ApiResult<Json<Value>> {
     blocking(move || {
-        let key = req.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        let typed = req.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
+        // No key typed: the one already given for this address, if any —
+        // one sign-in serves every brain at a provider.
+        let kept = match typed {
+            Some(_) => None,
+            None => kept_key(&st, req.api, &req.endpoint),
+        };
+        let key = typed.or(kept.as_ref().map(|(_, k)| k.as_str()));
         let found = Service::models(req.api, &req.endpoint, key)?;
         let host = tessera_ai::service::locate(req.api, &req.endpoint, "");
         Ok(Json(json!({
@@ -664,6 +695,7 @@ async fn sign_in(Json(req): Json<SignIn>) -> ApiResult<Json<Value>> {
             // False where the provider shows its models to anyone: the key
             // is then unchecked until the brain is first used.
             "key_checked": found.key_checked,
+            "used_kept_key": kept.is_some(),
             "locality": host.0,
             "destination": host.1,
         })))
@@ -759,7 +791,9 @@ async fn add(State(st): State<AppState>, Json(req): Json<Add>) -> ApiResult<Json
                         })?;
                         Some(id)
                     }
-                    None => None,
+                    // None typed: share the key another brain at this
+                    // address already has, rather than ask for it again.
+                    None => kept_key(&s, api, &endpoint).map(|(id, _)| id),
                 };
                 NewAiBrain {
                     name: req
@@ -808,8 +842,18 @@ async fn test(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json
             return Ok(Json(json!({ "ok": brain.family.as_deref().map(present) })));
         }
         let svc = service(&s, &brain).map_err(tessera_core::Error::InvalidData)?;
-        let answer = svc.test()?;
-        Ok(Json(json!({ "ok": true, "answer": answer })))
+        // A model that looks at pictures answers about the test card; an
+        // embedding model cannot, and is tried as what it is.
+        match svc.test() {
+            Ok(answer) => Ok(Json(json!({ "ok": true, "answer": answer }))),
+            Err(looking) => {
+                svc.forgive();
+                match svc.embed("a red truck at a job site") {
+                    Ok(vector) => Ok(Json(json!({ "ok": true, "embeds": vector.len() }))),
+                    Err(_) => Err(looking),
+                }
+            }
+        }
     })
     .await
 }
@@ -874,7 +918,7 @@ async fn assign(State(st): State<AppState>, Json(req): Json<Assign>) -> ApiResul
             .ok_or_else(|| tessera_core::Error::not_found("brain", req.brain))?;
         let can = match &brain.family {
             Some(id) => family(id).is_some_and(|f| f.does.contains(&req.capability)),
-            None => req.capability.by_service(),
+            None => brain.api.is_some_and(|api| req.capability.by_api(api)),
         };
         if !can {
             return Err(tessera_core::Error::InvalidData(format!(
@@ -933,7 +977,12 @@ async fn remove(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Js
         let Some(brain) = s.store.get_brain(id)? else {
             return Ok(false);
         };
-        if let (Some(key), Some(keys)) = (&brain.key_id, &s.secrets) {
+        let shared = s
+            .store
+            .list_brains()?
+            .iter()
+            .any(|b| b.id != brain.id && b.key_id == brain.key_id);
+        if let (Some(key), Some(keys), false) = (&brain.key_id, &s.secrets, shared) {
             keys.destroy(key).map_err(|e| {
                 tessera_core::Error::InvalidData(format!(
                     "its key could not be removed from {}: {e}",

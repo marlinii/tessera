@@ -142,6 +142,13 @@ fn cheap_slice(st: &AppState) -> bool {
         }
     }
 
+    // Words after everything that writes words has had its turn in this
+    // slice would be ideal; a photo whose words change later is simply
+    // embedded again, so the order only saves a little work.
+    if passes::words(st, CHEAP_BATCH).taken > 0 {
+        worked = true;
+    }
+
     let report = passes::ocr(st, CHEAP_BATCH);
     if report.taken > 0 {
         let _ = st.events.send(ServerEvent::OcrStarted {
@@ -262,7 +269,7 @@ pub fn status(st: &AppState) -> Value {
 }
 
 fn compute_status(st: &AppState) -> Value {
-    let embedding = passes::embed_pending(st);
+    let embedding = passes::embed_pending(st) + passes::words_pending(st);
     let text = passes::ocr_pending(st);
     let appearance = passes::appearance_pending(st);
     let objects = passes::objects_pending(st);
@@ -288,7 +295,12 @@ fn compute_status(st: &AppState) -> Value {
         },
         "total_pending": embedding + text + appearance + objects + faces + captions,
         "providers": {
-            "embedding": provider(st.embedder.get().map(|p| p.model_id().to_string())),
+            "embedding": provider(
+                st.embedder
+                    .get()
+                    .map(|p| p.model_id().to_string())
+                    .or_else(|| st.words.get().map(|p| p.model_id().to_string())),
+            ),
             "text": provider(st.ocr.get().map(|p| p.provider().to_string())),
             "appearance": provider(Some(st.appearance.provider().to_string())),
             "objects": provider(st.objects.get().map(|p| p.provider().to_string())),

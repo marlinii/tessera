@@ -1567,6 +1567,17 @@ sign-in for Claude and Gemini is not built and will not be: both providers
 forbid it and suspend accounts. Grok, Nous Portal, Qwen, MiniMax and Copilot
 sign-ins need Tessera's own registration with each provider.
 
+### 69. Three gaps left by the brains work — done
+
+- **Search by meaning had no service route.** It now works over each photo's
+  words through a service's embedding model (`words.rs`), re-embedding a photo
+  when its words change. Test:
+  `a_service_searches_by_meaning_over_what_the_library_knows_in_words`.
+- **A second brain at a provider wanted the key again.** One sign-in now
+  serves every brain at an address; the key goes when the last of them does.
+- **"Signed in" overstated Codex.** It says a sign-in exists, not that it
+  works; the label now says so.
+
 ## Next, from this round
 
 - **Phase 5, the rest.** An inpainting model for Studio (restoration,

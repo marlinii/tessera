@@ -84,6 +84,9 @@ pub struct AppState {
     pub thumbs: ThumbnailCache,
     /// Search by meaning — empty until the owner adds a brain for it.
     pub embedder: Slot<dyn Embedder + Send + Sync>,
+    /// Search by meaning over each photo's words — what a service brain
+    /// gives when no picture model does the searching (`tessera_ai::words`).
+    pub words: Slot<dyn tessera_ai::TextEmbedder>,
     /// Descriptions — empty until the owner adds a brain for them.
     pub captioner: Slot<dyn Captioner + Send + Sync>,
     /// Reading text in photos — empty until the owner adds a brain for it.
@@ -202,6 +205,7 @@ impl AppState {
             enricher: Arc::new(std::sync::OnceLock::new()),
             thumbs,
             embedder: Slot::with(embedder),
+            words: Slot::default(),
             captioner: Slot::with(captioner),
             ocr: Slot::with(ocr),
             objects: Slot::with(objects),

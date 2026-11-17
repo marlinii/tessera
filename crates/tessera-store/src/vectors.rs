@@ -44,14 +44,23 @@ impl VectorStore for SqliteStore {
     /// interface polls this while a library enriches; building the list of
     /// ids to measure its length is work nobody reads.
     fn count_photos_without_embedding(&self, model: &str) -> Result<u64> {
+        // A vector from words is made by the search brain, which may be off
+        // this computer and then is given only what the owner ticked.
+        let reach = if model.starts_with("text:") {
+            self.reach_sql("p", tessera_core::Capability::Search)
+        } else {
+            "1".to_string()
+        };
         let conn = self.lock();
         conn.query_row(
-            "SELECT COUNT(*) FROM photo p
-             WHERE p.status = 'active'
+            &format!(
+                "SELECT COUNT(*) FROM photo p
+             WHERE p.status = 'active' AND {reach}
                AND NOT EXISTS (SELECT 1 FROM decode_failure f WHERE f.photo_id = p.id)
                AND NOT EXISTS (
                    SELECT 1 FROM embedding e WHERE e.photo_id = p.id AND e.model = ?1
-               )",
+               )"
+            ),
             [model],
             |r| r.get::<_, i64>(0),
         )
@@ -83,11 +92,18 @@ impl VectorStore for SqliteStore {
     }
 
     fn photos_without_embedding(&self, model: &str, limit: usize) -> Result<Vec<PhotoId>> {
+        // A vector from words is made by the search brain, which may be off
+        // this computer and then is given only what the owner ticked.
+        let reach = if model.starts_with("text:") {
+            self.reach_sql("p", tessera_core::Capability::Search)
+        } else {
+            "1".to_string()
+        };
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
+            .prepare(&format!(
                 "SELECT p.id FROM photo p
-                 WHERE p.status = 'active'
+                 WHERE p.status = 'active' AND {reach}
                    -- A file this build cannot decode is not work, it is a
                    -- fact: leaving it in the queue means retrying it forever.
                    AND NOT EXISTS (
@@ -96,8 +112,8 @@ impl VectorStore for SqliteStore {
                    AND NOT EXISTS (
                        SELECT 1 FROM embedding e WHERE e.photo_id = p.id AND e.model = ?1
                    )
-                 ORDER BY p.id LIMIT ?2",
-            )
+                 ORDER BY p.id LIMIT ?2"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map(params![model, limit as i64], |r| r.get::<_, i64>(0))

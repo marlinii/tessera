@@ -154,6 +154,12 @@ impl Service {
             .map(|(_, why)| why.clone())
     }
 
+    /// Stop holding the last failure against the service — for trying it
+    /// a second way straight after the first.
+    pub fn forgive(&self) {
+        *self.trouble.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
     /// Ask a question about a picture; the answer as text.
     pub fn ask(&self, image: &DynamicImage, prompt: &str) -> Result<Answer> {
         if let Some(why) = self.problem() {
@@ -170,6 +176,47 @@ impl Service {
                 None => Err(bad("this brain has no app to ask")),
             },
         };
+        let mut held = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
+        match &result {
+            Err(e) => *held = Some((Instant::now(), e.to_string())),
+            Ok(_) => *held = None,
+        }
+        result
+    }
+
+    /// The vector a service's embedding model gives `text` — what search
+    /// by meaning runs on when the brain is a service (see `words`).
+    pub fn embed(&self, text: &str) -> Result<Vec<f32>> {
+        if let Some(why) = self.problem() {
+            return Err(bad(format!("{} is not answering: {why}", self.id)));
+        }
+        let result = (|| {
+            if self.api != ServiceApi::Openai {
+                return Err(bad(
+                    "this kind of brain makes no embeddings — search by meaning needs an \
+                     embedding model from an OpenAI-compatible service, or a local model",
+                ));
+            }
+            let mut headers = Vec::new();
+            if let Some(key) = &self.key {
+                headers.push(("authorization", format!("Bearer {}", key.as_str())));
+            }
+            let answer = self.post(
+                &format!("{}/embeddings", self.endpoint),
+                &json!({ "model": self.model, "input": text }),
+                &headers,
+            )?;
+            let vector: Vec<f32> = answer["data"][0]["embedding"]
+                .as_array()
+                .ok_or_else(|| bad("the service gave no embedding — is this an embedding model?"))?
+                .iter()
+                .filter_map(|v| v.as_f64().map(|f| f as f32))
+                .collect();
+            if vector.is_empty() {
+                return Err(bad("the service gave an empty embedding"));
+            }
+            Ok(vector)
+        })();
         let mut held = self.trouble.lock().unwrap_or_else(|e| e.into_inner());
         match &result {
             Err(e) => *held = Some((Instant::now(), e.to_string())),

@@ -9,7 +9,7 @@ itself. Everything a model does in the library is off until the owner adds a
 | Descriptions | a sentence or two saying what a photo shows | a local model or a service |
 | Reading text | signs, tags, papers — searchable | a local model or a service |
 | Tags | what is in a photo, from a fixed vocabulary | a local model or a service |
-| Search by meaning | "a red truck at a job site" | a local model |
+| Search by meaning | "a red truck at a job site" | a local model (over pictures) or a service (over each photo's words) |
 | Faces | finding faces, telling people apart | a local model — never a service |
 | Painted styles | Studio redrawing a photo as watercolour, oil, pencil | a local model |
 
@@ -262,10 +262,36 @@ one real pole photo:
 Slow on a CPU, and better at reading the overlay than the bundled reader ever
 was.
 
+## Search by meaning through a service
+
+No provider's API puts pictures and words in one space, so a service cannot
+search pictures. What most offer is an embedding for text. A search brain that
+is a service therefore works on each photo's **portrait in words**
+(`tessera-ai/src/words.rs`): its description, tags, the text read in it, place
+and month — never a path or a file name. "A red truck at a job site" finds the
+photo whose description says so; a photo nothing has described is found by
+place and date alone.
+
+- It needs an **embedding model** (OpenAI-compatible `/embeddings`), which is
+  a different model from one that looks at pictures — a second brain at the
+  same provider. *Test it* tries a brain both ways and says which it is.
+  Anthropic-dialect and subscription brains make no embeddings and are not
+  offered for search.
+- What is sent is the words. Off this computer, the warning says so, the same
+  tick-boxes hold sensitive photos and vaults back, and each photo whose words
+  were sent is recorded.
+- When a photo's words change — a description arrives, a tag is added — its
+  vector is dropped (`reindex_fts`) and made again.
+
+One sign-in serves every brain at a provider: adding a second brain at an
+address that already has a key reuses it, and the key is destroyed only when
+the last brain using it is removed.
+
+Tested against a stand-in service only: **no real embedding model has been
+used** — the vision server on this machine does not serve embeddings.
+
 ## Not built
 
-- **Search by meaning through a service.** No standard API puts pictures and
-  words in one space. A service could search descriptions by meaning instead.
 - **Painting through a service.**
 - **Telling a local server that forwards elsewhere** from one that does not,
   beyond Ollama's own `remote_host`.
