@@ -272,7 +272,13 @@ export const api = {
     api: 'openai' | 'anthropic' | 'app';
     endpoint: string;
     key?: string;
-  }): Promise<{ models: string[]; key_checked: boolean; locality: Locality; destination: string }> =>
+  }): Promise<{
+    models: string[];
+    key_checked: boolean;
+    used_kept_key: boolean;
+    locality: Locality;
+    destination: string;
+  }> =>
     sendJson('POST', '/api/brains/sign-in', p),
   brainApps: (): Promise<BrainApp[]> => getJson('/api/brains/apps'),
   appSignIn: (app: string): Promise<BrainApp> => sendJson('POST', `/api/brains/apps/${app}`),
@@ -280,7 +286,7 @@ export const api = {
     sendJson('POST', `/api/brains/apps/${app}/code`, { code }),
   appSignOut: (app: string): Promise<BrainApp> => sendJson('DELETE', `/api/brains/apps/${app}`),
   removeBrain: (id: number): Promise<unknown> => sendJson('DELETE', `/api/brains/${id}`),
-  testBrain: (id: number): Promise<{ ok: boolean | null; answer?: string }> =>
+  testBrain: (id: number): Promise<{ ok: boolean | null; answer?: string; embeds?: number }> =>
     sendJson('POST', `/api/brains/${id}/test`),
   brainWarning: (id: number): Promise<BrainWarning> => getJson(`/api/brains/${id}/warning`),
   fetchBrain: (family: string): Promise<unknown> => sendJson('POST', `/api/brains/fetch/${family}`),

@@ -603,9 +603,10 @@ async fn search(
 ) -> Result<Json<Vec<PhotoSummary>>, ApiError> {
     let store = st.store.clone();
     let embedder = st.embedder.get();
+    let words = st.words.get();
     let limit = query.limit.unwrap_or(50).min(500);
     let semantic = query.mode.as_deref() == Some("semantic");
-    if semantic && embedder.is_none() {
+    if semantic && embedder.is_none() && words.is_none() {
         return Err(ApiError::BadRequest(
             "Search by meaning needs a brain — add one on the Brains screen. Searching by words \
              works without one."
@@ -615,6 +616,9 @@ async fn search(
     let out = blocking(move || {
         let ids = if let (true, Some(embedder)) = (semantic, embedder) {
             SemanticIndex::new(embedder.as_ref(), store.as_ref()).search(&query.q, limit)?
+        } else if let (true, Some(words)) = (semantic, words) {
+            // No picture model: over what the library knows of each photo.
+            tessera_ai::WordsIndex::new(words.as_ref(), store.as_ref()).search(&query.q, limit)?
         } else {
             store.search(&query.q, limit)?
         };

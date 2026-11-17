@@ -61,6 +61,27 @@ pub(crate) fn embed(st: &AppState, batch: usize) -> tessera_ai::EmbedReport {
         .unwrap_or_default()
 }
 
+/// Search by meaning over words: each photo's portrait, embedded by the
+/// search brain when it is a service.
+pub(crate) fn words(st: &AppState, batch: usize) -> tessera_ai::EmbedReport {
+    let Some(embedder) = st.words.get() else {
+        return tessera_ai::EmbedReport::default();
+    };
+    let record = recorder(st, Capability::Search);
+    tessera_ai::WordsIndex::new(embedder.as_ref(), st.store.as_ref())
+        .sending(&record)
+        .index_pending_report(batch)
+        .unwrap_or_default()
+}
+
+/// Photos whose words are still waiting to be embedded.
+pub(crate) fn words_pending(st: &AppState) -> u64 {
+    let Some(embedder) = st.words.get() else {
+        return 0;
+    };
+    count(tessera_ai::WordsIndex::new(embedder.as_ref(), st.store.as_ref()).pending_count())
+}
+
 /// Photos still waiting to be embedded.
 pub(crate) fn embed_pending(st: &AppState) -> u64 {
     let Some(embedder) = st.embedder.get() else {

@@ -197,8 +197,12 @@ impl App {
                 if !ok || !said.to_lowercase().contains("logged in") {
                     return Err(not());
                 }
+                // Codex says this for as long as a sign-in file exists, even
+                // one long expired — so it is reported as what it is.
                 Ok(if said.contains("ChatGPT") {
-                    "a ChatGPT plan".to_string()
+                    "a ChatGPT plan (Codex does not say whether it still works; an expired \
+                     sign-in shows at the first question)"
+                        .to_string()
                 } else {
                     said.trim().to_string()
                 })
@@ -586,10 +590,10 @@ echo 'POLE 12' > "$out""#,
             ),
         );
         let home = dir.path().join("home");
-        assert_eq!(
-            App::Codex.signed_in(&fake, &home).unwrap(),
-            "a ChatGPT plan"
-        );
+        assert!(App::Codex
+            .signed_in(&fake, &home)
+            .unwrap()
+            .starts_with("a ChatGPT plan"));
         if sandbox().is_none() {
             // Nothing to confine it with: it is refused, not run loose.
             assert!(App::Codex

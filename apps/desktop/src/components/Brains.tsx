@@ -17,7 +17,10 @@ const CAPABILITIES: Record<Capability, { name: string; what: string }> = {
   descriptions: { name: 'Descriptions', what: 'a sentence or two saying what each photo shows' },
   text: { name: 'Reading text', what: 'signs, tags, papers — anything written in a photo, made searchable' },
   tags: { name: 'Tags', what: 'what is in each photo: a dog, a beach, a utility pole' },
-  search: { name: 'Search by meaning', what: '“a red truck at a job site”, not just the words in a file' },
+  search: {
+    name: 'Search by meaning',
+    what: '“a red truck at a job site”, not just the words in a file — by a picture model on this computer, or by a service’s embedding model over each photo’s description, tags and text',
+  },
   faces: { name: 'Faces', what: 'finding faces and telling people apart — only ever on this computer' },
   painting: { name: 'Painted styles', what: 'Studio redrawing a photo as watercolour, oil, pencil' },
 };
@@ -239,7 +242,15 @@ function PlanSignIn({ provider, onAdded }: { provider: BrainProvider; onAdded: (
  * anywhere until the brain is given something to do — and, off this
  * computer, not until the warning is accepted.
  */
-function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdded: (b: BrainInfo) => void }) {
+function AddService({
+  providers,
+  brains,
+  onAdded,
+}: {
+  providers: BrainProvider[];
+  brains: BrainInfo[];
+  onAdded: (b: BrainInfo) => void;
+}) {
   const [id, setId] = useState(providers[0]?.id ?? '');
   const chosen = providers.find((p) => p.id === id) ?? providers[0];
   const [endpoint, setEndpoint] = useState(chosen?.endpoint ?? '');
@@ -251,6 +262,7 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
   const [signedIn, setSignedIn] = useState<{
     models: string[];
     key_checked: boolean;
+    used_kept_key: boolean;
     locality: Locality;
     destination: string;
   } | null>(
@@ -268,6 +280,8 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
     setError(null);
   };
   const unfilled = endpoint.includes('{');
+  // A key already given for this provider serves every brain there.
+  const kept = brains.some((b) => b.has_key && b.endpoint === endpoint.trim().replace(/\/+$/, ''));
   // A subscription: the provider's own app on this computer holds the
   // sign-in, so there is no address and no key to give.
   const viaApp = chosen.api === 'app';
@@ -332,7 +346,13 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
             setKey(e.target.value);
             setSignedIn(null);
           }}
-          placeholder={chosen.key ? 'your key from this provider' : 'only if it needs one'}
+          placeholder={
+            kept
+              ? 'leave empty to use the key you already gave'
+              : chosen.key
+                ? 'your key from this provider'
+                : 'only if it needs one'
+          }
         />
         {chosen.key_page ? (
           <>
@@ -346,7 +366,7 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
       <button
         type="button"
         hidden={viaApp}
-        disabled={busy || !endpoint || unfilled || (chosen.key && !key)}
+        disabled={busy || !endpoint || unfilled || (chosen.key && !key && !kept)}
         onClick={signIn}
       >
         {busy && !signedIn ? 'Signing in…' : 'Sign in'}
@@ -357,7 +377,7 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
           <p className="faces-done">
             {viaApp
               ? '✓ The app is installed and signed in with your plan.'
-              : signedIn.key_checked || !key
+              : signedIn.key_checked || (!key && !signedIn.used_kept_key)
               ? `✓ Signed in — ${signedIn.models.length.toLocaleString()} models.`
               : `${signedIn.models.length.toLocaleString()} models listed — but this provider shows its list to anyone, so your key is not checked yet. Use “Test it” after adding the brain.`}{' '}
             This runs{' '}
@@ -367,7 +387,7 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
             Model{' '}
             {signedIn.models.length > 0 ? (
               <select value={model} onChange={(e) => setModel(e.target.value)}>
-                <option value="">Choose a model that can see pictures…</option>
+                <option value="">Choose a model — one that sees pictures, or an embedding model for search…</option>
                 {signedIn.models.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -563,7 +583,13 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
       .then((r) =>
         setTested((t) => ({
           ...t,
-          [b.id]: r.answer ? `It answered: “${r.answer}”` : r.ok ? 'Its files are here.' : 'Its files are not here.',
+          [b.id]: r.answer
+            ? `It answered: “${r.answer}”`
+            : r.embeds
+              ? `It makes embeddings (${r.embeds} numbers) — usable for search by meaning, not for looking at photos.`
+              : r.ok
+                ? 'Its files are here.'
+                : 'Its files are not here.',
         })),
       )
       .catch((e: Error) => setTested((t) => ({ ...t, [b.id]: `⚠ ${e.message}` })));
@@ -694,6 +720,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
         ) : (
           <AddService
             providers={overview.providers}
+            brains={overview.brains}
             onAdded={() => {
               load();
             }}
