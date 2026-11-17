@@ -327,10 +327,7 @@ impl App {
             App::Codex => {
                 let answer = std::fs::read_to_string(dir.join("answer.txt")).unwrap_or_default();
                 if !ok || answer.trim().is_empty() {
-                    return Err(bad(format!(
-                        "Codex could not answer: {}",
-                        first_line(&err, &out)
-                    )));
+                    return Err(bad(format!("Codex could not answer: {}", why(&err, &out))));
                 }
                 Ok(answer.trim().to_string())
             }
@@ -427,6 +424,31 @@ pub fn confined(
     }
     command.arg("--").arg(&real);
     Some(command)
+}
+
+/// Why an app failed, out of everything it printed: an expired sign-in
+/// said plainly, else its last line marked as an error, else its first.
+///
+/// Codex reports itself "logged in" for as long as its sign-in file
+/// exists — a sign-in six months stale passed that check on the machine
+/// this was written on — so an expired one is only found out here, and
+/// the owner should be told that, not shown the app's first line of noise.
+fn why(a: &str, b: &str) -> String {
+    let all = format!("{a}\n{b}");
+    let lower = all.to_lowercase();
+    if lower.contains("could not be refreshed")
+        || lower.contains("sign in again")
+        || lower.contains("signing in again")
+        || lower.contains("not logged in")
+    {
+        return "its sign-in has expired — sign out and sign in again on the Brains screen".into();
+    }
+    all.lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| l.starts_with("ERROR:") || l.starts_with("Error:"))
+        .map(|l| l.chars().take(240).collect())
+        .unwrap_or_else(|| first_line(a, b))
 }
 
 fn first_line(a: &str, b: &str) -> String {
@@ -602,6 +624,18 @@ echo 'POLE 12' > "$out""#,
             App::parse("gemini").is_err(),
             "no Gemini sign-in: its terms forbid it"
         );
+
+        // An expired sign-in is said as that, not as the app's first line.
+        assert!(why(
+            "Reading additional input from stdin...\nERROR: Your access token could not be refreshed.",
+            ""
+        )
+        .contains("expired"));
+        assert_eq!(
+            why("starting\nERROR: model overloaded\n", ""),
+            "ERROR: model overloaded"
+        );
+        assert_eq!(why("", "plain trouble"), "plain trouble");
     }
 
     #[test]
