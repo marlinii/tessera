@@ -1578,10 +1578,20 @@ sign-ins need Tessera's own registration with each provider.
 - **"Signed in" overstated Codex.** It says a sign-in exists, not that it
   works; the label now says so.
 
+### 70. "Give it room" filled the room with a blur — done
+
+Studio's expand now paints beyond a photo's edges with Stable Diffusion 1.5
+inpainting (`DiffusionStudio::expand_by_painting`), when the painting brain's
+inpainting file is on this computer; the photo itself is laid back over the
+middle from the original. Result labelled generated. Proven on one real pole
+photo (`examples/studio_demo … expand:16:9`, 209 s). It extended the photo's
+burnt-in map inset as scenery — noted in `docs/studio.md`.
+
 ## Next, from this round
 
-- **Phase 5, the rest.** An inpainting model for Studio (restoration,
-  outpainting, then composites), and the enterprise backend — spec §16. A cross-hub graph that shows a peer's
+- **Phase 5, the rest.** Studio composites (inpainting is in; composites
+  still need the face layer and their own consent design), generative
+  restoration (needs a damage mask), and the enterprise backend — spec §16. A cross-hub graph that shows a peer's
   people (with their owner's agreement, per share) is not built: it would
   send face-layer names across, and wants its own consent design.
 - **Semantic search scans every embedding** — 82 ms at 50,000 photos, so about
