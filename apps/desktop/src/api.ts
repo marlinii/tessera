@@ -14,6 +14,7 @@ import type {
   SecurityStatus,
   BrainInfo,
   BrainWarning,
+  BrainApp,
   BrainsOverview,
   Locality,
   Capability,
@@ -273,6 +274,11 @@ export const api = {
     key?: string;
   }): Promise<{ models: string[]; key_checked: boolean; locality: Locality; destination: string }> =>
     sendJson('POST', '/api/brains/sign-in', p),
+  brainApps: (): Promise<BrainApp[]> => getJson('/api/brains/apps'),
+  appSignIn: (app: string): Promise<BrainApp> => sendJson('POST', `/api/brains/apps/${app}`),
+  appCode: (app: string, code: string): Promise<BrainApp> =>
+    sendJson('POST', `/api/brains/apps/${app}/code`, { code }),
+  appSignOut: (app: string): Promise<BrainApp> => sendJson('DELETE', `/api/brains/apps/${app}`),
   removeBrain: (id: number): Promise<unknown> => sendJson('DELETE', `/api/brains/${id}`),
   testBrain: (id: number): Promise<{ ok: boolean | null; answer?: string }> =>
     sendJson('POST', `/api/brains/${id}/test`),

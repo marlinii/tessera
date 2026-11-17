@@ -92,7 +92,7 @@ pub fn providers() -> Vec<Provider> {
             key: false,
             key_page: "https://claude.com/product/claude-code",
             model: "",
-            note: "Uses the Claude Code app you installed and signed in to; Tessera never sees your sign-in. Anthropic counts this against your plan’s allowance for programs, which a large library can use up. Photos go to Anthropic.",
+            note: "Needs Anthropic’s Claude Code app installed. You sign in here, into a store only Tessera uses — separate from any sign-in you have in Claude Code yourself — and Tessera never sees your password. Each photo is handed to the app inside a sandbox where it can see that one picture and nothing else of yours. Anthropic counts this against your plan’s allowance for programs, which a large library can use up. Photos go to Anthropic.",
         },
         Provider {
             id: "chatgpt-plan",
@@ -102,7 +102,7 @@ pub fn providers() -> Vec<Provider> {
             key: false,
             key_page: "https://developers.openai.com/codex/cli",
             model: "",
-            note: "Uses the Codex app you installed and signed in to with ChatGPT; Tessera never sees your sign-in. It draws on your plan’s Codex allowance. Photos go to OpenAI.",
+            note: "Needs OpenAI’s Codex app installed. You sign in with ChatGPT here, into a store only Tessera uses — separate from any sign-in you have in Codex yourself — and Tessera never sees your password. Each photo is handed to the app inside a sandbox where it can see that one picture and nothing else of yours. It draws on your plan’s Codex allowance. Photos go to OpenAI.",
         },
         Provider {
             id: "anthropic",

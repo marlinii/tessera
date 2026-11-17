@@ -56,8 +56,9 @@ pub struct Service {
     model: String,
     key: Option<Zeroizing<String>>,
     agent: ureq::Agent,
-    /// For a subscription brain: the provider's app, and where it is.
-    app: Option<(crate::apps::App, std::path::PathBuf)>,
+    /// For a subscription brain: the provider's app, where it is, and
+    /// Tessera's private home for it.
+    app: Option<(crate::apps::App, std::path::PathBuf, std::path::PathBuf)>,
     id: String,
     trouble: Mutex<Option<(Instant, String)>>,
 }
@@ -83,15 +84,7 @@ impl Service {
         key: Option<Zeroizing<String>>,
     ) -> Result<Self> {
         if api == ServiceApi::App {
-            // The "address" is which app; the model may be left to the app.
-            let app = crate::apps::App::parse(endpoint)?;
-            let program = app.find().ok_or_else(|| {
-                bad(format!(
-                    "`{}` is not installed on this computer",
-                    app.program()
-                ))
-            })?;
-            return Ok(Self::through(app, program, model));
+            return Err(bad("a subscription brain is made with Service::through"));
         }
         let endpoint = endpoint.trim().trim_end_matches('/').to_string();
         let url = url::Url::parse(&endpoint).map_err(|e| bad(format!("{endpoint}: {e}")))?;
@@ -120,9 +113,15 @@ impl Service {
         })
     }
 
-    /// A subscription brain: `app`, at `program`, asked for `model` (or
-    /// whichever the app uses when none is named).
-    pub fn through(app: crate::apps::App, program: std::path::PathBuf, model: &str) -> Self {
+    /// A subscription brain: `app`, at `program`, signed in within
+    /// Tessera's private `home` for it, asked for `model` (or whichever
+    /// the app uses when none is named).
+    pub fn through(
+        app: crate::apps::App,
+        program: std::path::PathBuf,
+        home: std::path::PathBuf,
+        model: &str,
+    ) -> Self {
         let model = model.trim().to_string();
         Self {
             api: ServiceApi::App,
@@ -135,7 +134,7 @@ impl Service {
             model,
             key: None,
             agent: ureq::AgentBuilder::new().timeout(TIMEOUT).build(),
-            app: Some((app, program)),
+            app: Some((app, program, home)),
             trouble: Mutex::new(None),
         }
     }
@@ -165,8 +164,8 @@ impl Service {
             ServiceApi::Openai => self.ask_openai(&jpeg, prompt),
             ServiceApi::Anthropic => self.ask_anthropic(&jpeg, prompt),
             ServiceApi::App => match &self.app {
-                Some((app, program)) => app
-                    .ask(program, &self.model, &jpeg, prompt)
+                Some((app, program, home)) => app
+                    .ask(program, home, &self.model, &jpeg, prompt)
                     .map(|text| Answer::Text(without_thinking(&text))),
                 None => Err(bad("this brain has no app to ask")),
             },
@@ -188,21 +187,7 @@ impl Service {
     /// it, and if it still comes, the key is unchecked until first use.
     pub fn models(api: ServiceApi, endpoint: &str, key: Option<&str>) -> Result<SignedIn> {
         if api == ServiceApi::App {
-            // Signed in or not is the app's to say; it lists no models, and
-            // uses its own unless one is named.
-            let app = crate::apps::App::parse(endpoint)?;
-            let program = app.find().ok_or_else(|| {
-                bad(format!(
-                    "`{}` is not installed on this computer — install it, then {}",
-                    app.program(),
-                    app.how_to_sign_in()
-                ))
-            })?;
-            app.signed_in(&program)?;
-            return Ok(SignedIn {
-                models: Vec::new(),
-                key_checked: true,
-            });
+            return Err(bad("a subscription is signed in to on the Brains screen"));
         }
         let key = key.map(str::trim).filter(|k| !k.is_empty());
         let models = Self::list(api, endpoint, key)?;

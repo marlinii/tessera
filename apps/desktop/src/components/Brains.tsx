@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '../api';
 import type {
+  BrainApp,
   BrainFamily,
   BrainInfo,
   BrainProvider,
@@ -114,6 +115,125 @@ function CloudWarning({
 }
 
 /**
+ * A subscription: sign in to the provider's own app from here, into a store
+ * only Tessera uses. The owner goes to the provider's page in their browser;
+ * Tessera relays the address and the code, and never sees a password.
+ */
+function PlanSignIn({ provider, onAdded }: { provider: BrainProvider; onAdded: (b: BrainInfo) => void }) {
+  const [app, setApp] = useState<BrainApp | null>(null);
+  const [code, setCode] = useState('');
+  const [model, setModel] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = provider.endpoint;
+
+  const load = useCallback((): void => {
+    api
+      .brainApps()
+      .then((all) => setApp(all.find((a) => a.id === id) ?? null))
+      .catch((e: Error) => setError(e.message));
+  }, [id]);
+  useEffect(load, [load]);
+  // While a sign-in is under way, watch for it finishing.
+  useEffect(() => {
+    if (!app?.pending) return;
+    const t = window.setTimeout(load, 2500);
+    return () => window.clearTimeout(t);
+  }, [app, load]);
+
+  const act = (what: Promise<BrainApp>): void => {
+    setBusy(true);
+    setError(null);
+    what
+      .then(setApp)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+  const add = (): void => {
+    setBusy(true);
+    setError(null);
+    api
+      .addBrain({ api: 'app', endpoint: id, model: model || undefined })
+      .then(onAdded)
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setBusy(false));
+  };
+
+  if (!app) return <p className="brains-muted">{error ?? 'Looking for the app…'}</p>;
+  return (
+    <div className="plan-sign-in">
+      {!app.installed ? (
+        <p className="faces-warn">
+          The provider’s app is not installed on this computer.{' '}
+          <a href={provider.key_page} target="_blank" rel="noreferrer">
+            Get it
+          </a>
+          , then come back.
+        </p>
+      ) : app.signed_in ? (
+        <>
+          <p className="faces-done">
+            ✓ Signed in with {app.signed_in}, in a store only Tessera uses.{' '}
+            {app.confined
+              ? 'Each photo is handed over inside a sandbox: the model can see that one picture and nothing else on this computer.'
+              : 'This system has no sandbox to confine it with, so only Claude Code — held to the one picture by its own rule — can be used.'}
+          </p>
+          <label>
+            Model{' '}
+            <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="leave empty to use the app’s own" />
+          </label>
+          <button type="button" className="primary" disabled={busy} onClick={add}>
+            Add this brain
+          </button>{' '}
+          <button type="button" disabled={busy} onClick={() => act(api.appSignOut(id))}>
+            Sign out here
+          </button>
+        </>
+      ) : app.pending ? (
+        <div className="faces-state on">
+          <p>
+            <strong>1.</strong> Open{' '}
+            <a href={app.pending.url ?? '#'} target="_blank" rel="noreferrer">
+              the provider’s sign-in page
+            </a>{' '}
+            and sign in with your plan.
+          </p>
+          {app.takes_a_code ? (
+            <p>
+              <strong>2.</strong> It shows you a code. Paste it here:{' '}
+              <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />{' '}
+              <button type="button" disabled={busy || !code.trim()} onClick={() => act(api.appCode(id, code))}>
+                Finish signing in
+              </button>
+            </p>
+          ) : (
+            <p>
+              <strong>2.</strong> Enter this one-time code there: <code className="plan-code">{app.pending.code ?? '…'}</code>
+              <br />
+              <span className="brains-muted">
+                Only on the provider’s own page, opened from the link above. Never give it to anyone.
+              </span>
+            </p>
+          )}
+          <p className="brains-muted">Waiting for you to finish…</p>
+          <button type="button" disabled={busy} onClick={() => act(api.appSignOut(id))}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <>
+          <button type="button" className="primary" disabled={busy} onClick={() => act(api.appSignIn(id))}>
+            {busy ? 'Starting…' : 'Sign in with your plan'}
+          </button>
+          {app.failed ? <p className="faces-warn">{app.failed} — try again.</p> : null}
+        </>
+      )}
+      {error ? <p className="faces-error">{error}</p> : null}
+    </div>
+  );
+}
+
+/**
  * Sign in to a provider and pick one of its models. Signing in sends the
  * key to the provider to be checked, and nothing else; no photo goes
  * anywhere until the brain is given something to do — and, off this
@@ -190,6 +310,7 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
         </select>
       </label>
       {chosen.note ? <p className="brains-muted">{chosen.note}</p> : null}
+      {viaApp ? <PlanSignIn key={chosen.id} provider={chosen} onAdded={onAdded} /> : null}
       <label hidden={viaApp}>
         Address{' '}
         <input
@@ -222,17 +343,14 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
           </>
         ) : null}
       </label>
-      <button type="button" disabled={busy || !endpoint || unfilled || (chosen.key && !key)} onClick={signIn}>
-        {busy && !signedIn ? 'Checking…' : viaApp ? 'Check that it is signed in' : 'Sign in'}
+      <button
+        type="button"
+        hidden={viaApp}
+        disabled={busy || !endpoint || unfilled || (chosen.key && !key)}
+        onClick={signIn}
+      >
+        {busy && !signedIn ? 'Signing in…' : 'Sign in'}
       </button>
-      {viaApp && chosen.key_page ? (
-        <>
-          {' '}
-          <a href={chosen.key_page} target="_blank" rel="noreferrer">
-            Get the app
-          </a>
-        </>
-      ) : null}
       {unfilled ? <span className="brains-muted"> Fill in the part of the address in braces.</span> : null}
       {signedIn ? (
         <>
@@ -282,8 +400,8 @@ function AddService({ providers, onAdded }: { providers: BrainProvider[]; onAdde
       )}
       <p className="brains-muted">
         With an API key: signing in sends your key to the provider to be checked, and nothing else; the key is
-        then kept in your system keychain, never in the library. With a subscription: you sign in inside the
-        provider’s own app, and Tessera asks that app — it never sees your sign-in. Either way, no photo goes
+        then kept in your system keychain, never in the library. With a plan: you sign in on the provider’s own
+        page, into a store only Tessera uses; Tessera never sees your password. Either way, no photo goes
         anywhere until you give the brain something to do, and off this computer not until you have read and
         accepted the warning.
       </p>

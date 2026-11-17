@@ -108,7 +108,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_workshop(library_root.join("tessera-edits"))
         // So do photographs rescued from screenshots (spec §10.4).
         .with_rescued(library_root.join("rescued"))
-        .with_exports(library_root.join("exports"));
+        .with_exports(library_root.join("exports"))
+        .with_apps(library_root.join("brain-apps"));
     let state = state
         // Service brains' API keys live in the system keychain.
         .with_secrets(tessera_server::keychain::configured_brains())

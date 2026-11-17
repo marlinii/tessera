@@ -1170,3 +1170,18 @@ export interface SentRecord {
   capability: Capability;
   at: number;
 }
+
+/** A provider's own app a subscription is used through, and its sign-in in Tessera's private store. */
+export interface BrainApp {
+  id: string;
+  installed: boolean;
+  /** How it is signed in ("a Claude plan"), or null. */
+  signed_in: string | null;
+  /** Each question can be confined to one picture by the operating system. */
+  confined: boolean;
+  /** The owner pastes a code back (Claude Code) rather than typing one on the web (Codex). */
+  takes_a_code: boolean;
+  /** A sign-in under way: where to go, and the code to type there. */
+  pending: { url: string | null; code: string | null } | null;
+  failed: string | null;
+}

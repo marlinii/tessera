@@ -26,6 +26,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tessera_ai::apps::App;
 use tessera_ai::{Service, ServiceCaptioner, ServiceReader, ServiceTagger};
 use tessera_core::{
     warning_for, warning_version, AiBrain, AiBrainStore, Assignment, Capability, NewAiBrain, Reach,
@@ -246,6 +247,8 @@ struct Doing {
 pub struct Running {
     doing: Arc<Mutex<HashMap<Capability, Doing>>>,
     fetching: Arc<Mutex<HashMap<String, Option<String>>>>,
+    /// Subscription sign-ins under way, by app (see `apps`).
+    signing_in: Arc<Mutex<HashMap<&'static str, Pending>>>,
     /// Bumped by every [`apply`], so a slow load from an earlier one does
     /// not fill a slot the owner has since emptied.
     generation: Arc<AtomicU64>,
@@ -326,6 +329,21 @@ fn fill(st: &AppState, capability: Capability, loaded: Option<&Loaded>) {
 /// A service brain, ready to ask.
 fn service(st: &AppState, brain: &AiBrain) -> Result<Arc<Service>, String> {
     let api = brain.api.ok_or("not a service")?;
+    if api == ServiceApi::App {
+        let app =
+            App::parse(brain.endpoint.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+        let program = app
+            .find()
+            .ok_or_else(|| format!("`{}` is no longer installed", app.program()))?;
+        let home = app_home(st, app);
+        app.signed_in(&program, &home).map_err(|e| e.to_string())?;
+        return Ok(Arc::new(Service::through(
+            app,
+            program,
+            home,
+            brain.model.as_deref().unwrap_or_default(),
+        )));
+    }
     let key = match (&brain.key_id, &st.secrets) {
         (Some(id), Some(keys)) => keys
             .load_hex(id)
@@ -511,6 +529,12 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/brains/:id/warning", get(warning))
         .route("/api/brains/fetch/:family", post(start_fetch))
         .route("/api/brains/sign-in", post(sign_in))
+        .route("/api/brains/apps", get(apps))
+        .route(
+            "/api/brains/apps/:app",
+            post(app_sign_in).delete(app_sign_out),
+        )
+        .route("/api/brains/apps/:app/code", post(app_code))
         .route("/api/brains/assign", put(assign))
         .route("/api/brains/assign/:capability", delete(unassign))
 }
@@ -700,7 +724,18 @@ async fn add(State(st): State<AppState>, Json(req): Json<Add>) -> ApiResult<Json
                 let endpoint = req.endpoint.clone().unwrap_or_default();
                 let model = req.model.clone().unwrap_or_default();
                 // Checked before anything is kept.
-                Service::new(api, &endpoint, &model, None)?;
+                if api == ServiceApi::App {
+                    let app = App::parse(&endpoint)?;
+                    let program = app.find().ok_or_else(|| {
+                        tessera_core::Error::InvalidData(format!(
+                            "`{}` is not installed on this computer",
+                            app.program()
+                        ))
+                    })?;
+                    app.signed_in(&program, &app_home(&s, app))?;
+                } else {
+                    Service::new(api, &endpoint, &model, None)?;
+                }
                 let (locality, destination) = tessera_ai::service::locate(api, &endpoint, &model);
                 let key = req.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
                 let key_id = match key {
@@ -911,4 +946,351 @@ async fn remove(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Js
     .await?;
     apply(&st);
     Ok(Json(json!({ "removed": removed })))
+}
+
+// ---------------------------------------------------------------------------
+// Subscriptions: signing in to a provider's app, from here, for here
+// ---------------------------------------------------------------------------
+
+/// The apps a subscription can be used through.
+const APPS: [App; 2] = [App::ClaudeCode, App::Codex];
+
+/// A sign-in that has been started and not yet finished.
+#[derive(Default)]
+struct Pending {
+    /// The web address the app said to open.
+    url: Option<String>,
+    /// The one-time code the app said to type there (Codex).
+    code: Option<String>,
+    /// Where a code from the web is pasted back (Claude Code).
+    stdin: Option<std::process::ChildStdin>,
+    /// Why it ended without signing in, when it did.
+    failed: Option<String>,
+    /// Set to stop it: the owner cancelled, or started over.
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Tessera's private home for an app: its sign-in here is its own, and
+/// nobody else on this computer can open it.
+fn app_home(st: &AppState, app: App) -> std::path::PathBuf {
+    let home = st.apps_dir.join(app.id());
+    let _ = private_dir(&st.apps_dir);
+    let _ = private_dir(&home);
+    home
+}
+
+/// Stop a sign-in that is under way, if one is.
+fn stop_sign_in(st: &AppState, app: App) {
+    if let Some(p) = st
+        .brains
+        .signing_in
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(app.id())
+    {
+        p.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+fn private_dir(dir: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn app_json(st: &AppState, app: App) -> Value {
+    let program = app.find();
+    let signed_in = program
+        .as_ref()
+        .and_then(|p| app.signed_in(p, &app_home(st, app)).ok());
+    let held = st
+        .brains
+        .signing_in
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let pending = held.get(app.id());
+    json!({
+        "id": app.id(),
+        "installed": program.is_some(),
+        "signed_in": signed_in,
+        // Whether each question can be confined to its one picture by the
+        // operating system. Without it Codex is not run at all.
+        "confined": tessera_ai::apps::sandbox().is_some(),
+        "takes_a_code": app.takes_a_code(),
+        "pending": pending.filter(|p| p.failed.is_none()).map(|p| json!({
+            "url": p.url,
+            "code": p.code,
+        })),
+        "failed": pending.and_then(|p| p.failed.clone()),
+    })
+}
+
+async fn apps(State(st): State<AppState>) -> ApiResult<Json<Value>> {
+    blocking(move || {
+        Ok(Json(json!(APPS
+            .iter()
+            .map(|a| app_json(&st, *a))
+            .collect::<Vec<_>>())))
+    })
+    .await
+}
+
+/// Colour and cursor codes out of a line the app meant for a terminal.
+fn plain(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // Skip to the letter that ends the sequence.
+            for d in chars.by_ref() {
+                if d.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Start the app's own sign-in, in Tessera's private home for it, and hand
+/// back what it says to do: a web address, and for Codex a code to type
+/// there. The owner signs in with the provider in their browser; the app
+/// keeps what it is given. Tessera only relays the two.
+async fn app_sign_in(
+    State(st): State<AppState>,
+    Path(app): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let app = App::parse(&app).map_err(|e| bad(e.to_string()))?;
+    let s = st.clone();
+    blocking(move || {
+        use std::io::BufRead;
+        let program = app.find().ok_or_else(|| {
+            tessera_core::Error::InvalidData(format!(
+                "`{}` is not installed on this computer — install it first",
+                app.program()
+            ))
+        })?;
+        // One at a time: starting over ends the one before.
+        stop_sign_in(&s, app);
+        let home = app_home(&s, app);
+        let mut command = app.command(&program, &home);
+        command
+            .args(app.sign_in_args())
+            // The address is shown on the Brains screen, not opened behind it.
+            .env("BROWSER", "true")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        // A group of its own: these apps start helpers, and stopping the
+        // sign-in has to stop all of them.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command.spawn().map_err(|e| {
+            tessera_core::Error::InvalidData(format!("it could not be started: {e}"))
+        })?;
+        let pending = Pending {
+            stdin: child.stdin.take(),
+            ..Pending::default()
+        };
+        let stop = pending.stop.clone();
+        s.brains
+            .signing_in
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(app.id(), pending);
+
+        // Read what it says, from both pipes, for the address and the code.
+        let note = move |st: &AppState, line: &str| {
+            let line = plain(line);
+            let mut held = st
+                .brains
+                .signing_in
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let Some(p) = held.get_mut(app.id()) else {
+                return;
+            };
+            if p.url.is_none() {
+                if let Some(at) = line.find("https://") {
+                    p.url = line[at..].split_whitespace().next().map(str::to_string);
+                }
+            }
+            let word = line.trim();
+            let codeish = (8..=12).contains(&word.len())
+                && word.contains('-')
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-');
+            if p.code.is_none() && codeish {
+                p.code = Some(word.to_string());
+            }
+        };
+        let (out, err) = (child.stdout.take(), child.stderr.take());
+        for pipe in [
+            out.map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+            err.map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let st = s.clone();
+            std::thread::spawn(move || {
+                // Claude Code ends its prompt without a newline: split on
+                // either, so the address is seen before it waits.
+                let mut reader = std::io::BufReader::new(pipe);
+                let mut buf = Vec::new();
+                while let Ok(n) = reader.read_until(b'\n', &mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    note(&st, &String::from_utf8_lossy(&buf));
+                    buf.clear();
+                }
+            });
+        }
+        // And wait for it: signed in, given up on, or out of time.
+        let st = s.clone();
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let outcome = loop {
+                match child.try_wait() {
+                    Ok(Some(status)) => break status.success(),
+                    Ok(None)
+                        if stop.load(Ordering::SeqCst)
+                            || started.elapsed() > std::time::Duration::from_secs(16 * 60) =>
+                    {
+                        // The whole group, then the app itself for good measure.
+                        #[cfg(unix)]
+                        let _ = std::process::Command::new("kill")
+                            .args(["-TERM", "--", &format!("-{}", child.id())])
+                            .status();
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break false;
+                    }
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(300)),
+                    Err(_) => break false,
+                }
+            };
+            if stop.load(Ordering::SeqCst) {
+                // Cancelled: whatever replaced it is not this one's to touch.
+                return;
+            }
+            let signed_in = app.signed_in(&program, &app_home(&st, app)).is_ok();
+            let mut held = st
+                .brains
+                .signing_in
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if signed_in {
+                held.remove(app.id());
+                drop(held);
+                apply(&st);
+            } else if let Some(p) = held.get_mut(app.id()) {
+                p.stdin = None;
+                p.failed = Some(if outcome {
+                    "the app finished without signing in".into()
+                } else {
+                    "the sign-in was not completed".into()
+                });
+            }
+        });
+
+        // Give it a moment to say where to go.
+        for _ in 0..80 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let held = s
+                .brains
+                .signing_in
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let ready = held.get(app.id()).is_none_or(|p| {
+                p.failed.is_some() || (p.url.is_some() && (app.takes_a_code() || p.code.is_some()))
+            });
+            if ready {
+                break;
+            }
+        }
+        Ok(Json(app_json(&s, app)))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Code {
+    code: String,
+}
+
+/// Hand the app the code its provider showed the owner (Claude Code).
+async fn app_code(
+    State(st): State<AppState>,
+    Path(app): Path<String>,
+    Json(req): Json<Code>,
+) -> ApiResult<Json<Value>> {
+    let app = App::parse(&app).map_err(|e| bad(e.to_string()))?;
+    blocking(move || {
+        use std::io::Write;
+        {
+            let mut held = st
+                .brains
+                .signing_in
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let stdin = held
+                .get_mut(app.id())
+                .and_then(|p| p.stdin.as_mut())
+                .ok_or_else(|| {
+                    tessera_core::Error::InvalidData("no sign-in is waiting for a code".into())
+                })?;
+            writeln!(stdin, "{}", req.code.trim())
+                .and_then(|()| stdin.flush())
+                .map_err(|e| tessera_core::Error::InvalidData(e.to_string()))?;
+        }
+        // It checks the code with its provider; wait a little for the answer.
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            let held = st
+                .brains
+                .signing_in
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if held.get(app.id()).is_none_or(|p| p.failed.is_some()) {
+                break;
+            }
+        }
+        Ok(Json(app_json(&st, app)))
+    })
+    .await
+}
+
+/// Sign out of Tessera's private home for an app, and remove it. Brains
+/// that used it stop; the owner's own sign-in in the same app is untouched.
+async fn app_sign_out(
+    State(st): State<AppState>,
+    Path(app): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let app = App::parse(&app).map_err(|e| bad(e.to_string()))?;
+    let s = st.clone();
+    let out = blocking(move || {
+        stop_sign_in(&s, app);
+        // Let it stop before its home goes from under it.
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        let home = app_home(&s, app);
+        if let Some(program) = app.find() {
+            let mut command = app.command(&program, &home);
+            command.args(app.sign_out_args());
+            let _ = tessera_ai::apps::run(command, std::time::Duration::from_secs(20));
+        }
+        let _ = std::fs::remove_dir_all(&home);
+        Ok(Json(app_json(&s, app)))
+    })
+    .await?;
+    apply(&st);
+    Ok(out)
 }
