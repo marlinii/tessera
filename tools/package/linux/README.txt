@@ -17,10 +17,13 @@ FIRST RUN
     reads it — it never changes, moves or deletes your photos — and keeps
     watching it for new ones.
 
-    The first start downloads the AI models once (about 600 MB, from
-    Hugging Face) for searching by description and reading text in photos.
-    With no internet it still starts: those passes wait, and catch up by
-    themselves the first time the models can load.
+    Tessera has no AI of its own and never downloads a model by itself.
+    Descriptions, reading text, tags, search by meaning, faces and Studio's
+    painted styles stay off until you give each one a brain on the Brains
+    screen: a model on this computer (press Get it after seeing its size
+    and licence, or point at one you have), a local server such as Ollama
+    or LM Studio, or a service you sign in to. Anything that would send
+    photos off this computer warns you first and records every photo sent.
 
 WHERE THINGS ARE
     Program:   ~/.local/opt/tessera
