@@ -1068,6 +1068,15 @@ export type Capability = 'descriptions' | 'text' | 'tags' | 'search' | 'faces' |
 /** Where a brain really runs — what photos given to it reach. */
 export type Locality = 'this_computer' | 'this_network' | 'internet';
 
+/** What an Ollama server says about one of its models. */
+export interface OllamaModel {
+  sees_pictures: boolean;
+  embeds: boolean;
+  thinks: boolean;
+  /** Ollama's words, naming what to use instead. */
+  retired: string | null;
+}
+
 /** A brain the owner added: a local model, or a service. */
 export interface BrainInfo {
   id: number;

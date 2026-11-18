@@ -83,7 +83,10 @@ impl Workshop {
 
     /// What makes Studio drafts here.
     pub fn studio(&self) -> Arc<dyn Studio> {
-        self.studio.read().unwrap_or_else(|e| e.into_inner()).clone()
+        self.studio
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// The library's C2PA identity: its certificate chain over the hub

@@ -38,7 +38,7 @@ pub mod vector;
 
 pub use ai_brain::{
     warning_for, warning_version, AiBrain, AiBrainStore, Assignment, Capability, Locality,
-    NewAiBrain, Reach, Sent, SendTally, ServiceApi, CLOUD_WARNING,
+    NewAiBrain, Reach, SendTally, Sent, ServiceApi, CLOUD_WARNING,
 };
 pub use appearance::{
     Appearance, AppearanceStore, ColorCount, Gem, KindCount, MediaKind, NewAppearance, Swatch,

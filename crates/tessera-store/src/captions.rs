@@ -24,7 +24,8 @@ impl CaptionStore for SqliteStore {
         let reach = self.reach_sql("p", tessera_core::Capability::Descriptions);
         let conn = self.lock();
         conn.query_row(
-            &format!("SELECT COUNT(*) FROM photo p
+            &format!(
+                "SELECT COUNT(*) FROM photo p
              WHERE p.status = 'active'
                -- Only photos this pass's brain may be given (see `reach_sql`).
                AND {reach}
@@ -32,7 +33,8 @@ impl CaptionStore for SqliteStore {
                AND NOT EXISTS (
                    SELECT 1 FROM caption c
                    WHERE c.photo_id = p.id AND c.model = ?1 AND c.pass_version >= ?2
-               )"),
+               )"
+            ),
             rusqlite::params![model, pass_version],
             |r| r.get::<_, i64>(0),
         )
@@ -97,8 +99,8 @@ impl CaptionStore for SqliteStore {
         let reach = self.reach_sql("p", tessera_core::Capability::Descriptions);
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
-                &format!("SELECT p.id FROM photo p
+            .prepare(&format!(
+                "SELECT p.id FROM photo p
                  WHERE p.status = 'active'
                -- Only photos this pass's brain may be given (see `reach_sql`).
                AND {reach}
@@ -111,8 +113,8 @@ impl CaptionStore for SqliteStore {
                        SELECT 1 FROM caption c
                        WHERE c.photo_id = p.id AND c.model = ?1 AND c.pass_version >= ?2
                    )
-                 ORDER BY p.id LIMIT ?3"),
-            )
+                 ORDER BY p.id LIMIT ?3"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map(params![model, pass_version, limit as i64], |r| {

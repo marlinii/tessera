@@ -81,7 +81,7 @@ pub fn providers() -> Vec<Provider> {
             "ollama",
             "Ollama on this computer",
             "http://127.0.0.1:11434/v1",
-            "For an Ollama subscription, run `ollama signin` once; its cloud models then work here. A model whose name ends in “cloud” runs on Ollama’s servers, not on this computer — Tessera checks.",
+            "For Ollama Cloud, run `ollama signin` once; its cloud models then work here, with no key kept in Tessera. A model whose name ends in “cloud” runs on Ollama’s servers, not on this computer — Tessera checks, and warns before any photo goes. Ollama retires cloud models as newer ones arrive: a retired one is marked, with what Ollama says to use instead.",
         ),
         here("jan", "Jan on this computer", "http://127.0.0.1:1337/v1", ""),
         Provider {
@@ -171,7 +171,13 @@ pub fn providers() -> Vec<Provider> {
         openai("moonshot", "Moonshot (Kimi)", "https://api.moonshot.ai/v1", "https://platform.moonshot.ai/console/api-keys", ""),
         openai("zai", "Z.ai (GLM)", "https://api.z.ai/api/paas/v4", "https://z.ai/manage-apikey/apikey-list", ""),
         openai("deepseek", "DeepSeek", "https://api.deepseek.com/v1", "https://platform.deepseek.com/api_keys", ""),
-        openai("ollama-cloud", "Ollama Cloud", "https://ollama.com/v1", "https://ollama.com/settings/keys", ""),
+        openai(
+            "ollama-cloud",
+            "Ollama Cloud — with an API key, without Ollama installed",
+            "https://ollama.com/v1",
+            "https://ollama.com/settings/keys",
+            "Make a key at ollama.com/settings/keys and give it only to Tessera, so you can revoke it alone — Ollama’s keys do not expire. With Ollama installed, signing in to it (`ollama signin`) and choosing “Ollama on this computer” needs no key at all. Models here have no “-cloud” in their names.",
+        ),
         openai(
             "azure",
             "Microsoft Azure OpenAI / Foundry",

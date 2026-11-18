@@ -27,6 +27,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tessera_ai::apps::App;
+use tessera_ai::service::Need;
 use tessera_ai::{Service, ServiceCaptioner, ServiceReader, ServiceTagger};
 use tessera_core::{
     warning_for, warning_version, AiBrain, AiBrainStore, Assignment, Capability, NewAiBrain, Reach,
@@ -695,6 +696,9 @@ async fn sign_in(State(st): State<AppState>, Json(req): Json<SignIn>) -> ApiResu
             // False where the provider shows its models to anyone: the key
             // is then unchecked until the brain is first used.
             "key_checked": found.key_checked,
+            // From an Ollama server: which models see pictures, make
+            // embeddings, think — and which Ollama has retired.
+            "about": found.about,
             "used_kept_key": kept.is_some(),
             "locality": host.0,
             "destination": host.1,
@@ -926,6 +930,25 @@ async fn assign(State(st): State<AppState>, Json(req): Json<Assign>) -> ApiResul
                 brain.name,
                 req.capability.as_str()
             )));
+        }
+        // An Ollama server says what its model can do; a model that cannot
+        // see is not given photos to look at, and a retired one nothing.
+        if let (Some(ServiceApi::Openai), Some(endpoint), Some(model)) =
+            (brain.api, &brain.endpoint, &brain.model)
+        {
+            let need = match req.capability {
+                Capability::Search => Need::Embeddings,
+                _ => Need::Pictures,
+            };
+            if let Some(why) = tessera_ai::service::ollama_model(endpoint, model)
+                .and_then(|about| about.cannot(need))
+            {
+                return Err(tessera_core::Error::InvalidData(format!(
+                    "{} cannot do {}: {why}",
+                    brain.name,
+                    req.capability.as_str()
+                )));
+            }
         }
         let leaves = brain.locality.leaves();
         if leaves && req.accepted_warning.as_deref() != Some(warning_version().as_str()) {

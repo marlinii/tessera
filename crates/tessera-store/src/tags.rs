@@ -14,7 +14,8 @@ impl TagStore for SqliteStore {
         let reach = self.reach_sql("p", tessera_core::Capability::Tags);
         let conn = self.lock();
         conn.query_row(
-            &format!("SELECT COUNT(*) FROM photo p
+            &format!(
+                "SELECT COUNT(*) FROM photo p
              WHERE p.status = 'active'
                -- Only photos this pass's brain may be given (see `reach_sql`).
                AND {reach}
@@ -22,7 +23,8 @@ impl TagStore for SqliteStore {
                AND NOT EXISTS (
                    SELECT 1 FROM object_scan s
                    WHERE s.photo_id = p.id AND s.pass_version >= ?1
-               )"),
+               )"
+            ),
             [pass_version],
             |r| r.get::<_, i64>(0),
         )
@@ -124,8 +126,8 @@ impl TagStore for SqliteStore {
         let reach = self.reach_sql("p", tessera_core::Capability::Tags);
         let conn = self.lock();
         let mut stmt = conn
-            .prepare(
-                &format!("SELECT p.id FROM photo p
+            .prepare(&format!(
+                "SELECT p.id FROM photo p
                  WHERE p.status = 'active'
                -- Only photos this pass's brain may be given (see `reach_sql`).
                AND {reach}
@@ -138,8 +140,8 @@ impl TagStore for SqliteStore {
                        SELECT 1 FROM object_scan s
                        WHERE s.photo_id = p.id AND s.pass_version >= ?1
                    )
-                 ORDER BY p.id LIMIT ?2"),
-            )
+                 ORDER BY p.id LIMIT ?2"
+            ))
             .map_err(Error::storage)?;
         let rows = stmt
             .query_map(params![pass_version, limit as i64], |r| r.get::<_, i64>(0))

@@ -46,9 +46,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use tessera_core::{
     AlbumId, AlbumKind, AlbumStore, AppearanceStore, CaptionStore, ContentHash, ContentLevel,
-    DecodeStore, EditStore, FaceStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId, PhotoStatus,
-    PhotoStore, RelayStore, Result as CoreResult, Role, Scope, SensitivityTier, Share, ShareId,
-    ShareStore, SpaceId, Timestamp, VaultStore,
+    DecodeStore, EditStore, FaceStore, JobStore, MemoryLevel, NewShare, Peer, Photo, PhotoId,
+    PhotoStatus, PhotoStore, RelayStore, Result as CoreResult, Role, Scope, SensitivityTier, Share,
+    ShareId, ShareStore, SpaceId, Timestamp, VaultStore,
 };
 use tessera_index::thumbnail::ThumbnailCache;
 

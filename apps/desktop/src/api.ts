@@ -17,6 +17,7 @@ import type {
   BrainApp,
   BrainsOverview,
   Locality,
+  OllamaModel,
   Capability,
   NewBrain,
   DraftAbout,
@@ -275,6 +276,7 @@ export const api = {
   }): Promise<{
     models: string[];
     key_checked: boolean;
+    about: Record<string, OllamaModel>;
     used_kept_key: boolean;
     locality: Locality;
     destination: string;

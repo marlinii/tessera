@@ -11,6 +11,7 @@ import type {
   Capability,
   CapabilityState,
   Locality,
+  OllamaModel,
 } from '../types';
 
 const CAPABILITIES: Record<Capability, { name: string; what: string }> = {
@@ -236,6 +237,27 @@ function PlanSignIn({ provider, onAdded }: { provider: BrainProvider; onAdded: (
   );
 }
 
+/** What Ollama says a model does, in a few words for the model list. */
+function modelNote(about: OllamaModel | undefined): string {
+  if (!about) return '';
+  if (about.retired) return ' — retired';
+  const does = [about.sees_pictures ? 'sees pictures' : null, about.embeds ? 'search by meaning' : null].filter(
+    Boolean,
+  );
+  return does.length ? ` — ${does.join(', ')}` : ' — text only';
+}
+
+/** Models that can do Tessera's work first, retired ones last. */
+function byUse(models: string[], about: Record<string, OllamaModel>): string[] {
+  const rank = (m: string): number => {
+    const a = about[m];
+    if (!a) return 1;
+    if (a.retired) return 3;
+    return a.sees_pictures || a.embeds ? 0 : 2;
+  };
+  return [...models].sort((x, y) => rank(x) - rank(y));
+}
+
 /**
  * Sign in to a provider and pick one of its models. Signing in sends the
  * key to the provider to be checked, and nothing else; no photo goes
@@ -262,6 +284,7 @@ function AddService({
   const [signedIn, setSignedIn] = useState<{
     models: string[];
     key_checked: boolean;
+    about: Record<string, OllamaModel>;
     used_kept_key: boolean;
     locality: Locality;
     destination: string;
@@ -293,7 +316,8 @@ function AddService({
       .signInToProvider({ api: chosen.api, endpoint, key: key || undefined })
       .then((r) => {
         setSignedIn(r);
-        if (!r.models.includes(model)) setModel(r.models.includes(chosen.model) ? chosen.model : '');
+        const usable = (m: string): boolean => r.models.includes(m) && !r.about[m]?.retired;
+        if (!usable(model)) setModel(usable(chosen.model) ? chosen.model : '');
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
@@ -388,9 +412,10 @@ function AddService({
             {signedIn.models.length > 0 ? (
               <select value={model} onChange={(e) => setModel(e.target.value)}>
                 <option value="">Choose a model — one that sees pictures, or an embedding model for search…</option>
-                {signedIn.models.map((m) => (
-                  <option key={m} value={m}>
+                {byUse(signedIn.models, signedIn.about).map((m) => (
+                  <option key={m} value={m} disabled={!!signedIn.about[m]?.retired}>
                     {m}
+                    {modelNote(signedIn.about[m])}
                   </option>
                 ))}
               </select>
@@ -402,6 +427,18 @@ function AddService({
               />
             )}
           </label>
+          {signedIn.about[model] && !signedIn.about[model].sees_pictures && !signedIn.about[model].embeds ? (
+            <p className="brains-muted">
+              Ollama says {model} cannot see pictures and makes no embeddings, so it can do none of Tessera’s work.
+              Choose one marked “sees pictures”.
+            </p>
+          ) : null}
+          {Object.values(signedIn.about).some((a) => a.retired) ? (
+            <p className="brains-muted">
+              Ollama has retired the models marked “retired”; they no longer answer. You can remove them from Ollama
+              with <code>ollama rm</code>.
+            </p>
+          ) : null}
           <label>
             Call it <input value={name} onChange={(e) => setName(e.target.value)} placeholder="optional" />
           </label>

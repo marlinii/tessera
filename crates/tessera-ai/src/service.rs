@@ -13,7 +13,16 @@
 //! *in* the picture travels; the owner was told so before any of this ran.
 //!
 //! Where a server really runs is found out, not assumed: see [`locate`].
+//!
+//! An **Ollama** server — on this computer, or ollama.com itself — is also
+//! asked about its model ([`ollama_model`]): whether it sees pictures,
+//! makes embeddings or thinks, and whether Ollama has retired it. A model
+//! that cannot see is never handed a photo to describe, a thinking model is
+//! asked not to think (a photo's caption needs none, and thinking is paid
+//! for in an Ollama Cloud plan's usage), and a retired model says so, with
+//! the replacement Ollama names.
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::net::IpAddr;
 use std::sync::Mutex;
@@ -21,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use image::{imageops, DynamicImage, RgbImage};
+use serde::Serialize;
 use serde_json::{json, Value};
 use tessera_core::{Error, Locality, NewOcrRegion, NewTag, Result, ServiceApi};
 use zeroize::Zeroizing;
@@ -38,6 +48,12 @@ const TIMEOUT: Duration = Duration::from_secs(600);
 /// After a failure — a wrong key, a server that is off — wait this long
 /// before asking again, rather than asking every few seconds forever.
 const BACK_OFF: Duration = Duration::from_secs(60);
+/// A busy service (429, 503) is asked again this many times, waiting as
+/// long as it says — Ollama Cloud, for one, runs only so many requests at
+/// once on a plan — before the failure holds the service back.
+const RETRIES: u32 = 3;
+/// The longest wait for a busy service before trying again.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// The API version this was written against (Anthropic).
 const ANTHROPIC_VERSION: &str = "2026-10-21";
 
@@ -61,6 +77,9 @@ pub struct Service {
     app: Option<(crate::apps::App, std::path::PathBuf, std::path::PathBuf)>,
     id: String,
     trouble: Mutex<Option<(Instant, String)>>,
+    /// What an Ollama server said about the model, and when it was asked —
+    /// asked again after [`BACK_OFF`] while there is no answer.
+    ollama: Mutex<Option<(Instant, Option<OllamaModel>)>>,
 }
 
 impl std::fmt::Debug for Service {
@@ -110,6 +129,7 @@ impl Service {
             app: None,
             id,
             trouble: Mutex::new(None),
+            ollama: Mutex::new(None),
         })
     }
 
@@ -136,6 +156,7 @@ impl Service {
             agent: ureq::AgentBuilder::new().timeout(TIMEOUT).build(),
             app: Some((app, program, home)),
             trouble: Mutex::new(None),
+            ollama: Mutex::new(None),
         }
     }
 
@@ -164,6 +185,14 @@ impl Service {
     pub fn ask(&self, image: &DynamicImage, prompt: &str) -> Result<Answer> {
         if let Some(why) = self.problem() {
             return Err(bad(format!("{} is not answering: {why}", self.id)));
+        }
+        if let Some(about) = self.about() {
+            if let Some(why) = about.cannot(Need::Pictures) {
+                let why = format!("{}: {why}", self.model);
+                *self.trouble.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some((Instant::now(), why.clone()));
+                return Err(bad(why));
+            }
         }
         let jpeg = picture(image);
         let result = match self.api {
@@ -196,6 +225,9 @@ impl Service {
                     "this kind of brain makes no embeddings — search by meaning needs an \
                      embedding model from an OpenAI-compatible service, or a local model",
                 ));
+            }
+            if let Some(why) = self.about().and_then(|a| a.cannot(Need::Embeddings)) {
+                return Err(bad(format!("{}: {why}", self.model)));
             }
             let mut headers = Vec::new();
             if let Some(key) = &self.key {
@@ -242,9 +274,15 @@ impl Service {
             Some(_) => Self::list(api, endpoint, None).is_err(),
             None => false,
         };
+        let about = if api == ServiceApi::Openai {
+            ollama_models(endpoint, &models)
+        } else {
+            BTreeMap::new()
+        };
         Ok(SignedIn {
             models,
             key_checked,
+            about,
         })
     }
 
@@ -335,11 +373,25 @@ impl Service {
     }
 
     fn post(&self, url: &str, body: &Value, headers: &[(&str, String)]) -> Result<Value> {
-        let mut request = self.agent.post(url).set("content-type", "application/json");
-        for (name, value) in headers {
-            request = request.set(name, value);
+        let body = body.to_string();
+        let mut attempt = 0;
+        loop {
+            let mut request = self.agent.post(url).set("content-type", "application/json");
+            for (name, value) in headers {
+                request = request.set(name, value);
+            }
+            match request.send_string(&body) {
+                Err(ureq::Error::Status(429 | 503, response)) if attempt < RETRIES => {
+                    attempt += 1;
+                    std::thread::sleep(busy_wait(response.header("retry-after"), attempt));
+                }
+                done => return Self::answered(done),
+            }
         }
-        match request.send_string(&body.to_string()) {
+    }
+
+    fn answered(done: std::result::Result<ureq::Response, ureq::Error>) -> Result<Value> {
+        match done {
             Ok(response) => {
                 let text = response
                     .into_string()
@@ -369,6 +421,22 @@ impl Service {
         }
     }
 
+    /// What the server says about the model, when it is Ollama.
+    fn about(&self) -> Option<OllamaModel> {
+        if self.api != ServiceApi::Openai {
+            return None;
+        }
+        let mut held = self.ollama.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, about)) = held.as_ref() {
+            if about.is_some() || at.elapsed() < BACK_OFF {
+                return about.clone();
+            }
+        }
+        let about = ollama_model(&self.endpoint, &self.model);
+        *held = Some((Instant::now(), about.clone()));
+        about
+    }
+
     fn ask_openai(&self, jpeg: &[u8], prompt: &str) -> Result<Answer> {
         let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
         let body = json!({
@@ -384,6 +452,13 @@ impl Service {
                 ],
             }],
         });
+        let mut body = body;
+        if self.about().is_some_and(|a| a.thinks) {
+            // A caption needs no thinking, and in an Ollama Cloud plan it is
+            // paid for. "none" turns it off; a model that cannot stop
+            // (gpt-oss) thinks as little as it can.
+            body["reasoning_effort"] = json!("none");
+        }
         let mut headers = Vec::new();
         if let Some(key) = &self.key {
             headers.push(("authorization", format!("Bearer {}", key.as_str())));
@@ -489,6 +564,8 @@ pub struct SignedIn {
     pub models: Vec<String>,
     /// Whether the key was checked: the list came with it and not without.
     pub key_checked: bool,
+    /// What an Ollama server says about each model; empty for any other.
+    pub about: BTreeMap<String, OllamaModel>,
 }
 
 /// What a service said about a picture.
@@ -643,6 +720,154 @@ fn ollama_remote(url: &url::Url, model: &str) -> Option<String> {
     )
 }
 
+/// What an Ollama server says about one of its models.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct OllamaModel {
+    /// It can look at a picture: describe it, read it, tag it.
+    pub sees_pictures: bool,
+    /// It makes embeddings: search by meaning.
+    pub embeds: bool,
+    /// It thinks before it answers.
+    pub thinks: bool,
+    /// Ollama has retired it — in Ollama's words, which name what to use
+    /// instead.
+    pub retired: Option<String>,
+}
+
+/// What a capability needs of a model.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Need {
+    /// To look at photos.
+    Pictures,
+    /// To make embeddings.
+    Embeddings,
+}
+
+impl OllamaModel {
+    /// Why this model cannot do what is needed, if it cannot.
+    pub fn cannot(&self, need: Need) -> Option<String> {
+        if let Some(why) = &self.retired {
+            return Some(why.clone());
+        }
+        match need {
+            Need::Pictures if !self.sees_pictures => Some(
+                "Ollama says this model cannot see pictures — choose one marked \u{201c}sees \
+                 pictures\u{201d}"
+                    .to_string(),
+            ),
+            Need::Embeddings if !self.embeds => Some(
+                "Ollama says this is not an embedding model — search by meaning needs one \
+                 (embeddinggemma, for one, runs on this computer)"
+                    .to_string(),
+            ),
+            _ => None,
+        }
+    }
+
+    fn from_show(shown: &Value) -> Option<Self> {
+        let capabilities: Vec<&str> = shown["capabilities"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        Some(Self {
+            sees_pictures: capabilities.contains(&"vision"),
+            embeds: capabilities.contains(&"embedding"),
+            thinks: capabilities.contains(&"thinking"),
+            retired: None,
+        })
+    }
+}
+
+/// The root of the Ollama API behind an OpenAI-compatible endpoint — when
+/// the endpoint could be Ollama: ollama.com, or a server on this computer
+/// or this network. Nobody else is asked Ollama's questions.
+fn ollama_root(endpoint: &str) -> Option<url::Url> {
+    let mut url = url::Url::parse(endpoint.trim()).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host != "ollama.com" && host_locality(&host) == Locality::Internet {
+        return None;
+    }
+    let path = url.path().trim_end_matches('/').to_string();
+    url.set_path(path.strip_suffix("/v1").unwrap_or(&path));
+    url.set_query(None);
+    Some(url)
+}
+
+/// Ask an Ollama server about `model` (`/api/show`, which sends the
+/// model's name and nothing else). `None` when the server is not Ollama,
+/// does not know the model, or did not answer.
+pub fn ollama_model(endpoint: &str, model: &str) -> Option<OllamaModel> {
+    let root = ollama_root(endpoint)?;
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(10))
+        .build();
+    let url = format!("{}/api/show", root.as_str().trim_end_matches('/'));
+    match agent
+        .post(&url)
+        .send_string(&json!({ "model": model.trim() }).to_string())
+    {
+        Ok(response) => {
+            let shown: Value = serde_json::from_str(&response.into_string().ok()?).ok()?;
+            OllamaModel::from_show(&shown)
+        }
+        // Ollama answers 410 Gone for a cloud model it has retired.
+        Err(ureq::Error::Status(410, response)) => {
+            let said: Value = serde_json::from_str(&response.into_string().ok()?).ok()?;
+            Some(OllamaModel {
+                sees_pictures: false,
+                embeds: false,
+                thinks: false,
+                retired: Some(retired_words(said["error"].as_str()?)),
+            })
+        }
+        Err(_) => None,
+    }
+}
+
+/// Ollama's words for a retired model, without its trailing request
+/// reference.
+fn retired_words(said: &str) -> String {
+    match said.find(" (ref:") {
+        Some(at) => said[..at].trim().to_string(),
+        None => said.trim().to_string(),
+    }
+}
+
+/// [`ollama_model`] for every model a server lists, a few at a time.
+fn ollama_models(endpoint: &str, models: &[String]) -> BTreeMap<String, OllamaModel> {
+    if ollama_root(endpoint).is_none() || models.is_empty() {
+        return BTreeMap::new();
+    }
+    // One question first: a server that is not Ollama is not asked forty.
+    let Some(first) = ollama_model(endpoint, &models[0]) else {
+        return BTreeMap::new();
+    };
+    let mut about = BTreeMap::from([(models[0].clone(), first)]);
+    for batch in models[1..].chunks(8) {
+        let found: Vec<(String, Option<OllamaModel>)> = std::thread::scope(|scope| {
+            let asked: Vec<_> = batch
+                .iter()
+                .map(|m| scope.spawn(move || (m.clone(), ollama_model(endpoint, m))))
+                .collect();
+            asked.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        about.extend(found.into_iter().filter_map(|(m, a)| a.map(|a| (m, a))));
+    }
+    about
+}
+
+/// How long to wait for a busy service: what it asked for (seconds), or
+/// longer each time it is asked again; never more than [`LONGEST_WAIT`].
+fn busy_wait(retry_after: Option<&str>, attempt: u32) -> Duration {
+    let asked = retry_after
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .map(Duration::from_secs);
+    asked
+        .unwrap_or_else(|| Duration::from_secs(5u64 << attempt.min(4)))
+        .min(LONGEST_WAIT)
+}
+
 /// Descriptions, from a service.
 pub struct ServiceCaptioner(pub std::sync::Arc<Service>);
 
@@ -782,6 +1007,74 @@ mod tests {
         assert!(!jpeg.windows(6).any(|w| w == b"Exif\0\0"));
         let small = picture(&DynamicImage::new_rgb8(300, 200));
         assert_eq!(image::load_from_memory(&small).unwrap().width(), 300);
+    }
+
+    #[test]
+    fn ollama_is_asked_only_where_ollama_could_be() {
+        let root = |e: &str| ollama_root(e).map(|u| u.to_string());
+        assert_eq!(
+            root("http://127.0.0.1:11434/v1").as_deref(),
+            Some("http://127.0.0.1:11434/")
+        );
+        assert_eq!(
+            root("https://ollama.com/v1/").as_deref(),
+            Some("https://ollama.com/")
+        );
+        assert_eq!(
+            root("http://192.168.1.20:11434/v1").as_deref(),
+            Some("http://192.168.1.20:11434/")
+        );
+        assert_eq!(root("https://api.openai.com/v1"), None);
+        assert_eq!(root("https://openrouter.ai/api/v1"), None);
+    }
+
+    #[test]
+    fn what_ollama_says_of_a_model_decides_what_it_is_given() {
+        let shown = json!({ "capabilities": ["completion", "thinking", "tools", "vision"] });
+        let seeing = OllamaModel::from_show(&shown).unwrap();
+        assert!(seeing.sees_pictures && seeing.thinks && !seeing.embeds);
+        assert_eq!(seeing.cannot(Need::Pictures), None);
+        assert!(seeing.cannot(Need::Embeddings).is_some());
+
+        let blind =
+            OllamaModel::from_show(&json!({ "capabilities": ["completion", "tools"] })).unwrap();
+        assert!(blind
+            .cannot(Need::Pictures)
+            .unwrap()
+            .contains("cannot see pictures"));
+
+        let words = OllamaModel::from_show(&json!({ "capabilities": ["embedding"] })).unwrap();
+        assert_eq!(words.cannot(Need::Embeddings), None);
+
+        // Not Ollama: nothing said, nothing assumed.
+        assert_eq!(OllamaModel::from_show(&json!({ "model_info": {} })), None);
+    }
+
+    #[test]
+    fn a_retired_model_says_what_to_use_instead() {
+        let why = retired_words(
+            "glm-5 was retired on July 15, 2026. Try glm-5.3-flash:cloud. (ref: 935191cd-421a)",
+        );
+        assert_eq!(
+            why,
+            "glm-5 was retired on July 15, 2026. Try glm-5.3-flash:cloud."
+        );
+        let gone = OllamaModel {
+            sees_pictures: false,
+            embeds: false,
+            thinks: false,
+            retired: Some(why.clone()),
+        };
+        assert_eq!(gone.cannot(Need::Pictures), Some(why));
+    }
+
+    #[test]
+    fn a_busy_service_is_waited_for_as_long_as_it_asks_within_reason() {
+        assert_eq!(busy_wait(Some("7"), 1), Duration::from_secs(7));
+        assert_eq!(busy_wait(Some("3600"), 1), LONGEST_WAIT);
+        assert_eq!(busy_wait(None, 1), Duration::from_secs(10));
+        assert_eq!(busy_wait(Some("soon"), 2), Duration::from_secs(20));
+        assert_eq!(busy_wait(None, 9), LONGEST_WAIT);
     }
 
     #[test]

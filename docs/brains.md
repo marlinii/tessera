@@ -99,7 +99,7 @@ press and forums; the providers' own current terms are the authority):
   suspended accounts for it. **There is no Gemini subscription route here,
   on purpose**; a Gemini API key is the way.
 - **Ollama**: `ollama signin`, then its cloud models work through the Ollama
-  brain as they already did.
+  brain as they already did — see [Ollama Cloud](#ollama-cloud).
 
 So a subscription brain is the provider's **own app**, used on Tessera's
 terms (`tessera-ai/src/apps.rs`): *Claude plan — through Claude Code* and
@@ -310,6 +310,60 @@ the recommended search brain: `ollama pull embeddinggemma`.
 
 Ollama Cloud offers no embedding model (its public catalog, 24 models, was
 checked) — Google's models there (Gemma, Gemini Flash) are chat models.
+
+## Ollama Cloud
+
+Ollama runs its larger models on its own servers, reached two ways, and
+Tessera takes both (checked against Ollama's docs and its live API,
+2026-11-18):
+
+- **Through Ollama on this computer** — the recommended way. Run
+  `ollama signin` once; models tagged `…-cloud` / `…:cloud` then answer on
+  `localhost`, signed by the local install's own key. Tessera keeps no key
+  for them, and places them on the internet at ollama.com
+  ([Where a brain really runs](#where-a-brain-really-runs)).
+- **Directly, with an API key** (*Ollama Cloud* in the list):
+  `https://ollama.com/v1`, `Authorization: Bearer`. Make a key for Tessera
+  alone — Ollama's keys never expire, so revoke it when the brain goes.
+  Model names have no `-cloud` here (`gemma4:31b`).
+
+Either way, Tessera asks Ollama's own `/api/show` about each model — the
+model's name is all it sends — and acts on what it says
+(`service::ollama_model`):
+
+- **Only a model that sees pictures is given photos.** Most of Ollama's
+  cloud catalogue is text only (GLM 5.2/5.3, DeepSeek V4 Pro, Nemotron,
+  gpt-oss). The model list marks each one *sees pictures*, *search by
+  meaning*, *text only* or *retired*, and giving a text-only model
+  Descriptions, Text or Tags is refused — rather than letting it answer about
+  a picture it never saw.
+- **Retired models say so.** Ollama retires cloud models as newer ones
+  arrive (24 served on 2026-11-18; dozens retired since June). A retired
+  model answers `410 Gone` with the replacement, e.g. *"glm-5 was retired on
+  July 15, 2026. Try glm-5.3-flash:cloud."* That sentence is shown in the
+  list (where it cannot be chosen), when assigning, and if a brain in use
+  is retired under it. `ollama rm` clears the stale entries from Ollama.
+- **Thinking is turned off.** Ollama Cloud plans are metered by use, and a
+  caption needs no reasoning: a model Ollama marks *thinking* is asked with
+  `reasoning_effort: "none"` (gpt-oss cannot stop, and thinks as little as
+  it can).
+- **A busy service is waited for.** Plans run only so many models at once
+  (reported 1 / 3 / 10 for Free / Pro / Max). A `429` or `503` is retried
+  up to three times, waiting as long as `Retry-After` says (at most a
+  minute), before the brain is held back.
+
+Only ollama.com and servers on this computer or network are asked these
+questions; no other provider is sent Ollama's API calls.
+
+What Ollama says it does with what it is sent: prompts and responses are
+processed only to answer, not logged or stored, and not used for training
+(its *zero data retention* policy); its privacy policy says data may be
+processed in the United States.
+That is a promise, not something Tessera can check — the warning is shown
+for Ollama Cloud like any other service.
+
+For search by meaning, Ollama Cloud has no embedding model; EmbeddingGemma
+runs on this computer instead (above).
 
 ## Not built
 
