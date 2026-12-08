@@ -138,10 +138,11 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
+                android:labelFor="@+id/deviceName"
                 android:text="@string/phone_name" />
 
             <EditText
-                android:id="@+id/phoneName"
+                android:id="@+id/deviceName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:autofillHints=""

@@ -58,12 +58,12 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             Schedule.cancel(app)
             return Result.success()
         } catch (e: PhoneException.Offline) {
-            settings.lastMessage = e.message
+            settings.lastMessage = e.why
             return Result.retry()
         } catch (e: PhoneException.Busy) {
             return Result.success()
         } catch (e: PhoneException) {
-            settings.lastMessage = e.message
+            settings.lastMessage = e.why
             return Result.failure()
         } finally {
             multicast?.release()

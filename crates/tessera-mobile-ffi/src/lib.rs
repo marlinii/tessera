@@ -43,30 +43,30 @@ pub enum PhoneError {
     #[error("this phone is not paired with a library")]
     NotPaired,
     /// The library said no; the words are its own.
-    #[error("{message}")]
+    #[error("{why}")]
     Refused {
         /// Why.
-        message: String,
+        why: String,
     },
     /// The library could not be reached: away from it with no road there,
     /// or it is not running. Tried again later.
-    #[error("{message}")]
+    #[error("{why}")]
     Offline {
         /// What the network said.
-        message: String,
+        why: String,
     },
     /// Something that should have been one thing was another: an invite
     /// that is not one, a damaged answer.
-    #[error("{message}")]
+    #[error("{why}")]
     Invalid {
         /// What.
-        message: String,
+        why: String,
     },
     /// The phone's own storage failed.
-    #[error("{message}")]
+    #[error("{why}")]
     Storage {
         /// What.
-        message: String,
+        why: String,
     },
     /// A sync is already running.
     #[error("a sync is already running")]
@@ -77,11 +77,11 @@ impl From<SyncError> for PhoneError {
     fn from(e: SyncError) -> Self {
         match e {
             SyncError::Refused(m) if m == NOT_PAIRED => PhoneError::NotPaired,
-            SyncError::Refused(message) => PhoneError::Refused { message },
-            SyncError::Transport(message) => PhoneError::Offline { message },
-            SyncError::Invalid(message) => PhoneError::Invalid { message },
+            SyncError::Refused(why) => PhoneError::Refused { why },
+            SyncError::Transport(why) => PhoneError::Offline { why },
+            SyncError::Invalid(why) => PhoneError::Invalid { why },
             other => PhoneError::Storage {
-                message: other.to_string(),
+                why: other.to_string(),
             },
         }
     }
@@ -89,9 +89,7 @@ impl From<SyncError> for PhoneError {
 
 impl From<std::io::Error> for PhoneError {
     fn from(e: std::io::Error) -> Self {
-        PhoneError::Storage {
-            message: e.to_string(),
-        }
+        PhoneError::Storage { why: e.to_string() }
     }
 }
 
@@ -291,9 +289,8 @@ impl PhoneCore {
         let path = self.dir.join("library.json");
         match hub {
             Some(hub) => {
-                let bytes = serde_json::to_vec_pretty(hub).map_err(|e| PhoneError::Storage {
-                    message: e.to_string(),
-                })?;
+                let bytes = serde_json::to_vec_pretty(hub)
+                    .map_err(|e| PhoneError::Storage { why: e.to_string() })?;
                 write_whole(&path, &bytes)?;
             }
             None => match std::fs::remove_file(&path) {
@@ -306,9 +303,8 @@ impl PhoneCore {
     }
 
     fn keep_memory(&self) -> Result<(), PhoneError> {
-        let bytes = serde_json::to_vec(&*lock(&self.memory)).map_err(|e| PhoneError::Storage {
-            message: e.to_string(),
-        })?;
+        let bytes = serde_json::to_vec(&*lock(&self.memory))
+            .map_err(|e| PhoneError::Storage { why: e.to_string() })?;
         write_whole(&self.dir.join("photos.json"), &bytes)?;
         Ok(())
     }
@@ -336,9 +332,7 @@ impl PhoneCore {
         let fd = source.open(photo.key.clone());
         let (hash, size) = tokio::task::spawn_blocking(move || hash_reader(adopt(fd)?))
             .await
-            .map_err(|e| PhoneError::Storage {
-                message: e.to_string(),
-            })??;
+            .map_err(|e| PhoneError::Storage { why: e.to_string() })??;
         lock(&self.memory).photos.insert(
             photo.key.clone(),
             Known {

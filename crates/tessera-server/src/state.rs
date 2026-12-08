@@ -298,6 +298,12 @@ impl AppState {
         // The owner's phones are answered on the same endpoint, under their
         // own protocol: the same key, the same addresses, found the same way.
         let desk = crate::phones::desk(self, library_root, &name);
+        // The port it had last time, so the addresses phones and peers kept
+        // still lead here when mDNS cannot (a router dropping multicast).
+        let port_file = library_root.join("hub.port");
+        let port = std::fs::read_to_string(&port_file)
+            .ok()
+            .and_then(|p| p.trim().parse::<u16>().ok());
         let hub = tessera_share::Hub::start_with(
             self.store.clone(),
             key,
@@ -309,10 +315,14 @@ impl AppState {
                     mirror: library_root.join("mirror"),
                 },
                 network,
+                port,
             },
             vec![(tessera_sync::ALPN, Box::new(desk.handler()))],
         )
         .await?;
+        if let Some(now) = hub.port().filter(|p| Some(*p) != port) {
+            let _ = std::fs::write(&port_file, format!("{now}\n"));
+        }
         // Photos a phone began and never finished are let go after a while.
         let sweeping = desk.clone();
         tokio::task::spawn_blocking(move || {

@@ -262,30 +262,34 @@ async fn a_stopped_sync_says_what_is_left() {
     assert_eq!((report.sent, report.already_there), (1, 1), "{report:?}");
 }
 
-/// A QR code drawn as a camera would see it: dark modules on white, a
-/// quiet zone round it, each module a few pixels.
+/// A QR code as a phone's camera hands it over: the brightness of a whole
+/// 1280×960 frame, the code turned a quarter (the sensor lies sideways),
+/// in greys rather than black and white, on a textured background.
 fn camera_frame(text: &str) -> (Vec<u8>, u32, u32) {
     let code = qrcode::QrCode::new(text.as_bytes()).unwrap();
     let modules = code.width();
     let colors = code.to_colors();
-    let scale = 4;
-    let quiet = 4;
+    let (w, h) = (1280usize, 960usize);
+    let (scale, quiet) = (6, 4);
     let side = (modules + 2 * quiet) * scale;
-    let mut luma = vec![255u8; side * side];
-    for y in 0..modules {
-        for x in 0..modules {
-            if colors[y * modules + x] == qrcode::Color::Dark {
-                for dy in 0..scale {
-                    for dx in 0..scale {
-                        let px = (x + quiet) * scale + dx;
-                        let py = (y + quiet) * scale + dy;
-                        luma[py * side + px] = 0;
-                    }
-                }
-            }
+    let (left, top) = ((w - side) / 2 + 37, (h - side) / 2 - 21);
+    // Wood grain, give or take.
+    let mut luma: Vec<u8> = (0..w * h)
+        .map(|i| (90 + (i % w * 7 + i / w * 13) % 50) as u8)
+        .collect();
+    for v in 0..side {
+        for u in 0..side {
+            // Turned a quarter: the code's column u is the frame's row.
+            let (mx, my) = (u / scale, v / scale);
+            let dark = mx >= quiet
+                && my >= quiet
+                && mx < modules + quiet
+                && my < modules + quiet
+                && colors[(my - quiet) * modules + (mx - quiet)] == qrcode::Color::Dark;
+            luma[(top + u) * w + left + (side - 1 - v)] = if dark { 45 } else { 205 };
         }
     }
-    (luma, side as u32, side as u32)
+    (luma, w as u32, h as u32)
 }
 
 #[tokio::test]

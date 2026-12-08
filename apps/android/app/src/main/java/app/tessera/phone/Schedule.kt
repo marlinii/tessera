@@ -67,14 +67,18 @@ object Schedule {
         )
     }
 
-    /** Send now: any network, whatever the battery — the owner asked. */
+    /**
+     * Send now: any network, whatever the battery — the owner asked. In
+     * place of an earlier "now" still waiting to try again; the button that
+     * asks is off while a send runs.
+     */
     fun now(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .addTag(TAG_NOW)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
     }
 
     /** No more sends: the library is forgotten, or unpaired this phone. */

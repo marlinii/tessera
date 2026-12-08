@@ -1664,11 +1664,57 @@ bindings generated. Tests: `phone_core` (a real library on loopback: pair,
 send, restart and read nothing twice, a deleted photo counted, unpaired;
 stop and resume; a QR code read from a drawn camera frame).
 
+### 76. There was no app to put on a phone — Phase 3, part 3: done
+
+`apps/android`: a Kotlin shell over `tessera-mobile-ffi` (JDK 21, Gradle
+9.9.3, AGP 9.5.3, compileSdk 37, targetSdk 36, minSdk 26). Pairing by
+scanning the Phones screen's code — frames read by the Rust core — or by
+pasting it. Sends through WorkManager on Wi-Fi while charging by default:
+every six hours, within a minute or so of new photos (a MediaStore content
+trigger, re-armed after each send), or now. Originals byte for byte through
+`ACCESS_MEDIA_LOCATION` + `setRequireOriginal`; photos opened as detached
+file descriptors; Android's multicast lock held while sending, for mDNS; no
+cloud backup of the app's data. `build-core.sh` builds the core and its
+bindings before every Gradle build, copying only the core (iroh's own
+cdylibs are not wanted).
+
+Found by running it on the emulator against a live library, and fixed:
+- **The pairing code was 831 characters**, a dense QR code: the invite was
+  base32 of JSON (the secret as a list of numbers, every address wrapped).
+  Now a few bytes end to end — 247 characters for the same invite.
+- **A restarted library answered on a new port**, so the address a phone
+  kept went stale and only mDNS could find it again — which a router that
+  drops multicast stops. The library now asks for the port it had
+  (`hub.port`; `tessera_relay::bind_on`, any port when that one is taken):
+  phones and peers alike find it where they left it.
+- An error field called `message` collided with Kotlin's
+  `Throwable.message`; it is `why`.
+- "Send now" was ignored while an earlier one waited to retry.
+
+Tests: `tessera-relay` `port` (the port asked for, another when taken);
+invite round trips with every kind of address and a pin, a dozen
+addresses under 260 characters; a code read from a 1280×960 frame turned a
+quarter, in greys on a textured background.
+
 ## Next, from this round
 
-- **Phase 3, part 3.** The Kotlin app over `tessera-mobile-ffi` — pairing
-  by camera, MediaStore, WorkManager on charge and Wi-Fi. Then iOS, later,
-  by the same core.
+- **A physical phone.** Everything above ran on the emulator. Not yet seen
+  on real hardware: mDNS on real Wi-Fi (the emulator's network carries no
+  multicast), the camera reading a code off a laptop screen, Doze. On the
+  emulator a freshly started app's first large send took about 75 s, against
+  3 s for the same core run on the computer: the emulator's user-mode NAT,
+  most likely, while the endpoint joins the DHT.
+- **A phone publishes itself to the DHT for nothing.** It dials; it is never
+  dialled. Its endpoint could skip publishing (`no_publish`).
+- **The DHT carries relay URLs only.** iroh's address lookup publishes
+  relays by default and never IP addresses, so "found across the internet by
+  its key in the DHT, dialled directly" (sharing.md) holds only for a
+  library with a relay. Publishing direct addresses puts the home's IP
+  address, by the library's key, in a public DHT: the owner's call, not a
+  default to change quietly.
+- **iOS**, later, by the same core.
+- **Signing a release.** The app builds as a debug APK; a release needs a
+  signing key the owner keeps, and a way to install it (sideload, F-Droid).
 - **Videos from phones.** The library takes photos; a phone's videos wait
   for the library to take videos at all.
 - **Phase 5, the rest.** Studio composites (inpainting is in; composites

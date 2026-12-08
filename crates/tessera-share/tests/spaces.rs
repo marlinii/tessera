@@ -37,6 +37,7 @@ async fn start(store: Arc<SqliteStore>, dir: &std::path::Path, name: &str) -> Hu
                 mirror: dir.join("mirror"),
             },
             network: Network::Loopback,
+            port: None,
         },
     )
     .await

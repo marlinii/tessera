@@ -108,40 +108,89 @@ pub async fn bind_with(
     pins: &tls::Pins,
 ) -> Result<Endpoint, RelayError> {
     match network {
-        Network::Internet => {
-            let mut builder = Endpoint::builder(presets::Minimal)
-                .secret_key(key)
-                .ca_tls_config(pins.ca_tls_config())
-                .address_lookup(iroh_mainline_address_lookup::DhtAddressLookup::builder())
-                .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
-            // Relays are always spoken, so a peer's own relay can be dialled
-            // — a hub uses the ones it is given (its own relay's, learned
-            // from it; any the owner names), never a default list.
-            let relays = nat_relays()?.unwrap_or_else(iroh::RelayMap::empty);
-            builder = builder.relay_mode(iroh::RelayMode::Custom(relays));
-            builder.bind().await
-        }
-        Network::Relayed => {
-            Endpoint::builder(presets::Minimal)
-                .secret_key(key)
-                .ca_tls_config(pins.ca_tls_config())
-                .clear_ip_transports()
-                .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
-                .bind()
-                .await
-        }
-        Network::Loopback => {
-            Endpoint::builder(presets::Minimal)
-                .secret_key(key)
-                .ca_tls_config(pins.ca_tls_config())
-                .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
-                .bind_addr("127.0.0.1:0")
-                .map_err(RelayError::transport)?
-                .bind()
-                .await
+        Network::Internet => internet(key, pins, None).await,
+        Network::Relayed => Endpoint::builder(presets::Minimal)
+            .secret_key(key)
+            .ca_tls_config(pins.ca_tls_config())
+            .clear_ip_transports()
+            .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
+            .bind()
+            .await
+            .map_err(RelayError::transport),
+        Network::Loopback => loopback(key, pins, 0).await,
+    }
+}
+
+/// The endpoint on this machine only, on `port` (any, when 0).
+async fn loopback(key: SecretKey, pins: &tls::Pins, port: u16) -> Result<Endpoint, RelayError> {
+    Endpoint::builder(presets::Minimal)
+        .secret_key(key)
+        .ca_tls_config(pins.ca_tls_config())
+        .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()))
+        .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], port)))
+        .map_err(RelayError::transport)?
+        .bind()
+        .await
+        .map_err(RelayError::transport)
+}
+
+/// [`bind_with`], on the IPv4 port `port` while it is free, any other when
+/// it is not. A hub that comes back on the port it had is found again at
+/// the address a phone or a peer kept, on a local network that drops the
+/// multicast mDNS needs, without its address being published anywhere.
+pub async fn bind_on(
+    key: SecretKey,
+    network: Network,
+    pins: &tls::Pins,
+    port: Option<u16>,
+) -> Result<Endpoint, RelayError> {
+    if let Some(port) = port.filter(|p| *p != 0) {
+        let asked = match network {
+            Network::Internet => internet(key.clone(), pins, Some(port)).await,
+            Network::Loopback => loopback(key.clone(), pins, port).await,
+            // No sockets of its own to keep.
+            Network::Relayed => return bind_with(key, network, pins).await,
+        };
+        if let Ok(endpoint) = asked {
+            return Ok(endpoint);
         }
     }
-    .map_err(RelayError::transport)
+    bind_with(key, network, pins).await
+}
+
+/// The endpoint on the open network: found through the DHT and mDNS, on
+/// IPv4 port `port` when one is asked for.
+async fn internet(
+    key: SecretKey,
+    pins: &tls::Pins,
+    port: Option<u16>,
+) -> Result<Endpoint, RelayError> {
+    let mut builder = Endpoint::builder(presets::Minimal)
+        .secret_key(key)
+        .ca_tls_config(pins.ca_tls_config())
+        .address_lookup(iroh_mainline_address_lookup::DhtAddressLookup::builder())
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
+    if let Some(port) = port {
+        // In place of the usual any-port IPv4 socket; IPv6 is as usual.
+        builder = builder
+            .bind_addr(std::net::SocketAddr::from(([0, 0, 0, 0], port)))
+            .map_err(RelayError::transport)?;
+    }
+    // Relays are always spoken, so a peer's own relay can be dialled — a
+    // hub uses the ones it is given (its own relay's, learned from it; any
+    // the owner names), never a default list.
+    let relays = nat_relays()?.unwrap_or_else(iroh::RelayMap::empty);
+    builder = builder.relay_mode(iroh::RelayMode::Custom(relays));
+    builder.bind().await.map_err(RelayError::transport)
+}
+
+/// The IPv4 port `endpoint` answers on, if it has one.
+pub fn ipv4_port(endpoint: &Endpoint) -> Option<u16> {
+    endpoint
+        .bound_sockets()
+        .into_iter()
+        .find(|a| a.is_ipv4())
+        .map(|a| a.port())
 }
 
 /// The relays the owner named to carry connections routers will not let

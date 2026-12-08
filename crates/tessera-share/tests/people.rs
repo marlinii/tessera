@@ -39,6 +39,7 @@ async fn hub(name: &str) -> Side {
             name: name.into(),
             places: places.clone(),
             network: Network::Loopback,
+            port: None,
         },
     )
     .await

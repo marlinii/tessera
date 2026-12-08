@@ -13,7 +13,9 @@ class TesseraApp : Application() {
         PhoneCore(
             filesDir.resolve("tessera").absolutePath,
             Settings(this).phoneName,
-            listOf(Build.MANUFACTURER, Build.MODEL).filter { !it.isNullOrBlank() }.joinToString(" "),
+            listOf(Build.MANUFACTURER, Build.MODEL)
+                .filter { !it.isNullOrBlank() && !it.equals("unknown", ignoreCase = true) }
+                .joinToString(" "),
         )
     }
 

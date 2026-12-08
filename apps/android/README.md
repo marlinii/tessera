@@ -17,14 +17,22 @@ library. A thin Kotlin shell over the Rust core in
 
 ## Building
 
-Needs a JDK (17 or later), the Android SDK (platform 36) and NDK (r29), and,
-for the core: `cargo install cargo-ndk` and
-`rustup target add aarch64-linux-android x86_64-linux-android`.
+Needs a JDK (17 or later; built with Temurin 21), the Android SDK
+(platform 37 — the app compiles against 37 and targets 36) and NDK (r29),
+and, for the core: `cargo install cargo-ndk` and
+`rustup target add aarch64-linux-android x86_64-linux-android`. Point
+`local.properties` at the SDK (`sdk.dir=/home/you/Android/Sdk`) or set
+`ANDROID_HOME`.
 
 ```sh
 cd apps/android
 ./gradlew assembleDebug      # builds the core first (build-core.sh)
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The debug APK is about 38 MB: the core for both ABIs. On the emulator,
+`adb emu power ac on` makes it "charging" for the scheduled sends (setting
+the battery through `dumpsys` does not reach JobScheduler).
 
 `build-core.sh` cross-compiles the core into `app/src/main/jniLibs/` and
 writes its Kotlin bindings into `app/src/main/java/uniffi/`; both are

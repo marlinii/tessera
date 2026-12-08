@@ -9,6 +9,7 @@
     <string name="paste_title">Paste the pairing code</string>
     <string name="pair">Pair</string>
     <string name="cancel">Cancel</string>
+    <string name="sending_to">Sending to %1$s</string>
     <string name="sync_now">Send new photos now</string>
     <string name="forget">Forget this library</string>
     <string name="forget_confirm">Forget %1$s? This phone stops sending to it. To be sure it cannot send again, unpair it on the computer too.</string>

@@ -4,7 +4,9 @@ plugins {
 
 android {
     namespace = "app.tessera.phone"
-    compileSdk = 36
+    // The newest AndroidX libraries compile against 37; the app still
+    // targets 36 (targetSdk), so nothing in how it runs changes.
+    compileSdk = 37
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
@@ -22,6 +24,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -41,7 +44,7 @@ android {
 
 // The Rust core and its Kotlin bindings, built fresh before every build
 // (build-core.sh): into jniLibs/ and java/uniffi/, both ignored by git.
-val buildCore by tasks.registering(Exec::class) {
+val buildCore = tasks.register<Exec>("buildCore") {
     description = "Builds the Rust core for Android and generates its Kotlin bindings."
     workingDir = rootDir
     commandLine("./build-core.sh")

@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         status = findViewById(R.id.status)
         progress = findViewById(R.id.progress)
         syncNow = findViewById(R.id.syncNow)
-        phoneName = findViewById(R.id.phoneName)
+        phoneName = findViewById(R.id.deviceName)
 
         allow.setOnClickListener { askPhotos.launch(Access.photoPermissions()) }
         findViewById<Button>(R.id.scan).setOnClickListener {
@@ -164,13 +164,20 @@ class MainActivity : ComponentActivity() {
         unpaired.visibility = if (lib == null) View.VISIBLE else View.GONE
         paired.visibility = if (lib == null) View.GONE else View.VISIBLE
         if (lib == null) return
-        library.text = "Sending to ${lib.name}"
+        library.text = getString(R.string.sending_to, lib.name)
         status.text = buildString {
             if (settings.lastSync == 0L) {
                 append("Nothing sent yet.")
             } else {
                 append("Last send ")
-                append(DateUtils.getRelativeTimeSpanString(settings.lastSync))
+                val ago = System.currentTimeMillis() - settings.lastSync
+                append(
+                    if (ago < DateUtils.MINUTE_IN_MILLIS) {
+                        "just now"
+                    } else {
+                        DateUtils.getRelativeTimeSpanString(settings.lastSync)
+                    },
+                )
                 append(": ")
                 append(if (settings.lastSent == 1L) "1 photo" else "${settings.lastSent} photos")
                 if (settings.lastLeft > 0) append(", ${settings.lastLeft} still to go")
@@ -239,8 +246,8 @@ class MainActivity : ComponentActivity() {
             } catch (e: PhoneException) {
                 val why = when (e) {
                     is PhoneException.Offline ->
-                        "Could not reach the library. Is this phone on the same network as the computer, and is Tessera running there? (${e.message})"
-                    else -> e.message ?: e.toString()
+                        "Could not reach the library. Is this phone on the same network as the computer, and is Tessera running there? (${e.why})"
+                    else -> e.why
                 }
                 Toast.makeText(this@MainActivity, why, Toast.LENGTH_LONG).show()
             }

@@ -19,6 +19,8 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,6 +52,13 @@ class ScanActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContentView(R.layout.activity_scan)
         hint = findViewById(R.id.hint)
+        // Edge to edge: the hint stays above the navigation bar.
+        val pad = hint.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(hint) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, pad + bars.bottom)
+            insets
+        }
         executor = Executors.newSingleThreadExecutor()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
