@@ -1587,6 +1587,43 @@ middle from the original. Result labelled generated. Proven on one real pole
 photo (`examples/studio_demo … expand:16:9`, 209 s). It extended the photo's
 burnt-in map inset as scenery — noted in `docs/studio.md`.
 
+### 71. Photos the library kept itself were not encrypted — done
+
+The database and thumbnails were sealed (#62); photos with no home but the
+library's folder were not: sent by peers, collected from their shares,
+rescued from screenshots, drafts and committed edits. Now each of those
+folders is sealed in an encrypted library (`tessera_core::sealed::seal_folder`,
+`read`, `write`, `shred`; `tessera_server::held`): what is written there is
+encrypted under the file key and named by a keyed hash, and every reader of
+a photo opens it — so decoding, hashing, serving, sharing, exports and
+Studio read one way. Files from before are sealed at the next start, before
+any pass reads them. Tests: `held_tests.rs` (drafts and edits sealed and
+still served and thumbnailed; earlier files sealed and moved, markers left;
+an unencrypted library left plain), `sealed::tests`.
+
+### 72. A shared original told the exact spot it was taken — done
+
+The memory dial tells a peer at most the town; the original file told them
+the GPS position to a few metres. Every original that leaves now has its
+location removed in place (`tessera_index::location::strip`, through
+`policy::original_to_send`): EXIF GPS wherever it sits, XMP `GPS…`
+properties, a motion photo's movie location — length and pixels unchanged,
+the result checked and refused if anything still says where. Kept only
+when the owner ticks "originals keep where they were taken" for a share or a
+space (migration 0040, `PUT /api/share/shares/:id/location`,
+`/api/share/spaces/:id/location`). On the relay, kept originals are a
+collection apart, and stripped ones are named apart, so the originals
+already there are replaced. Tests: `location::tests` (JPEG + XMP, TIFF/RAW,
+HEIC without its marker, PNG checksum, motion photo, refusal),
+`a_shared_original_leaves_without_where_it_was_taken` (two hubs, the real
+EXIF fixture). Surveyed on the owner's own field photos — see the
+`location_survey` example.
+
+### 73. The right to one's image was said only for shares of someone — done
+
+Every new share that carries pictures now says, in the form, that in some
+places showing photos of someone needs their consent.
+
 ## Next, from this round
 
 - **Phase 5, the rest.** Studio composites (inpainting is in; composites

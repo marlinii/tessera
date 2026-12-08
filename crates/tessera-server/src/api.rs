@@ -790,8 +790,9 @@ async fn edit_draft(
     } else {
         "image/jpeg"
     };
-    let bytes = tokio::fs::read(&path)
+    let bytes = tokio::task::spawn_blocking(move || tessera_core::sealed::read(&path))
         .await
+        .map_err(|e| ApiError::Internal(format!("task join error: {e}")))?
         .map_err(|e| ApiError::Internal(format!("read draft: {e}")))?;
     Ok(([(axum::http::header::CONTENT_TYPE, mime)], bytes).into_response())
 }
@@ -828,9 +829,13 @@ async fn photo_file(State(st): State<AppState>, Path(id): Path<i64>) -> Result<R
         Some(p) if st.store.can_see(&p).unwrap_or(false) => p,
         _ => return Err(ApiError::NotFound(format!("photo {id}"))),
     };
-    let bytes = tokio::fs::read(&photo.file_path)
-        .await
-        .map_err(|e| ApiError::Internal(format!("read {}: {e}", photo.file_path)))?;
+    let path = photo.file_path.clone();
+    let bytes = tokio::task::spawn_blocking(move || {
+        tessera_core::sealed::read(std::path::Path::new(&path))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(format!("task join error: {e}")))?
+    .map_err(|e| ApiError::Internal(format!("read {}: {e}", photo.file_path)))?;
     Ok(([(axum::http::header::CONTENT_TYPE, photo.mime)], bytes).into_response())
 }
 
@@ -852,7 +857,7 @@ async fn photo_thumb(
         let original = std::path::Path::new(&photo.file_path);
         let result = match thumbs.jpeg_from_file(&photo.content_hash, original) {
             Ok(thumb) => (thumb, "image/jpeg".to_string()),
-            Err(_) => (std::fs::read(original)?, photo.mime),
+            Err(_) => (tessera_core::sealed::read(original)?, photo.mime),
         };
         Ok(Some(result))
     })

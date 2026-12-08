@@ -31,6 +31,26 @@ context each). It never changes, so:
 Which key the keychain holds for a library is named by a random id in
 `<database>.keyid`, which travels with the folder and says nothing.
 
+## Photos the library keeps itself
+
+Some photos have no home but the library's folder: sent by peers
+(`received/`), collected from their shares to look at offline (`mirror/`),
+cut from screenshots (`rescued/`), drafted and committed in the workshop and
+Studio (`tessera-edits/`). In an encrypted library each of those folders is
+sealed (`tessera_core::sealed`, `tessera_server::held`): every file written
+there — photos, drafts and their notes, a peer's share and what was
+collected of it — is encrypted under the file key, written whole, readable
+by the owner's account only, and a photo is named by a keyed hash, so the
+folder shows neither pictures nor what they are or who sent them. Every
+reader of a photo — decoding, hashing, serving it, sharing it, exporting
+it — opens what is sealed and reads the owner's own photos as they are.
+
+Files from before are sealed at the next start, before anything reads
+them: a photo is moved to a sealed copy under a keyed name and its record
+pointed there, and only then is the plain file overwritten and removed;
+anything else is sealed where it lies, the sealed copy in place before the
+plain bytes are overwritten.
+
 **Never locked out by a key nobody saw.** When the keychain cannot keep the
 key, the library stays unencrypted — and says so on every screen — rather than
 being encrypted under a key only memory holds. It is encrypted at the first
@@ -70,12 +90,10 @@ run (`tessera_ai::fingerprint`).
 ## What this does not cover
 
 - **The owner's own photos** stay where they are, as they are: Tessera reads
-  them and never rewrites them, and other programs use them too. The same
-  goes, for now, for photos Tessera stores itself — received from peers
-  (`received/`), kept offline (`mirror/`), cut from screenshots (`rescued/`),
-  and committed edits and drafts (`tessera-edits/`). They are in the
-  library's folder, readable only by the owner's account, but not yet
-  encrypted.
+  them and never rewrites them, and other programs use them too.
+- **Exports** (`exports/`) are written to be taken away, and are plain by
+  design. So is the one copy of a photo handed to a subscription app for a
+  question (deleted when it answers), and what a service brain is sent.
 - **Old blocks on disk.** Overwriting a file does not reach copies a
   copy-on-write file system or an SSD keeps; that is why everything written
   from the moment of encryption is encrypted, and why a library from before

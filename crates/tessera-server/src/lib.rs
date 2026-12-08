@@ -11,6 +11,7 @@ mod enrich;
 mod events;
 mod exports;
 pub mod faces;
+pub mod held;
 pub mod keychain;
 pub mod login;
 mod mcp;

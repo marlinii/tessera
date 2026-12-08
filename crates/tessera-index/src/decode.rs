@@ -66,9 +66,10 @@ pub fn is_raw(path: &Path) -> bool {
         .is_some_and(|e| RAW_EXTS.contains(&e.as_str()))
 }
 
-/// Read and decode a file.
+/// Read and decode a file — opened first, if it is one the library keeps
+/// sealed (`tessera_core::sealed`).
 pub fn open(path: &Path) -> Result<DynamicImage> {
-    let bytes = std::fs::read(path)
+    let bytes = tessera_core::sealed::read(path)
         .map_err(|e| Error::InvalidData(format!("cannot read {}: {e}", path.display())))?;
     from_bytes(path, &bytes)
 }

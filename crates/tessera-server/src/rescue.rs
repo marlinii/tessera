@@ -135,8 +135,10 @@ async fn keep(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json
                 }
             })
             .collect::<String>();
-        let path = dir.join(format!("{}-from-{stem}.jpg", &hash[..12]));
-        std::fs::write(&path, &bytes)?;
+        let file = tessera_core::sealed::name_in(&dir, &format!("rescued {hash}"))
+            .unwrap_or_else(|| format!("{}-from-{stem}", &hash[..12]));
+        let path = dir.join(format!("{file}.jpg"));
+        tessera_core::sealed::write(&path, &bytes)?;
         let indexer = tessera_index::ingest::Indexer::new(store.as_ref()).with_thumbnails(thumbs);
         let photo = match indexer.ingest_file(&path)? {
             tessera_index::ingest::Outcome::Imported(p)

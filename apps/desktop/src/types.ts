@@ -746,6 +746,8 @@ export interface OutgoingShare {
   memory: MemoryLevel;
   /** Whether their agents may search it through this hub (spec §8.7). */
   agents: boolean;
+  /** Whether originals keep where they were taken; they leave without it unless so. */
+  keep_location: boolean;
   /** The space it makes its peer a member of, if it does. */
   space: number | null;
   created_at: number;
@@ -771,6 +773,8 @@ export interface OwnedSpace {
   content: ContentLevel;
   memory: MemoryLevel;
   agents: boolean;
+  /** Whether originals keep where they were taken, for every member. */
+  keep_location: boolean;
   created_at: number;
   /** How many of the album's photos members see. */
   photos: number;

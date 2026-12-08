@@ -187,17 +187,12 @@ async fn receipt(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<J
         let Some(receipt) = store.get_receipt(photo.id)? else {
             return Ok(Json(json!({ "receipt": null })));
         };
-        let file = match std::fs::File::open(&photo.file_path) {
-            Err(_) => "missing",
-            Ok(mut f) => {
-                let mut hasher = blake3::Hasher::new();
-                match std::io::copy(&mut f, &mut hasher) {
-                    Ok(_) if hasher.finalize().to_hex().as_str() == receipt.content_hash => "same",
-                    Ok(_) => "changed",
-                    Err(_) => "missing",
-                }
-            }
-        };
+        let file =
+            match tessera_index::hash::content_hash_file(std::path::Path::new(&photo.file_path)) {
+                Err(_) => "missing",
+                Ok(hash) if hash.to_hex() == receipt.content_hash => "same",
+                Ok(_) => "changed",
+            };
         Ok(Json(json!({
             "signed": tessera_export::verify_receipt(&receipt),
             "by_this_hub": hub.as_deref() == Some(receipt.hub.as_str()),

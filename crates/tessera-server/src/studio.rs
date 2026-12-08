@@ -112,7 +112,7 @@ async fn photo_provenance(
         let small_enough =
             std::fs::metadata(&photo.file_path).is_ok_and(|m| m.len() <= LARGEST_READ);
         let read = small_enough
-            .then(|| std::fs::read(&photo.file_path).ok())
+            .then(|| tessera_core::sealed::read(std::path::Path::new(&photo.file_path)).ok())
             .flatten()
             .and_then(|bytes| provenance::read(format, &bytes));
         let Some(credential) = read else {

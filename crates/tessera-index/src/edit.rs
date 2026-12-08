@@ -153,17 +153,18 @@ impl EditWorkshop {
             .map_err(|e| Error::InvalidData(format!("cannot create draft dir: {e}")))?;
 
         let (width, height) = canvas.dimensions();
-        if lossless {
-            DynamicImage::ImageRgba8(canvas)
-                .save(&path)
-                .map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let encoded = if lossless {
+            DynamicImage::ImageRgba8(canvas).write_to(&mut bytes, image::ImageFormat::Png)
         } else {
             // JPEG has no alpha; the composed frame is opaque anyway.
-            DynamicImage::ImageRgba8(canvas)
-                .to_rgb8()
-                .save(&path)
-                .map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
-        }
+            DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(canvas).to_rgb8())
+                .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        };
+        encoded.map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
+        // Sealed when the library is encrypted (`tessera_core::sealed`).
+        tessera_core::sealed::write(&path, bytes.get_ref())
+            .map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
 
         Ok(Preview {
             token,
@@ -228,10 +229,19 @@ impl EditWorkshop {
             .and_then(|s| s.to_str())
             .unwrap_or("photo");
         let ext = draft.extension().and_then(|s| s.to_str()).unwrap_or("jpg");
-        let mut target = library_dir.join(format!("{stem} (edited).{ext}"));
+        // In an encrypted library the name says nothing of the source; the
+        // draft is already sealed, and stays so where it lands.
+        let named =
+            |n: u32| match tessera_core::sealed::name_in(library_dir, &format!("edit {token} {n}"))
+            {
+                Some(name) => library_dir.join(format!("{name}.{ext}")),
+                None if n == 1 => library_dir.join(format!("{stem} (edited).{ext}")),
+                None => library_dir.join(format!("{stem} (edited {n}).{ext}")),
+            };
+        let mut target = named(1);
         let mut n = 2;
         while target.exists() {
-            target = library_dir.join(format!("{stem} (edited {n}).{ext}"));
+            target = named(n);
             n += 1;
         }
 

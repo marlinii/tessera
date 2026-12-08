@@ -66,9 +66,9 @@ Checked 2026-11-05.
 
 ## In the product, still to do
 
-- **Location in shared photos**: GPS in EXIF is "precise geolocation" (CPRA, Washington MHMDA). Strip it from shared originals by default unless the owner keeps it.
-- **Photo files Tessera stores itself** (received, mirrored, rescued, edits) encrypted like the database — see `docs/security.md`.
-- **Right to one's image** (Germany, France, Quebec): noted in the share form when a share takes someone in; general sharing could say so too.
+- **Location in shared photos** — **done** (#72): GPS in EXIF is "precise geolocation" (CPRA, Washington MHMDA); every original that leaves has it removed in place unless the owner keeps it for that share or space — `docs/sharing.md`.
+- **Photo files Tessera stores itself** (received, mirrored, rescued, edits) — **done** (#71): sealed like the database — `docs/security.md`.
+- **Right to one's image** (Germany, France, Quebec) — **done** (#73): said in the share form for every share that carries pictures, and more fully when a share takes someone in.
 
 ## When Studio ships (Phase 5)
 

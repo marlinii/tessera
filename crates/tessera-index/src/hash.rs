@@ -8,10 +8,25 @@ use image::DynamicImage;
 use tessera_core::{ContentHash, Phash, Result};
 
 /// Stream a file through BLAKE3 and return its content hash (the exact-dedup identity).
+///
+/// A file the library keeps sealed is hashed as what it holds, so a photo
+/// is the same photo sealed or not.
 pub fn content_hash_file(path: &Path) -> Result<ContentHash> {
     let mut file = File::open(path)?;
     let mut hasher = blake3::Hasher::new();
     let mut buf = [0u8; 64 * 1024];
+    let mut head = 0;
+    while head < 4 {
+        let n = file.read(&mut buf[head..4])?;
+        if n == 0 {
+            break;
+        }
+        head += n;
+    }
+    if tessera_core::sealed::is_sealed(&buf[..head]) {
+        return Ok(content_hash_bytes(&tessera_core::sealed::read(path)?));
+    }
+    hasher.update(&buf[..head]);
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {

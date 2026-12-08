@@ -81,13 +81,24 @@ fn blob_aad(queue: &str, name: &str) -> Vec<u8> {
 
 /// A photo's name on the relay: keyed by a secret only the owner holds, so
 /// the relay cannot test a content hash it knows against the queue.
-fn blob_name(naming_key: &[u8], size: Size, hash: &str) -> Result<String, ShareError> {
+///
+/// An original that keeps where it was taken (`located`) is named apart
+/// from one without: when that choice changes, the other goes up and the
+/// first comes down. ("full" was the name of every original before
+/// locations were removed, so those are replaced too.)
+fn blob_name(
+    naming_key: &[u8],
+    size: Size,
+    located: bool,
+    hash: &str,
+) -> Result<String, ShareError> {
     let key: [u8; 32] = naming_key
         .try_into()
         .map_err(|_| ShareError::Invalid("a naming key is 32 bytes".into()))?;
-    let tier = match size {
-        Size::Thumb => "thumb",
-        Size::Full => "full",
+    let tier = match (size, located) {
+        (Size::Thumb, _) => "thumb",
+        (Size::Full, true) => "full",
+        (Size::Full, false) => "original",
     };
     let mut hasher = blake3::Hasher::new_keyed(&key);
     hasher.update(tier.as_bytes());
@@ -253,6 +264,8 @@ struct CollectionPlan {
     /// Who held keys before and should be shut out now.
     shut_out: Vec<String>,
     rotated: bool,
+    /// Whether its originals keep where they were taken.
+    located: bool,
     /// Photos to put there: name, rendition, file, content hash.
     uploads: Vec<(String, Size, PathBuf, String)>,
     /// Names to take off.
@@ -268,6 +281,7 @@ fn plan_collection<S: ShareLibrary>(
     relay: &str,
     key: &str,
     shares: &[(Share, Peer)],
+    located: bool,
 ) -> Result<CollectionPlan, ShareError> {
     // Who should hold keys, at the most generous of their shares.
     let mut wanted: BTreeMap<String, ContentLevel> = BTreeMap::new();
@@ -333,10 +347,10 @@ fn plan_collection<S: ShareLibrary>(
         for photo in policy::contents(store, &shares[0].0, policy::Reach::Relay)? {
             let hash = photo.content_hash.to_hex();
             let path = PathBuf::from(&photo.file_path);
-            let name = blob_name(&collection.naming_key, Size::Thumb, &hash)?;
+            let name = blob_name(&collection.naming_key, Size::Thumb, located, &hash)?;
             needed.insert(name, (Size::Thumb, path.clone(), hash.clone()));
             if full {
-                let name = blob_name(&collection.naming_key, Size::Full, &hash)?;
+                let name = blob_name(&collection.naming_key, Size::Full, located, &hash)?;
                 needed.insert(name, (Size::Full, path, hash));
             }
         }
@@ -363,8 +377,23 @@ fn plan_collection<S: ShareLibrary>(
         readers: wanted.into_keys().collect(),
         shut_out,
         rotated,
+        located,
         uploads,
         stale,
+    })
+}
+
+/// The collection a share's photos go up in: one per scope, so every
+/// share of the same photos shares their keys — and apart for originals
+/// that keep where they were taken, since a peer holding a collection's
+/// keys can read all of it.
+fn collection_key<S: ShareLibrary>(store: &S, share: &Share) -> Result<(String, bool), ShareError> {
+    let key = share.scope.key();
+    let located = share.content >= ContentLevel::Full && store.keeps_location(share.id)?;
+    Ok(if located {
+        (format!("{key} with location"), true)
+    } else {
+        (key, false)
     })
 }
 
@@ -387,6 +416,7 @@ fn seal_manifest<S: ShareLibrary>(
             .collect(),
         None => HashMap::new(),
     };
+    let located = collection_key(store, share)?.1;
     let refer = |size: Size, hash: &str| -> Result<Option<BlobRef>, ShareError> {
         let Some(c) = collection else { return Ok(None) };
         let allowed = match size {
@@ -397,7 +427,7 @@ fn seal_manifest<S: ShareLibrary>(
             return Ok(None);
         }
         Ok(blobs
-            .get(&blob_name(&c.naming_key, size, hash)?)
+            .get(&blob_name(&c.naming_key, size, located, hash)?)
             .map(|b| BlobRef {
                 name: b.name.clone(),
                 epoch: b.epoch,
@@ -480,33 +510,45 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
 
     // --- What is shared, by scope, with whom.
     let s = store.clone();
-    let live_shares: Vec<(Share, Peer)> = blocking(move || {
+    let live: Vec<(Share, Peer, (String, bool))> = blocking(move || {
         let mut out = Vec::new();
         for share in s.list_shares()? {
             if share.revoked_at.is_some() {
                 continue;
             }
             if let Some(peer) = s.get_peer(share.peer)?.filter(live) {
-                out.push((share, peer));
+                let key = collection_key(s.as_ref(), &share)?;
+                out.push((share, peer, key));
             }
         }
         Ok(out)
     })
     .await?;
-    let mut by_scope: BTreeMap<String, Vec<(Share, Peer)>> = BTreeMap::new();
-    for (share, peer) in &live_shares {
+    let mut by_scope: BTreeMap<String, (bool, Vec<(Share, Peer)>)> = BTreeMap::new();
+    for (share, peer, (key, located)) in &live {
         by_scope
-            .entry(share.scope.key())
-            .or_default()
+            .entry(key.clone())
+            .or_insert_with(|| (*located, Vec::new()))
+            .1
             .push((share.clone(), peer.clone()));
     }
+    let live_shares: Vec<(Share, Peer, String)> = live
+        .into_iter()
+        .map(|(share, peer, (key, _))| (share, peer, key))
+        .collect();
 
     // --- Each collection: keys, readers, photos.
     let mut collections: HashMap<String, RelayCollection> = HashMap::new();
-    for (key, shares) in &by_scope {
-        let (s, k, shares_for_plan, r) =
-            (store.clone(), key.clone(), shares.clone(), relay.clone());
-        let plan = blocking(move || plan_collection(s.as_ref(), &r, &k, &shares_for_plan)).await?;
+    for (key, (located, shares)) in &by_scope {
+        let (s, k, shares_for_plan, r, located) = (
+            store.clone(),
+            key.clone(),
+            shares.clone(),
+            relay.clone(),
+            *located,
+        );
+        let plan = blocking(move || plan_collection(s.as_ref(), &r, &k, &shares_for_plan, located))
+            .await?;
         let queue = plan.collection.queue.clone();
         for endpoint in &plan.shut_out {
             mailbox.deny(&queue, endpoint).await?;
@@ -516,12 +558,17 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
         }
         for (name, size, path, hash) in &plan.uploads {
             let (p, path, hash, size) = (places.clone(), path.clone(), hash.clone(), *size);
+            let located = plan.located;
             let bytes = blocking(move || match size {
                 Size::Thumb => p
                     .thumbs
                     .jpeg_from_file(&tessera_core::ContentHash::from_hex(&hash)?, &path)
                     .map_err(Into::into),
-                Size::Full => Ok::<Vec<u8>, ShareError>(std::fs::read(path)?),
+                // Without where it was taken, unless the owner keeps it; one
+                // whose location cannot be removed is not offered.
+                Size::Full => {
+                    policy::original_to_send(&path, located)?.map_err(ShareError::Refused)
+                }
             })
             .await;
             // A file that went missing since it was indexed is skipped, not
@@ -560,9 +607,9 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
 
     // --- A manifest per live share, sealed to its peer.
     let me = mailbox.me();
-    for (share, peer) in &live_shares {
+    for (share, peer, collection_key) in &live_shares {
         let (s, k, sh, pe) = (store.clone(), key.clone(), share.clone(), peer.clone());
-        let collection = collections.get(&share.scope.key()).cloned();
+        let collection = collections.get(collection_key).cloned();
         let sealed = {
             let r = relay.clone();
             blocking(move || seal_manifest(s.as_ref(), &r, &k, &sh, &pe, collection.as_ref()))
@@ -613,15 +660,15 @@ pub async fn publish<S: ShareLibrary + Send + Sync + 'static>(
         Ok((s.relay_manifests(&r)?, gone))
     })
     .await?;
-    let live_ids: HashSet<ShareId> = live_shares.iter().map(|(s, _)| s.id).collect();
+    let live_ids: HashSet<ShareId> = live_shares.iter().map(|(s, _, _)| s.id).collect();
     let still_shared: HashSet<&str> = live_shares
         .iter()
-        .map(|(_, p)| p.endpoint.as_str())
+        .map(|(_, p, _)| p.endpoint.as_str())
         .collect();
     let contributing: HashSet<&str> = live_shares
         .iter()
-        .filter(|(s, _)| s.role.may_contribute())
-        .map(|(_, p)| p.endpoint.as_str())
+        .filter(|(s, _, _)| s.role.may_contribute())
+        .map(|(_, p, _)| p.endpoint.as_str())
         .collect();
     for m in published.iter().filter(|m| !live_ids.contains(&m.share)) {
         let queue = to_queue(&m.endpoint);
@@ -912,7 +959,7 @@ impl Mirror {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.starts_with("share-") && name.ends_with(".json") {
-                let bytes = std::fs::read(entry.path())?;
+                let bytes = tessera_core::sealed::read(&entry.path())?;
                 if let Ok(m) = serde_json::from_slice::<Manifest>(&bytes) {
                     out.push(m);
                 }
@@ -924,7 +971,7 @@ impl Mirror {
 
     /// One share collected from this peer.
     pub fn manifest(&self, peer: &Peer, share: i64) -> Result<Option<Manifest>, ShareError> {
-        match std::fs::read(self.manifest_path(peer, share)) {
+        match tessera_core::sealed::read(&self.manifest_path(peer, share)) {
             Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),
@@ -1014,18 +1061,13 @@ impl Mirror {
     /// A photo's bytes, if already collected and still what the manifest
     /// says it is.
     fn cached(&self, peer: &Peer, blob: &BlobRef) -> Option<Vec<u8>> {
-        let bytes = std::fs::read(self.blob_path(peer, &blob.name)).ok()?;
+        let bytes = tessera_core::sealed::read(&self.blob_path(peer, &blob.name)).ok()?;
         (blake3::hash(&bytes).to_hex().as_str() == blob.digest).then_some(bytes)
     }
 
     fn keep(&self, peer: &Peer, name: &str, bytes: &[u8]) -> Result<(), ShareError> {
-        let path = self.blob_path(peer, name);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let partial = path.with_extension("partial");
-        std::fs::write(&partial, bytes)?;
-        std::fs::rename(partial, path)?;
+        // Whole or not at all, and sealed in an encrypted library.
+        tessera_core::sealed::write(&self.blob_path(peer, name), bytes)?;
         Ok(())
     }
 }
@@ -1110,11 +1152,7 @@ pub async fn sync(
         if older {
             continue;
         }
-        let path = mirror.manifest_path(owner, id);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&path, &body)?;
+        tessera_core::sealed::write(&mirror.manifest_path(owner, id), &body)?;
     }
 
     // Withdrawn shares go, and so do photos no remaining share names.

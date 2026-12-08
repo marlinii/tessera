@@ -315,7 +315,7 @@ where
             return Ok(Outcome::SkippedDuplicate);
         }
 
-        let bytes = std::fs::read(path)?;
+        let bytes = tessera_core::sealed::read(path)?;
         let exif = read_exif(&bytes);
 
         let mut new = NewPhoto::new(content_hash, path.to_string_lossy(), mime_for(path));

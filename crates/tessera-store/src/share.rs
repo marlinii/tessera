@@ -385,8 +385,9 @@ impl ShareStore for SqliteStore {
         conn.execute(
             "INSERT INTO share
                (name, scope, landing_album, peer_id, role, content, memory, created_at, agents,
-                space_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                space_id, keep_location)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                     coalesce((SELECT keep_location FROM space WHERE id = ?10), 0))",
             params![
                 share.name,
                 scope,
@@ -501,6 +502,29 @@ impl ShareStore for SqliteStore {
             .execute(
                 "UPDATE share SET agents = ?2 WHERE id = ?1 AND revoked_at IS NULL",
                 params![id.0, allowed],
+            )
+            .map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
+    fn keeps_location(&self, id: ShareId) -> Result<bool> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT keep_location FROM share WHERE id = ?1",
+            params![id.0],
+            |r| r.get(0),
+        )
+        .optional()
+        .map(|keep| keep.unwrap_or(false))
+        .map_err(Error::storage)
+    }
+
+    fn set_keep_location(&self, id: ShareId, keep: bool) -> Result<bool> {
+        let conn = self.lock();
+        let n = conn
+            .execute(
+                "UPDATE share SET keep_location = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id.0, keep],
             )
             .map_err(Error::storage)?;
         Ok(n > 0)
@@ -635,6 +659,38 @@ impl ShareStore for SqliteStore {
             tx.execute(
                 "UPDATE share SET agents = ?2 WHERE space_id = ?1 AND revoked_at IS NULL",
                 params![id.0, allowed],
+            )
+            .map_err(Error::storage)?;
+        }
+        tx.commit().map_err(Error::storage)?;
+        Ok(n > 0)
+    }
+
+    fn space_keeps_location(&self, id: SpaceId) -> Result<bool> {
+        let conn = self.lock();
+        conn.query_row(
+            "SELECT keep_location FROM space WHERE id = ?1",
+            params![id.0],
+            |r| r.get(0),
+        )
+        .optional()
+        .map(|keep| keep.unwrap_or(false))
+        .map_err(Error::storage)
+    }
+
+    fn set_space_keep_location(&self, id: SpaceId, keep: bool) -> Result<bool> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(Error::storage)?;
+        let n = tx
+            .execute(
+                "UPDATE space SET keep_location = ?2 WHERE id = ?1 AND closed_at IS NULL",
+                params![id.0, keep],
+            )
+            .map_err(Error::storage)?;
+        if n > 0 {
+            tx.execute(
+                "UPDATE share SET keep_location = ?2 WHERE space_id = ?1 AND revoked_at IS NULL",
+                params![id.0, keep],
             )
             .map_err(Error::storage)?;
         }

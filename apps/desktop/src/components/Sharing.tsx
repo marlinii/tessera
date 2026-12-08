@@ -59,6 +59,15 @@ const MEMORY: Record<MemoryLevel, string> = {
   rich: 'places and descriptions',
 };
 
+const LOCATION_HINT =
+  'Phones write the exact spot a photo was taken into the file — to a few metres. Tessera takes it out of every original it sends, since a share tells at most the town. Tick this to send originals with it: anyone who has them can see where each was taken, and so can anyone they pass them to.';
+
+const KEPT_LOCATION_NOTE =
+  '📍 The originals go with the exact spot each was taken — closer than any town. Whoever has them can see it, and so can anyone they pass them to.';
+
+const IMAGE_RIGHTS_NOTE =
+  'In some places — France, Germany, Quebec among them — showing photos of someone to others needs their consent. If someone in these photos would mind, ask them first.';
+
 const AGENTS_HINT =
   'Let their AI agents search this share by place, date and description — only what the memory setting already lets them read — and, when the share carries pictures, look at a photo’s preview (never the original). Answered by this hub while it is running; every question and every look is shown under what they have asked.';
 
@@ -1023,6 +1032,7 @@ function NewShare({
   const [content, setContent] = useState<ContentLevel>('thumbnails');
   const [memory, setMemory] = useState<MemoryLevel>('none');
   const [agents, setAgents] = useState(false);
+  const [keepLocation, setKeepLocation] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [preview, setPreview] = useState<{
     photos: number;
@@ -1101,12 +1111,22 @@ function NewShare({
           return;
         }
         api
-          .share({ scope, name: name.trim() || undefined, peer: peer.id, role, content, memory, agents })
+          .share({
+            scope,
+            name: name.trim() || undefined,
+            peer: peer.id,
+            role,
+            content,
+            memory,
+            agents,
+            keep_location: content === 'full' && keepLocation,
+          })
           .then(() => {
             setInclude([EMPTY]);
             setExclude([]);
             setName('');
             setAgents(false);
+            setKeepLocation(false);
             onShared();
           })
           .catch((err) => setFailed(message(err)));
@@ -1218,7 +1238,10 @@ function NewShare({
           In some places — France, Germany, Quebec among them — showing photos of someone to others needs their
           consent; ask them if you are not sure.
         </p>
+      ) : !editing && content !== 'none' ? (
+        <p className="share-note">{IMAGE_RIGHTS_NOTE}</p>
       ) : null}
+      {!editing && content === 'full' && keepLocation ? <p className="share-note">{KEPT_LOCATION_NOTE}</p> : null}
       {scope.include.some((s) => s.vault !== undefined) ? (
         <p className="share-note">
           🔒 {peer.name} sees into a vault only while you have it unlocked, and only while Tessera is
@@ -1277,6 +1300,16 @@ function NewShare({
               <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
               their agents may search and look
             </label>
+            {content === 'full' ? (
+              <label className="share-agents" title={LOCATION_HINT}>
+                <input
+                  type="checkbox"
+                  checked={keepLocation}
+                  onChange={(e) => setKeepLocation(e.target.checked)}
+                />
+                originals keep where they were taken
+              </label>
+            ) : null}
           </>
         )}
         <button type="submit" disabled={empty || unnamed || mustAgree || previewFailed !== null}>
@@ -1666,6 +1699,16 @@ function SpaceCard({
           />
           agents
         </label>
+        {space.content === 'full' ? (
+          <label className="share-agents" title={LOCATION_HINT}>
+            <input
+              type="checkbox"
+              checked={space.keep_location}
+              onChange={(e) => act(api.setSpaceLocation(space.id, e.target.checked))}
+            />
+            📍 location
+          </label>
+        ) : null}
         <button onClick={() => (photos === null ? loadPhotos() : setPhotos(null))}>
           {photos === null ? 'Photos' : 'Hide photos'}
         </button>
@@ -1795,6 +1838,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
   const [content, setContent] = useState<ContentLevel>('full');
   const [memory, setMemory] = useState<MemoryLevel>('facts');
   const [agents, setAgents] = useState(false);
+  const [keepLocation, setKeepLocation] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [faces, setFaces] = useFaces(false);
   const free = albums.filter((a) => a.kind === 'manual' && !taken.includes(a.id));
@@ -1816,12 +1860,14 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
             content,
             memory,
             agents,
+            keep_location: content === 'full' && keepLocation,
           })
           .then(() => {
             setName('');
             setAlbum('');
             setPerson('');
             setAgents(false);
+            setKeepLocation(false);
             onMade();
           })
           .catch((err) => setFailed(message(err)));
@@ -1879,6 +1925,12 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
         <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />
         members’ agents may search and look
       </label>
+      {content === 'full' ? (
+        <label className="share-agents" title={LOCATION_HINT}>
+          <input type="checkbox" checked={keepLocation} onChange={(e) => setKeepLocation(e.target.checked)} />
+          originals keep where they were taken
+        </label>
+      ) : null}
       <button type="submit" disabled={!ready}>
         Make space
       </button>
@@ -2130,6 +2182,18 @@ function PeerCard({
               />
               agents
             </label>
+            {s.content === 'full' && s.space === null ? (
+              <label className="share-agents" title={LOCATION_HINT}>
+                <input
+                  type="checkbox"
+                  checked={s.keep_location}
+                  onChange={(e) => {
+                    api.setShareLocation(s.id, e.target.checked).then(onChanged).catch(() => undefined);
+                  }}
+                />
+                📍 location
+              </label>
+            ) : null}
             {s.space === null ? (
               <button onClick={() => setEditing(editing === s.id ? null : s.id)}>Change…</button>
             ) : null}
