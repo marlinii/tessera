@@ -1648,12 +1648,27 @@ not kept, sealed, swept), `phones_tests` (through the daemon's API), store.
 The whole sharing stack, `tessera-sync` included, cross-compiles for
 Android arm64 unchanged.
 
+### 75. The phone had no core to run — Phase 3, part 2: done
+
+`tessera-mobile-ffi` (library `tessera_mobile`, UniFFI 0.33): what the
+Android app calls, the same Rust as the library's side. `Companion` keeps
+the phone's key, the library it is paired with, and a hash of every photo
+against its size and date (read once; the library asked about it once);
+`sync` hashes what is new, asks about what the library is not known to
+have, sends what it lacks newest first, stops between photos when told
+and says what is left, and forgets a library that unpaired it. Photos
+cross as detached file descriptors. `read_qr` reads the pairing code from
+a camera frame in Rust (rqrr) — no camera-vendor library. Cross-compiles
+for arm64 phones and the x86_64 emulator (NDK r29, API 26); Kotlin
+bindings generated. Tests: `companion` (a real library on loopback: pair,
+send, restart and read nothing twice, a deleted photo counted, unpaired;
+stop and resume; a QR code read from a drawn camera frame).
+
 ## Next, from this round
 
-- **Phase 3, parts 2 and 3.** The phone itself: `tessera-mobile-ffi`
-  (UniFFI over `PhoneLink`, a hash cache, the QR read in Rust) and the
-  Kotlin app — pairing by camera, MediaStore, WorkManager on charge and
-  Wi-Fi. Then iOS, later, by the same core.
+- **Phase 3, part 3.** The Kotlin app over `tessera-mobile-ffi` — pairing
+  by camera, MediaStore, WorkManager on charge and Wi-Fi. Then iOS, later,
+  by the same core.
 - **Videos from phones.** The library takes photos; a phone's videos wait
   for the library to take videos at all.
 - **Phase 5, the rest.** Studio composites (inpainting is in; composites

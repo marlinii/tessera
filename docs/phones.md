@@ -73,5 +73,23 @@ reach the library either, and the Phones screen says so.
   taken in. The desk is mounted on the hub's endpoint with
   `tessera_share::Hub::start_with`.
 - `PhoneStore` (`tessera-core`), migration 0041 (`phone`, `phone_sent`).
-- The whole stack cross-compiles for Android arm64:
-  `cargo ndk -t arm64-v8a -P 26 build -p tessera-sync`.
+- `crates/tessera-mobile-ffi` (library `tessera_mobile`): the app's core,
+  for Kotlin through UniFFI — `Companion` (the phone's key, its library, a
+  remembered hash of every photo, `sync`), `PhotoSource` and `Progress`
+  (implemented by the app), `read_qr` (the pairing code from a camera
+  frame's brightness, in Rust), `is_phone_invite`. Photos cross as file
+  descriptors the app detached from Android's `ParcelFileDescriptor`; the
+  core needs no paths. Kept in the app's private storage: `phone.key`,
+  `library.json`, `photos.json`.
+- Building the core for Android (NDK r29, `cargo install cargo-ndk`,
+  `rustup target add aarch64-linux-android x86_64-linux-android`):
+
+  ```sh
+  cargo ndk -t arm64-v8a -t x86_64 -P 26 build --release -p tessera-mobile-ffi
+  cargo build -p tessera-mobile-ffi --lib
+  cargo run -p tessera-mobile-ffi --features bindgen --bin uniffi-bindgen -- \
+    generate --library target/debug/libtessera_mobile.so --language kotlin --out-dir <dir>
+  ```
+
+  The Kotlin it writes needs JNA (`net.java.dev.jna:jna`, the `aar`) and
+  kotlinx-coroutines.
