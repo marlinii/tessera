@@ -330,7 +330,7 @@ async fn a_brain_on_this_computer_needs_no_warning_and_reads_everything() {
             caption[0].text, "A pole beside a road.",
             "thinking stripped"
         );
-        assert_eq!(caption[0].model, format!("openai:near-model@127.0.0.1"));
+        assert_eq!(caption[0].model, "openai:near-model@127.0.0.1");
         let text: Vec<String> = l
             .state
             .store
