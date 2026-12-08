@@ -14,7 +14,10 @@ phone is paired. The invite:
   it can be reached through, when the owner runs one), and a secret the
   library keeps only a hash of;
 - starts `TESSERAPHONE1`, so it can never be taken for an invite between two
-  people's libraries (`TESSERA1`), nor one of those for a phone's.
+  people's libraries (`TESSERA1`), nor one of those for a phone's;
+- is about 250 characters — a few bytes laid end to end, in base32 — so its QR
+  code is small enough for any phone to read off a screen, even from a
+  computer with a dozen network addresses (Wi-Fi, VPN, container bridges).
 
 After that the phone is known by its key alone. Every connection is
 authenticated by the transport before a byte is read; a phone's word for who
@@ -58,12 +61,37 @@ is not encrypted, photos keep the names they had on the phone.
 ## How the phone finds the library
 
 The same way another person's library does (see [sharing](sharing.md), "No
-one in the middle"): directly on the same network; across the internet by the
-library's key in the BitTorrent Mainline DHT, dialled directly; through the
-owner's own relay when two routers will not let them meet. No server of the
-project's, or of anyone's the owner did not choose, is asked anything. If
-sharing is not running — no network when Tessera started — phones cannot
-reach the library either, and the Phones screen says so.
+one in the middle"), with what the phone kept from its invite:
+
+- **At home**, directly: at the addresses the invite carried, and by mDNS on
+  the local network (the app holds Android's multicast lock while it sends).
+  The library answers on the **same port every time it starts** (kept in
+  `hub.port` in the library's folder), so those addresses stay good across
+  restarts even on a network that drops the multicast mDNS needs.
+- **Away**, through the owner's own relay, when they run one. Without one, a
+  phone away from home waits until it is back.
+
+No server of the project's, or of anyone's the owner did not choose, is asked
+anything. If sharing is not running — no network when Tessera started —
+phones cannot reach the library either, and the Phones screen says so.
+
+## The app
+
+`apps/android` (see its README): pairing by scanning or pasting the code;
+sending on Wi-Fi while charging by default — every six hours, and within a
+minute or so of new photos (Android's content trigger), once the conditions
+hold — or now, from the app. It asks for "location in photos"
+(`ACCESS_MEDIA_LOCATION`), without which Android hands over copies with the
+location taken out; with it, photos arrive byte for byte, location included.
+Nothing of the app's is backed up to anyone's cloud.
+
+Tried on the Android 36 emulator against a live library: pairing (pasted),
+the permission prompts, sending — byte-for-byte, GPS intact, a 12 MB photo
+in six chunks — sending again after the library restarted, unpairing and
+pairing again (nothing re-sent), and the automatic send when a new photo
+appears and the phone is plugged in. The scanner's frames were checked on the
+emulator's camera; reading a code from a camera frame is tested in Rust.
+Not yet tried on a physical phone: mDNS on real Wi-Fi.
 
 ## For developers
 
@@ -74,7 +102,7 @@ reach the library either, and the Phones screen says so.
   `tessera_share::Hub::start_with`.
 - `PhoneStore` (`tessera-core`), migration 0041 (`phone`, `phone_sent`).
 - `crates/tessera-mobile-ffi` (library `tessera_mobile`): the app's core,
-  for Kotlin through UniFFI — `Companion` (the phone's key, its library, a
+  for Kotlin through UniFFI — `PhoneCore` (the phone's key, its library, a
   remembered hash of every photo, `sync`), `PhotoSource` and `Progress`
   (implemented by the app), `read_qr` (the pairing code from a camera
   frame's brightness, in Rust), `is_phone_invite`. Photos cross as file
@@ -92,4 +120,7 @@ reach the library either, and the Phones screen says so.
   ```
 
   The Kotlin it writes needs JNA (`net.java.dev.jna:jna`, the `aar`) and
-  kotlinx-coroutines.
+  kotlinx-coroutines. `apps/android/build-core.sh` does all of this before
+  every Gradle build.
+- An error's words cross to Kotlin as `why`, not `message`: a field called
+  `message` collides with Kotlin's `Throwable.message`.

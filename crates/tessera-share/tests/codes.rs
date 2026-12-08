@@ -31,6 +31,7 @@ async fn hub(name: &str, dht: &n0_mainline::Testnet) -> Side {
                 mirror: dir.path().join("mirror"),
             },
             network: Network::Loopback,
+            port: None,
         },
     )
     .await
@@ -133,6 +134,7 @@ async fn without_the_internet_there_are_no_codes() {
                 mirror: dir.path().join("mirror"),
             },
             network: Network::Loopback,
+            port: None,
         },
     )
     .await

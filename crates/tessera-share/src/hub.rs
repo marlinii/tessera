@@ -48,6 +48,10 @@ pub struct HubConfig {
     pub places: Places,
     /// Which network to join.
     pub network: Network,
+    /// The IPv4 port to answer on, while it is free — the one it had last
+    /// time, so the addresses phones and peers kept still lead here. Any
+    /// port when `None` or taken.
+    pub port: Option<u16>,
 }
 
 /// The hub's secret key, from `path`, made on first use.
@@ -428,7 +432,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     ) -> Result<Self, ShareError> {
         let network = config.network;
         let pins = tessera_relay::tls::Pins::default();
-        let endpoint = tessera_relay::bind_with(key.clone(), network, &pins).await?;
+        let endpoint = tessera_relay::bind_on(key.clone(), network, &pins, config.port).await?;
         let service = Arc::new(Service {
             store,
             places: config.places,
@@ -452,6 +456,12 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             rendezvous: tokio::sync::OnceCell::new(),
             dht_bootstrap: std::sync::Mutex::new(None),
         })
+    }
+
+    /// The IPv4 port this hub answers on: to be asked for again next time
+    /// ([`HubConfig::port`]).
+    pub fn port(&self) -> Option<u16> {
+        tessera_relay::ipv4_port(self.router.endpoint())
     }
 
     /// Find each other in a DHT reached through `bootstrap` instead of the

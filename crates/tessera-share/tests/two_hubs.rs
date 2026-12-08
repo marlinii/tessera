@@ -36,6 +36,7 @@ async fn hub(name: &str) -> Side {
             name: name.into(),
             places,
             network: Network::Loopback,
+            port: None,
         },
     )
     .await
@@ -430,6 +431,7 @@ async fn restart(side: Side) -> Side {
                 mirror: side.dir.path().join("mirror"),
             },
             network: Network::Loopback,
+            port: None,
         },
     )
     .await

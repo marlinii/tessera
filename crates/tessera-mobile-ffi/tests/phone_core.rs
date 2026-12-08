@@ -13,7 +13,7 @@ use iroh::protocol::Router;
 use tessera_core::{Phone, PhoneStore, PhotoStore};
 use tessera_index::{Indexer, Outcome};
 use tessera_mobile::{
-    is_phone_invite, read_qr, Companion, CompanionError, LocalPhoto, PhotoSource, Progress,
+    is_phone_invite, read_qr, LocalPhoto, PhoneCore, PhoneError, PhotoSource, Progress,
 };
 use tessera_store::SqliteStore;
 use tessera_sync::{Desk, Intake, Network, Taken, ALPN};
@@ -132,10 +132,10 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
     let gallery = Gallery::new(&phone_dir.path().join("DCIM"));
 
     let companion =
-        Companion::open_on(&data, "Pixel 9", "Google Pixel 9", Network::Loopback).unwrap();
+        PhoneCore::open_on(&data, "Pixel 9", "Google Pixel 9", Network::Loopback).unwrap();
     assert!(companion.library().is_none());
     let err = companion.check().await.unwrap_err();
-    assert!(matches!(err, CompanionError::NotPaired));
+    assert!(matches!(err, PhoneError::NotPaired));
 
     let invite = hub.invite();
     assert!(is_phone_invite(invite.clone()));
@@ -175,7 +175,7 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
     // Started again — the app was killed — it reads nothing twice and asks
     // the library about nothing it already took.
     drop(companion);
-    let companion = Companion::open_on(&data, "Pixel 9", "", Network::Loopback).unwrap();
+    let companion = PhoneCore::open_on(&data, "Pixel 9", "", Network::Loopback).unwrap();
     assert_eq!(companion.library(), Some(library));
     photos.push(gallery.take("PXL_4.png", 40, 4_000));
     let report = companion
@@ -212,7 +212,7 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
         .sync(photos, gallery.clone(), heard)
         .await
         .unwrap_err();
-    assert!(matches!(err, CompanionError::NotPaired), "{err:?}");
+    assert!(matches!(err, PhoneError::NotPaired), "{err:?}");
     assert!(companion.library().is_none());
 }
 
@@ -221,7 +221,7 @@ async fn a_stopped_sync_says_what_is_left() {
     let hub = hub().await;
     let phone_dir = tempfile::tempdir().unwrap();
     let gallery = Gallery::new(&phone_dir.path().join("DCIM"));
-    let companion = Companion::open_on(
+    let companion = PhoneCore::open_on(
         &phone_dir.path().join("app"),
         "Pixel",
         "",
@@ -232,7 +232,7 @@ async fn a_stopped_sync_says_what_is_left() {
     let photos = vec![gallery.take("a.png", 1, 1), gallery.take("b.png", 2, 2)];
 
     /// Stops the sync as soon as the first photo is being sent.
-    struct StopAtFirst(Arc<Companion>);
+    struct StopAtFirst(Arc<PhoneCore>);
     impl Progress for StopAtFirst {
         fn on_progress(&self, phase: String, _done: u64, _total: u64, current: String) {
             if phase == "sending" && !current.is_empty() {
@@ -262,30 +262,34 @@ async fn a_stopped_sync_says_what_is_left() {
     assert_eq!((report.sent, report.already_there), (1, 1), "{report:?}");
 }
 
-/// A QR code drawn as a camera would see it: dark modules on white, a
-/// quiet zone round it, each module a few pixels.
+/// A QR code as a phone's camera hands it over: the brightness of a whole
+/// 1280×960 frame, the code turned a quarter (the sensor lies sideways),
+/// in greys rather than black and white, on a textured background.
 fn camera_frame(text: &str) -> (Vec<u8>, u32, u32) {
     let code = qrcode::QrCode::new(text.as_bytes()).unwrap();
     let modules = code.width();
     let colors = code.to_colors();
-    let scale = 4;
-    let quiet = 4;
+    let (w, h) = (1280usize, 960usize);
+    let (scale, quiet) = (6, 4);
     let side = (modules + 2 * quiet) * scale;
-    let mut luma = vec![255u8; side * side];
-    for y in 0..modules {
-        for x in 0..modules {
-            if colors[y * modules + x] == qrcode::Color::Dark {
-                for dy in 0..scale {
-                    for dx in 0..scale {
-                        let px = (x + quiet) * scale + dx;
-                        let py = (y + quiet) * scale + dy;
-                        luma[py * side + px] = 0;
-                    }
-                }
-            }
+    let (left, top) = ((w - side) / 2 + 37, (h - side) / 2 - 21);
+    // Wood grain, give or take.
+    let mut luma: Vec<u8> = (0..w * h)
+        .map(|i| (90 + (i % w * 7 + i / w * 13) % 50) as u8)
+        .collect();
+    for v in 0..side {
+        for u in 0..side {
+            // Turned a quarter: the code's column u is the frame's row.
+            let (mx, my) = (u / scale, v / scale);
+            let dark = mx >= quiet
+                && my >= quiet
+                && mx < modules + quiet
+                && my < modules + quiet
+                && colors[(my - quiet) * modules + (mx - quiet)] == qrcode::Color::Dark;
+            luma[(top + u) * w + left + (side - 1 - v)] = if dark { 45 } else { 205 };
         }
     }
-    (luma, side as u32, side as u32)
+    (luma, w as u32, h as u32)
 }
 
 #[tokio::test]

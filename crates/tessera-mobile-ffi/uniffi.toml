@@ -1,0 +1,5 @@
+# The Kotlin bindings (apps/android).
+[bindings.kotlin]
+# The app runs from Android 8 (API 26), which has no
+# Reference.reachabilityFence (API 28): a volatile write stands in for it.
+java_8_compatible = true

@@ -38,6 +38,7 @@ async fn hub(name: &str) -> Side {
                 mirror: dir.path().join("mirror"),
             },
             network: Network::Loopback,
+            port: None,
         },
     )
     .await

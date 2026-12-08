@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Four tiles of a mosaic: each photo a tile. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#2F6B5E" android:pathData="M34,34h18v18h-18z" />
+    <path android:fillColor="#C77D4A" android:pathData="M56,34h18v18h-18z" />
+    <path android:fillColor="#D9B44A" android:pathData="M34,56h18v18h-18z" />
+    <path android:fillColor="#5B7FA6" android:pathData="M56,56h18v18h-18z" />
+</vector>

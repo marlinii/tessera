@@ -40,6 +40,7 @@ async fn start(store: Arc<SqliteStore>, dir: &std::path::Path, name: &str) -> Hu
             name: name.into(),
             places: places(dir),
             network: Network::Loopback,
+            port: None,
         },
     )
     .await
