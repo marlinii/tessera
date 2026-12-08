@@ -74,7 +74,8 @@ cargo run --release -p tessera-mcp -- --agent claude
 | **Agents** | MCP over stdio and streamable HTTP: read tools, presentation tools that drive the screen, librarian writes, and non-destructive edits — each grantable per agent, every call audited |
 | **Vaults** | Named parts of the library you put away. Locked, their photos are absent everywhere; unlocked, they are ordinary photos. You make them, name them, lock them, and say who they are shared with — and deleting one asks what should become of what is inside |
 | **Sharing** | Hub to hub over iroh, end to end encrypted. Pair by a one-time invite; share a scope — albums, places, months, tags, folders, less anything left out — with one peer on three dials — what they may do, which pixels, how much of what the library knows — and take it back at any time. Let their agents search a share, or not — their agent asks their hub, which asks yours. Every rule is enforced on your hub, vaulted and sensitive photos never leave it, and every request a peer makes is in its audit |
-| **Faces** | Opt-in and off by default. No detector is attached unless the owner attaches one, and face data is never synced or shared |
+| **Phones** | An Android app (`apps/android`) that pairs with the library by a QR code (or its text, pasted) and sends the phone's photos to it, originals byte for byte with their location, on Wi-Fi while charging or when asked. At home it reaches the library directly; away, through the owner's relay. Tried on the emulator, not yet on a real phone (`docs/phones.md`) |
+| **Faces** | On by default, on this computer only, until the owner turns them off — which deletes every face, name and template. Templates are kept encrypted and are never uploaded, synced, sent to anyone the owner shares with, or given to an agent; sharing photos of someone, or telling an agent about people, asks once first. In Illinois, faces stay off until the owner confirms that getting consent is theirs to do (`docs/faces.md`) |
 
 ## Architecture
 
@@ -90,15 +91,21 @@ indexer on its own (spec §4).
 | `tessera-mcp` | The MCP server: tools, resources, permission engine, audit | free · AGPL |
 | `tessera-share` | Hub-to-hub sharing over iroh: pairing, grants, sealing, relay sync | free · AGPL |
 | `tessera-relay` | A self-hostable mailbox that keeps shares, sealed, while a hub is off | free · AGPL |
+| `tessera-sync` | Phone to library: pairing a phone, and sending its photos byte for byte, resumably | free · AGPL |
+| `tessera-mobile-ffi` | The phone's core, for the Android app (`apps/android`) through UniFFI | free · AGPL |
 | `tessera-export` | Signed exports of what the library knows, a signed receipt for every original, and C2PA content credentials on everything the library makes | free · AGPL |
 | `tessera-server` | The daemon: HTTP API, live events, watcher, and the app | free · AGPL |
 | `tessera-ai` | CLIP, VLM captions, OCR, tagging, faces, rollups | Pro |
 
-Coming per the roadmap (spec §16): `tessera-mobile-ffi` (Android companion),
-shared spaces, Studio and federation. There are no project-hosted relays, and
-no server of anyone's that Tessera needs: hubs find each other through the
-BitTorrent DHT and the local network, connect directly, and leave shares for
-each other on a relay their owner runs — or a friend's.
+Still to come per the roadmap (spec §16): the rest of Phase 5 (see
+`docs/backlog.md`). There are no project-hosted relays, and no server of
+anyone's that Tessera needs: hubs pair by an invite that carries their
+addresses, find each other again there or on the local network, connect
+directly where routers allow, and leave shares for each other on a relay
+their owner runs — or a friend's. A hub's record in the BitTorrent DHT names
+only its relay, never its own IP address, so across the internet a hub is
+found by its key alone only when it has one (`docs/sharing.md`, "No one in
+the middle").
 
 ## Principles the code actually enforces
 

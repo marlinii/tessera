@@ -16,9 +16,10 @@
 //!   acknowledged; a phone that loses its connection, or is stopped by the
 //!   system, starts again where the last acknowledged chunk ended.
 //! - **The same roads.** The phone dials the hub's key like any peer does:
-//!   directly at home, across the internet by the DHT, through the owner's
-//!   relay when two routers will not let them meet. No server of anyone's is
-//!   asked anything.
+//!   directly at home (at the addresses its invite carried, or by mDNS), and
+//!   away through the owner's relay, which the DHT names under the hub's
+//!   key — the DHT never carries the hub's own address. No server of
+//!   anyone's is asked anything.
 //!
 //! [`desk`] is the library's side; [`phone`] is the phone's.
 

@@ -35,7 +35,7 @@ pub enum Pass {
     Objects,
     /// Colour, quality, and what kind of image this is.
     Appearance,
-    /// Finding faces (opt-in, local-only — Design Law 7).
+    /// Finding faces (on by default, local-only — Design Law 7).
     Faces,
 }
 

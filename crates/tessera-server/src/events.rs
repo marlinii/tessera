@@ -131,7 +131,7 @@ pub enum ServerEvent {
         /// Labels written.
         labels: u64,
     },
-    /// The (opt-in) face pass has begun over photos lacking a scan.
+    /// The face pass has begun over photos lacking a scan.
     FacesStarted {
         /// How many photos will be scanned.
         pending: u64,

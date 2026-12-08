@@ -1,5 +1,6 @@
-//! The real face pass (spec §6 Pass 2 — **opt-in, off by default**, Design
-//! Law 7): YuNet finds faces, SFace turns each into an identity vector.
+//! The real face pass (spec §6 Pass 2, Design Law 7 — **on by default**,
+//! until the owner turns faces off): YuNet finds faces, SFace turns each into
+//! an identity vector.
 //!
 //! Both come from the OpenCV model zoo and are licensed for any use — YuNet
 //! (2023mar) under MIT, SFace (2021dec) under Apache-2.0 — which is why they

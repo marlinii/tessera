@@ -2,9 +2,10 @@
 //!
 //! [`PhoneLink`] is an iroh endpoint under the phone's own key, dialling the
 //! library's hub by its key — the same lookups a hub uses for its peers, so
-//! it finds the library at home directly and away through the DHT or the
-//! owner's relay. It keeps one connection open while it works, and dials
-//! again when that drops.
+//! it finds the library at home directly and away through the owner's relay
+//! (the DHT names the relay, never the library's address; without a relay a
+//! phone away from home waits). It keeps one connection open while it
+//! works, and dials again when that drops.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;

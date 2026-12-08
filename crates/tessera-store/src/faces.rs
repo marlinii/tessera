@@ -1,4 +1,4 @@
-//! SQLite implementation of [`FaceStore`] — opt-in, local-only face rows,
+//! SQLite implementation of [`FaceStore`] — local-only face rows,
 //! anonymous clusters, and person labels (Design Law 7).
 
 use rusqlite::{params, OptionalExtension};

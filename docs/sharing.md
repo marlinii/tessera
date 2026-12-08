@@ -32,12 +32,16 @@ The same invite goes three ways, and whichever is used first spends it:
   told apart by its first four letters, which is all anyone has to type.
   The first two say where to look: the inviting hub leaves its address in
   the BitTorrent Mainline DHT under a key made from them (BEP 44, the same
-  DHT hubs are found by — no server of anyone's). The four together are a
+  DHT hubs publish their relays in — no server of anyone's). The four together are a
   SPAKE2 password: the hubs agree on a key only if both used the same words,
   and the inviting hub hands over the invite sealed under it; the invite is
-  then redeemed as if pasted. Someone who learns the first two words can
-  read the hub's address — which the hub publishes under its own key anyway —
-  or write over it, but cannot test guesses at the rest on their own: each
+  then redeemed as if pasted. This record is the one place Tessera puts a
+  hub's own IP addresses in the DHT: it carries the whole address, relay
+  first and then the direct addresses as they fit, because the other hub
+  has nothing else to go on. Nothing takes it back when the code is used or
+  runs out; the DHT's nodes drop it on their own (BEP 44 lets them after two
+  hours). Someone who learns the first two words can
+  read that address, or write over it, but cannot test guesses at the rest on their own: each
   try is a round with the inviting hub, which allows three per code and
   writes each in its audit. The DHT's nodes see only the first two words'
   key; the password is never put in the DHT at all, which is why the record
@@ -485,12 +489,28 @@ what members see (nothing vaulted or sensitive). On the Sharing screen it is
 Tessera is decentralized by design: no server of the project's, and none of
 a company's, is needed for hubs to find each other, connect, or share.
 
-- **Finding a hub by its key** goes through the BitTorrent Mainline DHT —
-  millions of nodes, run by no one — where each hub publishes its signed
-  address record, and through mDNS on the local network
+- **Finding a hub** starts with what pairing handed over. An invite carries
+  every address the hub had for itself when it made it: on the local
+  network, any public one its router opened for it (UPnP, NAT-PMP, PCP) or
+  its relay told it, and its relay's. Each side keeps the other's
+  (`Peer::addr_hint`), and a hub comes back on the port it had (`hub.port`
+  in the library's folder, `tessera_relay::bind_on`), so those addresses
+  stay good across restarts for as long as the network's own address does.
+  Beyond that, two lookups, neither of them anyone's server
   (`iroh-mainline-address-lookup`, `iroh-mdns-address-lookup`;
-  `tessera_relay::bind`). An invite carries the addresses it was made at
-  too, so pairing needs neither.
+  `tessera_relay::bind`):
+  - **mDNS** gives the hub's addresses to machines on the same local
+    network.
+  - **The BitTorrent Mainline DHT** — millions of nodes, run by no one —
+    holds a record each hub signs with its key. The record names **only the
+    hub's relay**, never the hub's own IP addresses. That is iroh's default,
+    kept on purpose: an IP address filed under a library's key in a public
+    table would tell anyone who has the key where the library is, and so
+    roughly where its owner lives. So across the internet a hub is found by
+    its key alone only when it has a relay (below). A hub without one is
+    reached at the addresses its peers kept; when its network's address
+    changes, as a home connection's does now and then, its peers reach it
+    again once it sends a fresh invite or code.
 - **Connecting** is direct where it can be: hub to hub over QUIC, the
   router asked to open a port where it will (UPnP, NAT-PMP, PCP). For two
   hubs behind routers to meet directly, each must know the address the
@@ -722,11 +742,14 @@ for byte.
   who is in them or what they show. A space of someone tells their
   story from everyone's photos of them, but a story never says who else is
   in a photo: names stay on the owner's side.
-- **On loopback, a restarted hub is found by a new invite.** On the
-  internet a hub is dialled by its key and the DHT, or mDNS nearby, says
-  where it is now. `TESSERA_NETWORK=loopback` has no discovery, and a restarted hub
-  binds a new port: its peers cannot reach it until it sends a fresh
-  invite. Redeeming that from a hub already paired is not refused — it
+- **A hub that moves is found by a new invite.** A restarted hub comes
+  back on the port it had, so its peers' kept address still works; on the
+  internet setting mDNS finds it nearby, and the DHT finds it through its
+  relay, if it has one. It cannot be found when its address changed and
+  none of those reach it: a home connection given a new address with no
+  relay, a hub whose port was taken while it was off, and anything on
+  `TESSERA_NETWORK=loopback`, which has no lookups at all. Its peers cannot
+  reach it until it sends a fresh invite. Redeeming that from a hub already paired is not refused — it
   refreshes the address on both sides, at once, without waiting out the
   memory of the failed dial.
 - **A duplicate contribution tells the sender something.** If a peer uploads

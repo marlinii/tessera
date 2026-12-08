@@ -1,5 +1,6 @@
 //! The face-detection provider seam, a deterministic mock, and the face pass
-//! (spec §6 Pass 2 — **opt-in, off by default**, Design Law 7).
+//! (spec §6 Pass 2, Design Law 7 — **on by default**, until the owner turns
+//! faces off; see `docs/faces.md`).
 //!
 //! The pass detects faces, stores identity embeddings, and groups them into
 //! **anonymous clusters** by incremental centroid matching. Clusters stay
