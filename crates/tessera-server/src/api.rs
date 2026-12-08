@@ -1100,7 +1100,7 @@ fn entity_kind(name: &str) -> Option<tessera_core::EntityKind> {
 }
 
 // ---------------------------------------------------------------------------
-// People (spec §6 Pass 2 faces — opt-in, local-only, Design Law 7)
+// People (spec §6 Pass 2 faces — on by default, local-only, Design Law 7)
 // ---------------------------------------------------------------------------
 
 async fn list_people(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -1228,7 +1228,7 @@ async fn circles(
 }
 
 /// The "you" dashboard (spec §10.6): photos a month, the places returned to,
-/// the cameras carried, where the owner has been — and, from the opt-in face
+/// the cameras carried, where the owner has been — and, from the face
 /// layer, who they photograph most. Counts only, for the owner's own screen.
 async fn you(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();

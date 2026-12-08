@@ -1140,6 +1140,8 @@ project-hosted relays (the spec's Together tier), and nothing else central
 either. Checking turned up that the internet setting used iroh's `N0`
 preset: Number 0's DNS server to find every hub, Number 0's relays to cross
 routers. Now hubs and relays are found through the BitTorrent Mainline DHT
+(by their relay: a DHT record names only that, never an IP address — this
+entry did not say so, corrected 2026-12-08)
 and mDNS (`iroh-mainline-address-lookup`, `iroh-mdns-address-lookup`, both
 n0's open crates for iroh 1.x), connect directly, and use an iroh relay
 only when the owner names one (`TESSERA_NAT_RELAYS`). The cost, said in
@@ -1706,12 +1708,22 @@ quarter, in greys on a textured background.
   most likely, while the endpoint joins the DHT.
 - **A phone publishes itself to the DHT for nothing.** It dials; it is never
   dialled. Its endpoint could skip publishing (`no_publish`).
-- **The DHT carries relay URLs only.** iroh's address lookup publishes
-  relays by default and never IP addresses, so "found across the internet by
-  its key in the DHT, dialled directly" (sharing.md) holds only for a
-  library with a relay. Publishing direct addresses puts the home's IP
-  address, by the library's key, in a public DHT: the owner's call, not a
-  default to change quietly.
+- **The DHT carries relay URLs only — kept, and the docs corrected.**
+  iroh's address lookup publishes relays by default and never IP addresses,
+  so "found across the internet by its key in the DHT, dialled directly"
+  (sharing.md) held only for a library with a relay. The owner's call
+  (2026-12-08): keep it so, and correct the docs — sharing.md, the README,
+  the daemon's startup line, the relay and sync crates' docs. A hub without
+  a relay is reached at the addresses its peers kept until its network's
+  address changes, then by a fresh invite.
+- **A pairing code's DHT record does carry IP addresses.** Four-word codes
+  (`code.rs`) leave the hub's whole address under a key made from the first
+  two words — direct addresses included, since the other hub has nothing
+  else to go on — and nothing takes it back when the code is used or runs
+  out; DHT nodes may keep it about two hours. Found while correcting the
+  docs above, and now said in sharing.md. Leaving out direct addresses when
+  the hub has a relay, or overwriting the record with an empty one once the
+  code is spent, are the owner's call.
 - **iOS**, later, by the same core.
 - **Signing a release.** The app builds as a debug APK; a release needs a
   signing key the owner keeps, and a way to install it (sideload, F-Droid).

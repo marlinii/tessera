@@ -1,8 +1,9 @@
 //! Face storage — detections, embeddings, anonymous clusters, and labels
 //! (spec §6 Pass 2, §7.1 `face` / `person`, Design Law 7).
 //!
-//! Faces are **opt-in and off by default**. Everything here is local-only by
-//! design: face and person rows are never synced, exported, or federated.
+//! Faces are **on by default**, until the owner turns them off
+//! (`docs/faces.md`). Everything here is local-only by design: face and
+//! person rows are never synced, exported, or federated.
 //! Clusters are anonymous (`cluster_id`) until the user labels them; a label
 //! is one row (`person`) and propagates to every face in the cluster.
 //!

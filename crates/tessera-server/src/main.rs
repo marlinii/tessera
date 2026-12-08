@@ -240,13 +240,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // the middle"): say what this hub leans on, and whose it is.
                 match tessera_relay::nat_relays() {
                     Ok(Some(relays)) => eprintln!(
-                        "  found through the DHT and the local network; across routers through \
+                        "  found at the addresses it gave, on the local network, and by key \
+                         through the DHT, which names only its relay; across routers through \
                          the {} relay(s) you named",
                         relays.len()
                     ),
                     _ => eprintln!(
-                        "  found through the DHT and the local network; connections are direct \
-                         (no relays named in TESSERA_NAT_RELAYS)"
+                        "  found at the addresses it gave and on the local network; by key only \
+                         with a relay (the DHT names relays, never this machine's address); \
+                         connections are direct (no relays named in TESSERA_NAT_RELAYS)"
                     ),
                 }
             }

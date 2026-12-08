@@ -69,13 +69,15 @@ impl RelayError {
 /// Which network to join.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Network {
-    /// The internet, with nobody's server in the middle. A hub is found by
-    /// its key through the BitTorrent Mainline DHT — millions of nodes, run
-    /// by no one — and, on the same local network, by mDNS; it is dialled
-    /// directly, the router opening a port where it will (UPnP, NAT-PMP,
-    /// PCP). A relay that carries a connection two routers will not let
-    /// through is used only when the owner names one, in
-    /// `TESSERA_NAT_RELAYS`: their own, or one they chose. Tessera ships
+    /// The internet, with nobody's server in the middle. A hub is dialled at
+    /// the addresses it gave (in an invite), found on the same local network
+    /// by mDNS, and found by its key through the BitTorrent Mainline DHT —
+    /// millions of nodes, run by no one — whose record names only its relay,
+    /// never its own IP addresses (so by key alone only a hub with a relay
+    /// is found). Connections are direct where they can be, the router
+    /// opening a port where it will (UPnP, NAT-PMP, PCP). A relay that
+    /// carries a connection two routers will not let through is used only
+    /// when the owner names one: their own, or one they chose. Tessera ships
     /// with none, and no company's servers are asked anything.
     Internet,
     /// This machine only, no relays, no lookup: for tests and for several

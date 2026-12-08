@@ -246,7 +246,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "get_person_clusters",
-            "description": "Anonymous (or owner-labeled) person clusters from the opt-in face pass. Off unless the owner enabled faces and granted this tool.",
+            "description": "Anonymous (or owner-labeled) person clusters from the face pass. Off unless the owner granted this tool and agreed to let agents know about the people in their photos.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {

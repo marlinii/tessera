@@ -26,7 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/0007_ocr.sql"),
     // v8 — agent policy (spec §8): per-agent MCP tool grants + audit log.
     include_str!("sql/0008_mcp_policy.sql"),
-    // v9 — faces (spec §6 Pass 2, Design Law 7): opt-in, local-only
+    // v9 — faces (spec §6 Pass 2, Design Law 7): local-only
     //      detections + embeddings, anonymous clusters, person labels.
     include_str!("sql/0009_faces.sql"),
     // v10 — tags (spec §7.1): AI object labels + user keywords, folded into

@@ -49,7 +49,7 @@ pub enum View {
         /// The event to open.
         event_id: i64,
     },
-    /// Open a person cluster from the opt-in face pass.
+    /// Open a person cluster from the face pass.
     Person {
         /// The cluster to open.
         cluster_id: i64,

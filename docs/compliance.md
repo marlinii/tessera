@@ -55,7 +55,7 @@ Checked 2026-11-05.
 
 | | Status |
 |---|---|
-| FTC truth-in-claims (cf. FTC v. Everalbum, 2021): faces are on by default — never say "opt-in" | Website and docs to check |
+| FTC truth-in-claims (cf. FTC v. Everalbum, 2021): faces are on by default — never say "opt-in" | Docs checked 2026-12-08 (the README and code comments still said "opt-in"; corrected). The website is still to check |
 | EU Cyber Resilience Act: vulnerability reporting since 11 Sept 2026; full rules Dec 2027 (secure by default, update period, SBOM, CE marking) | Needs a disclosure policy, signed updates, an SBOM |
 | US export controls (EAR) on encryption: published source largely exempt; paid binaries under mass-market ENC, annual self-classification; no sales to embargoed countries | Needs a classification |
 | AGPL core + proprietary modules: a CLA for outside contributors; licence inventory and NOTICE file (GeoNames CC BY 4.0, SQLCipher, OpenSSL, every model and its training data) | Needs doing |

@@ -273,7 +273,7 @@ export interface Rollup {
   updated_at: number;
 }
 
-/** An anonymous (or labeled) person cluster from the opt-in face pass. */
+/** An anonymous (or labeled) person cluster from the face pass. */
 export interface Person {
   cluster_id: number;
   display_name: string | null;
