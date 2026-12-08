@@ -225,11 +225,15 @@ async fn call(l: &Library, method: &str, uri: &str, body: Option<Value>) -> (Sta
     )
 }
 
-/// Run the enrichment worker until nothing it can do is left.
+/// Run the enrichment worker until nothing it can do is left. Waited for by
+/// the clock, not by a count of tries: two large pictures through three
+/// passes take a few seconds here, and several times that on a shared
+/// two-core CI runner in a debug build.
 async fn enrich(l: &Library) {
     l.state.start_enrichment();
     l.state.nudge_enrichment();
-    for _ in 0..400 {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
+    while tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(50)).await;
         // Counted afresh each time, not the few-seconds-old tally.
         *l.state.enrichment.lock().unwrap() = None;

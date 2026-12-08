@@ -31,4 +31,5 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --workspace
+        # Every failure in one run, not only the first test program's.
+        run: cargo test --workspace --no-fail-fast
