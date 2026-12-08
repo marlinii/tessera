@@ -106,7 +106,7 @@ mod tests {
             .chars()
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()));
         // Broken across lines and lower-cased on the way.
-        let mangled = format!("{}\n  {}", &text[..20].to_lowercase(), &text[20..]);
+        let mangled = format!("{}\n  {}", text[..20].to_lowercase(), &text[20..]);
         assert_eq!(Invite::decode(&mangled).unwrap(), invite);
         assert!(Invite::decode("hello").is_err());
         assert!(Invite::decode(&format!("{PREFIX}AAAA")).is_err());
