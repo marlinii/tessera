@@ -56,11 +56,13 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/share/preview", post(preview))
         .route("/api/share/shares/:id", delete(revoke))
         .route("/api/share/shares/:id/agents", put(set_agents))
+        .route("/api/share/shares/:id/location", put(set_location))
         .route("/api/share/shares/:id/role", put(set_role))
         .route("/api/share/shares/:id/scope", put(edit_scope))
         .route("/api/share/spaces", post(create_space))
         .route("/api/share/spaces/:id", delete(close_space))
         .route("/api/share/spaces/:id/agents", put(set_space_agents))
+        .route("/api/share/spaces/:id/location", put(set_space_location))
         .route("/api/share/spaces/:id/members", post(add_member))
         .route("/api/share/spaces/:id/photos", get(space_photos))
         .route(
@@ -232,7 +234,8 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                 }
                 Some(_) => (None, Value::Null),
             };
-            shares.push((s, photos, people));
+            let keep = store.keeps_location(s.id)?;
+            shares.push((s, photos, people, keep));
         }
         let mut spaces = Vec::new();
         for space in store.list_spaces()? {
@@ -248,7 +251,15 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                 }
             }
             let people = people_note(store.as_ref(), &scope, now.len())?;
-            spaces.push((space, album.map(|a| a.name), now.len(), added_by, people));
+            let keep = store.space_keeps_location(space.id)?;
+            spaces.push((
+                space,
+                album.map(|a| a.name),
+                now.len(),
+                added_by,
+                people,
+                keep,
+            ));
         }
         // Whose each hub is — face-layer data, kept on this computer and
         // shown only while faces are on (Design Law 7).
@@ -269,11 +280,11 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     // A space's members are its live shares; each is also in `shares`.
     let spaces: Vec<Value> = spaces
         .into_iter()
-        .map(|(space, name, photos, added_by, people)| {
+        .map(|(space, name, photos, added_by, people, keep)| {
             let members: Vec<Value> = shares
                 .iter()
-                .filter(|(s, _, _)| s.space == Some(space.id) && s.revoked_at.is_none())
-                .map(|(s, _, _)| json!({ "share": s.id.0, "peer": s.peer.0, "role": s.role }))
+                .filter(|(s, _, _, _)| s.space == Some(space.id) && s.revoked_at.is_none())
+                .map(|(s, _, _, _)| json!({ "share": s.id.0, "peer": s.peer.0, "role": s.role }))
                 .collect();
             let mut v = serde_json::to_value(&space).unwrap_or(Value::Null);
             v["name"] = json!(name);
@@ -281,6 +292,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             v["members"] = json!(members);
             v["added_by"] = Value::Object(added_by);
             v["people"] = people;
+            v["keep_location"] = json!(keep);
             // Whom it is of stays on this side, like every scope: the key
             // is for the owner's screen to name them by.
             v
@@ -308,11 +320,12 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
         .collect();
     let shares: Vec<Value> = shares
         .into_iter()
-        .map(|(s, photos, people)| {
+        .map(|(s, photos, people, keep)| {
             let mut v = serde_json::to_value(&s).unwrap_or(Value::Null);
             v["photos"] = json!(photos.map(|p| p.0));
             v["sealed"] = json!(photos.map(|p| p.1));
             v["people"] = people;
+            v["keep_location"] = json!(keep);
             v
         })
         .collect();
@@ -580,6 +593,9 @@ struct NewShare {
     /// Whether their agents may search it; no, unless said.
     #[serde(default)]
     agents: bool,
+    /// Whether originals go with where they were taken; no, unless said.
+    #[serde(default)]
+    keep_location: bool,
 }
 
 fn scope_of(scope: Option<Scope>, album: Option<i64>) -> ApiResult<Scope> {
@@ -613,6 +629,12 @@ async fn create_share(
                 agents: req.agents,
             },
         )
+        .and_then(|id| {
+            if req.keep_location {
+                store.set_keep_location(id, true)?;
+            }
+            Ok(id)
+        })
     })
     .await?;
     st.relay.nudge();
@@ -722,6 +744,41 @@ async fn set_agents(
 }
 
 #[derive(Deserialize)]
+struct LocationRequest {
+    keep: bool,
+}
+
+/// Let a share's originals go with where they were taken, or not. The
+/// originals already on the relay are replaced at the next publish; what a
+/// peer has already taken away is theirs.
+async fn set_location(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<LocationRequest>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.set_keep_location(ShareId(id), req.keep)).await? {
+        return Err(ShareApiError::NotFound(format!("live share {id}")));
+    }
+    st.relay.nudge();
+    Ok(Json(json!({ "keep_location": req.keep })))
+}
+
+/// The same, for a space and every member's share in it.
+async fn set_space_location(
+    State(st): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<LocationRequest>,
+) -> ApiResult<Json<Value>> {
+    let store = st.store.clone();
+    if !blocking(move || store.set_space_keep_location(SpaceId(id), req.keep)).await? {
+        return Err(ShareApiError::NotFound(format!("open space {id}")));
+    }
+    st.relay.nudge();
+    Ok(Json(json!({ "keep_location": req.keep })))
+}
+
+#[derive(Deserialize)]
 struct RoleRequest {
     role: Role,
 }
@@ -751,6 +808,9 @@ struct NewSpace {
     memory: MemoryLevel,
     #[serde(default)]
     agents: bool,
+    /// Whether originals go with where they were taken; no, unless said.
+    #[serde(default)]
+    keep_location: bool,
 }
 
 /// Make a space: of an album the owner already has, or of a new one.
@@ -782,7 +842,13 @@ async fn create_space(
             req.content,
             req.memory,
             req.agents,
-        ) {
+        )
+        .and_then(|space| {
+            if req.keep_location {
+                store.set_space_keep_location(space, true)?;
+            }
+            Ok(space)
+        }) {
             Ok(space) => space,
             Err(e) => {
                 // A refused space leaves no album behind it.
@@ -1051,6 +1117,9 @@ async fn remote_photo(
 #[derive(Deserialize)]
 struct Contribution {
     photo: i64,
+    /// Whether the photo goes with where it was taken; no, unless said.
+    #[serde(default)]
+    keep_location: bool,
 }
 
 #[derive(Deserialize)]
@@ -1108,7 +1177,10 @@ async fn contribute(
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "photo".into());
-        Ok((name, std::fs::read(&path)?))
+        // Without where it was taken, unless the owner keeps it.
+        let bytes = tessera_share::policy::original_to_send(&path, req.keep_location)?
+            .map_err(tessera_core::Error::InvalidData)?;
+        Ok((name, bytes))
     })
     .await?;
     let hub = hub(&st)?;

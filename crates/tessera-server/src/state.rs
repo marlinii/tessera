@@ -282,6 +282,13 @@ impl AppState {
         network: tessera_share::Network,
     ) -> Result<(), tessera_share::ShareError> {
         let key = self.hub_key(&library_root.join("hub.key"))?;
+        // What peers send, and what is kept of their shares, is sealed in
+        // an encrypted library.
+        if let Some(files) = self.store.file_key().map(Arc::new) {
+            for dir in ["received", "mirror"] {
+                tessera_core::sealed::seal_folder(&library_root.join(dir), files.clone());
+            }
+        }
         // The key may be new: photos taken in before it are owed receipts.
         self.nudge_enrichment();
         let hub = tessera_share::Hub::start(
@@ -345,6 +352,9 @@ impl AppState {
     /// Write rescued photographs into the library's own storage.
     pub fn with_rescued(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
         self.rescued_dir = dir.into();
+        if let Some(key) = self.store.file_key() {
+            tessera_core::sealed::seal_folder(&self.rescued_dir, Arc::new(key));
+        }
         self
     }
 

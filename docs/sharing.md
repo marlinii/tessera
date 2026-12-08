@@ -79,6 +79,32 @@ agents may search the share (spec §8.7). Off for every share unless the
 owner turns it on, and it can be turned on or off in place, since it decides
 who on their side may ask, not what is shared. See "Their agents", below.
 
+And a fifth, for a share that carries originals: **location** — whether the
+originals keep where they were taken. Off unless the owner ticks it. A phone
+writes the exact spot into the file, to a few metres; the memory dial tells
+a peer at most the town and region. So every original that leaves — fetched
+live, put on the relay, or sent into someone else's share — has its
+location removed first (`tessera_index::location`, through
+`policy::original_to_send`):
+
+- **In place.** GPS in EXIF is emptied wherever it sits (a JPEG and the
+  further images it carries, HEIC/AVIF items, TIFF-based RAWs, a CR3's GPS
+  box, WebP, PNG with its checksum redone); `GPS…` properties in XMP and a
+  motion photo's movie location are blanked. The file keeps its length and
+  layout: the pixels are the original's, nothing is re-encoded.
+- **Checked.** The result is read again; if anything still says where, the
+  original is not sent — refused when fetched, left off the relay — with
+  the reason. The owner's own file is never touched.
+- **Kept, when the owner says.** Then the original goes as it is. On the
+  relay those originals are a collection of their own (a peer holding a
+  collection's keys can read all of it), and stripped originals are named
+  apart from kept ones, so switching replaces what is there at the next
+  publish. What a peer already took away is theirs.
+- **Spaces** have the switch too, for every member at once.
+- A file signed with C2PA content credentials that also carries a location
+  stops verifying once the location is removed; Tessera's own pictures
+  carry no location in the file, so theirs are untouched.
+
 Every request is decided on the owner's hub, against the store, at the time
 it is asked (`policy.rs`, Design Law 5):
 
@@ -104,7 +130,8 @@ it is asked (`policy.rs`, Design Law 5):
    any level (Design Law 7); nothing in the sharing path reads the face layer.
    A stand-in's placeholder caption is never sent as a description.
 5. **What they may add.** A contributing peer's photo is written under
-   `received/peer-{id}/`, imported like any other, added to the share's
+   `received/peer-{id}/` — sealed, under a name that says nothing, in an
+   encrypted library (`docs/security.md`) — imported like any other, added to the share's
    landing album and recorded as theirs. Bytes the owner already holds are
    *not* pulled into the album: a photo of the owner's own does not start
    travelling to every member of a share because someone uploaded the same

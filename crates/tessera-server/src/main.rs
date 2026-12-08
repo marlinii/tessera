@@ -118,6 +118,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_face_keyring(tessera_server::keychain::configured_faces())
         .with_library(encrypted.then(|| library_keys.place()), library_note);
 
+    // Photos the library keeps itself — from peers, from screenshots, from
+    // the workshop — are sealed in an encrypted library. Those written
+    // before are sealed now, before anything else reads them: a photo is
+    // moved while no pass is looking at it.
+    match tessera_server::held::seal_earlier(&state.store, &library_root) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("  sealed {n} file(s) the library kept from before it was encrypted"),
+        Err(e) => eprintln!(
+            "  could not seal every file the library keeps ({e}); trying again next start"
+        ),
+    }
+
     // Thumbnails made before the library was encrypted are sealed now, in
     // the background.
     if thumbs.sealed() {

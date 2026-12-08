@@ -623,6 +623,14 @@ pub trait ShareStore {
     /// place: it decides who on their side may ask, not what is shared.
     fn set_share_agents(&self, id: ShareId, allowed: bool) -> Result<bool>;
 
+    /// Whether a share's originals keep where they were taken. No, unless
+    /// the owner said so: an original leaves without its GPS.
+    fn keeps_location(&self, id: ShareId) -> Result<bool>;
+
+    /// Let a live share's originals keep where they were taken, or not.
+    /// `false` if there is no such live share.
+    fn set_keep_location(&self, id: ShareId, keep: bool) -> Result<bool>;
+
     /// Change what a live share's peer may do. `false` if there is no such
     /// live share. Whether the new role suits the share is the policy's to
     /// check.
@@ -668,6 +676,14 @@ pub trait ShareStore {
     /// Let a space's members' agents search it, or stop them — the space
     /// and every live member's share together. `false` if it is not open.
     fn set_space_agents(&self, id: SpaceId, allowed: bool) -> Result<bool>;
+
+    /// Whether a space's originals keep where they were taken.
+    fn space_keeps_location(&self, id: SpaceId) -> Result<bool>;
+
+    /// Let a space's originals keep where they were taken, or not — the
+    /// space and every live member's share together. `false` if it is not
+    /// open.
+    fn set_space_keep_location(&self, id: SpaceId, keep: bool) -> Result<bool>;
 
     /// Record that a photo arrived from a peer through a share.
     fn record_contribution(&self, photo: PhotoId, peer: PeerId, share: ShareId) -> Result<()>;

@@ -777,7 +777,13 @@ fn fetch<S: ShareLibrary>(
         Size::Thumb => places
             .thumbs
             .jpeg_from_file(&hash, Path::new(&found.file_path))?,
-        Size::Full => std::fs::read(PathBuf::from(&found.file_path))?,
+        Size::Full => {
+            let keep = store.keeps_location(share.id)?;
+            match original_to_send(Path::new(&found.file_path), keep)? {
+                Ok(bytes) => bytes,
+                Err(why) => return Ok(Reply::refused(&why)),
+            }
+        }
     };
     let mime = match size {
         Size::Thumb => "image/jpeg".to_string(),
@@ -794,6 +800,25 @@ fn fetch<S: ShareLibrary>(
     );
     reply.body = bytes;
     Ok(reply)
+}
+
+/// What of a photo's original leaves this computer: its bytes, with where
+/// it was taken removed (`tessera_index::location`) unless the owner keeps
+/// it. A share tells a peer at most the town; the file must not tell them
+/// the spot. An original whose location cannot be removed safely does not
+/// leave: `Err` says why.
+pub fn original_to_send(path: &Path, keep_location: bool) -> CoreResult<Result<Vec<u8>, String>> {
+    let bytes = tessera_core::sealed::read(path)?;
+    if keep_location {
+        return Ok(Ok(bytes));
+    }
+    Ok(match tessera_index::location::strip(&bytes) {
+        Ok(tessera_index::location::Stripped::Nothing) => Ok(bytes),
+        Ok(tessera_index::location::Stripped::Removed(stripped)) => Ok(stripped),
+        Err(unsure) => Err(format!(
+            "where this photo was taken could not be removed safely ({unsure}), so its original is not sent"
+        )),
+    })
 }
 
 /// Who added a photo to a space, when the hub that did is no longer
@@ -878,8 +903,17 @@ pub(crate) fn contribute<S: ShareLibrary>(
             }
         })
         .collect();
-    let path = dir.join(format!("{}-{safe}", &hash[..12]));
-    std::fs::write(&path, &body)?;
+    // Sealed, in an encrypted library, under a name that says nothing of
+    // what it is or who sent it; the extension stays, for its format.
+    let file = match tessera_core::sealed::name_in(&dir, &format!("received {hash}")) {
+        Some(name) => match Path::new(&safe).extension().and_then(|e| e.to_str()) {
+            Some(ext) => format!("{name}.{}", ext.to_ascii_lowercase()),
+            None => name,
+        },
+        None => format!("{}-{safe}", &hash[..12]),
+    };
+    let path = dir.join(file);
+    tessera_core::sealed::write(&path, &body)?;
 
     let indexer = tessera_index::ingest::Indexer::new(store).with_thumbnails(places.thumbs.clone());
     let id: PhotoId = match indexer.ingest_file(&path)? {

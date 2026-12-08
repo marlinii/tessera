@@ -445,9 +445,13 @@ export const api = {
     content: ContentLevel;
     memory: MemoryLevel;
     agents?: boolean;
+    /** Originals keep where they were taken; they leave without it unless this is set. */
+    keep_location?: boolean;
   }): Promise<{ share: number }> => sendJson('POST', '/api/share/shares', share),
   setShareAgents: (share: number, allowed: boolean): Promise<{ agents: boolean }> =>
     sendJson('PUT', `/api/share/shares/${share}/agents`, { allowed }),
+  setShareLocation: (share: number, keep: boolean): Promise<{ keep_location: boolean }> =>
+    sendJson('PUT', `/api/share/shares/${share}/location`, { keep }),
   previewShare: (
     scope: Scope,
     /** A live share the scope would replace: the answer then says what its peer gains and loses. */
@@ -518,6 +522,7 @@ export const api = {
     content: ContentLevel;
     memory: MemoryLevel;
     agents: boolean;
+    keep_location?: boolean;
   }): Promise<{ space: number; album: number }> => sendJson('POST', '/api/share/spaces', space),
   /** What a space's members see: its album, and the photos of whom it is of. */
   spacePhotos: (space: number): Promise<{ photo_ids: number[] }> =>
@@ -529,6 +534,8 @@ export const api = {
     sendJson('DELETE', `/api/share/spaces/${space}`),
   setSpaceAgents: (space: number, allowed: boolean): Promise<unknown> =>
     sendJson('PUT', `/api/share/spaces/${space}/agents`, { allowed }),
+  setSpaceLocation: (space: number, keep: boolean): Promise<unknown> =>
+    sendJson('PUT', `/api/share/spaces/${space}/location`, { keep }),
   addSpaceMember: (space: number, peer: number, role: ShareRole): Promise<{ share: number }> =>
     sendJson('POST', `/api/share/spaces/${space}/members`, { peer, role }),
   setMemberRole: (share: number, role: ShareRole): Promise<unknown> =>

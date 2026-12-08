@@ -541,7 +541,7 @@ fn place_of<S: Source>(store: &S, photo: PhotoId) -> Result<Option<String>> {
 /// imported: an export names content, and will not put other bytes under
 /// that name.
 fn copy_original(photo: &Photo, dir: &Path) -> Option<String> {
-    let bytes = fs::read(&photo.file_path).ok()?;
+    let bytes = tessera_core::sealed::read(Path::new(&photo.file_path)).ok()?;
     let hash = photo.content_hash.to_hex();
     if blake3::hash(&bytes).to_hex().as_str() != hash {
         return None;

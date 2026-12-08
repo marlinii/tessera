@@ -60,6 +60,11 @@ impl Workshop {
     /// Build a workshop whose drafts and committed edits live under `root`.
     pub fn new(store: Arc<SqliteStore>, root: impl Into<PathBuf>, thumbs: ThumbnailCache) -> Self {
         let root = root.into();
+        // Drafts, their notes and committed edits are sealed in an
+        // encrypted library, like everything else it keeps.
+        if let Some(key) = store.file_key() {
+            tessera_core::sealed::seal_folder(&root, Arc::new(key));
+        }
         Self {
             store,
             shop: EditWorkshop::new(root.join("drafts")),
@@ -136,9 +141,9 @@ impl Workshop {
         // memory so a draft survives a restart, and so the drafts directory
         // is self-describing to anyone who opens it.
         let note = serde_json::json!({ "source_photo_id": photo.id.0, "ops": ops });
-        std::fs::write(
-            self.note_path(&preview.token),
-            serde_json::to_vec_pretty(&note).unwrap_or_default(),
+        tessera_core::sealed::write(
+            &self.note_path(&preview.token),
+            &serde_json::to_vec_pretty(&note).unwrap_or_default(),
         )
         .map_err(|e| Error::InvalidData(format!("cannot record the draft's source: {e}")))?;
 
@@ -181,14 +186,12 @@ impl Workshop {
             .map_err(|e| Error::InvalidData(format!("cannot create draft dir: {e}")))?;
         // One draft a token: an earlier render of the same request goes.
         self.shop.discard(&token);
-        let file = std::fs::File::create(dir.join(format!("{token}.jpg")))
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
+            .encode_image(&made.image)
             .map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
-        image::codecs::jpeg::JpegEncoder::new_with_quality(
-            std::io::BufWriter::new(file),
-            JPEG_QUALITY,
-        )
-        .encode_image(&made.image)
-        .map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
+        tessera_core::sealed::write(&dir.join(format!("{token}.jpg")), &jpeg)
+            .map_err(|e| Error::InvalidData(format!("cannot write draft: {e}")))?;
 
         let note = serde_json::json!({
             "source_photo_id": photo.id.0,
@@ -199,9 +202,9 @@ impl Workshop {
                 "what": op.describe(),
             },
         });
-        std::fs::write(
-            self.note_path(&token),
-            serde_json::to_vec_pretty(&note).unwrap_or_default(),
+        tessera_core::sealed::write(
+            &self.note_path(&token),
+            &serde_json::to_vec_pretty(&note).unwrap_or_default(),
         )
         .map_err(|e| Error::InvalidData(format!("cannot record the draft's source: {e}")))?;
 
@@ -218,7 +221,8 @@ impl Workshop {
     /// provider, whether it generated, and the op in words.
     pub fn studio_note(&self, token: &str) -> Option<(String, bool, String)> {
         let note: Value =
-            serde_json::from_slice(&std::fs::read(self.note_path(token)).ok()?).ok()?;
+            serde_json::from_slice(&tessera_core::sealed::read(&self.note_path(token)).ok()?)
+                .ok()?;
         let studio = note.get("studio")?;
         Some((
             studio["model"].as_str()?.to_string(),
@@ -316,7 +320,7 @@ impl Workshop {
         let Some(credentials) = self.credentials() else {
             return false;
         };
-        let Ok(bytes) = std::fs::read(landed) else {
+        let Ok(bytes) = tessera_core::sealed::read(landed) else {
             return false;
         };
         let source_hash = source.content_hash.to_hex();
@@ -340,7 +344,7 @@ impl Workshop {
             },
         };
         match provenance::sign(&credentials, &claim, format, &bytes) {
-            Ok(signed) => std::fs::write(landed, signed).is_ok(),
+            Ok(signed) => tessera_core::sealed::write(landed, &signed).is_ok(),
             Err(_) => false,
         }
     }
@@ -377,8 +381,8 @@ impl Workshop {
         if self.shop.draft_path(token).is_none() {
             return Err(Error::not_found("draft", token));
         }
-        let note =
-            std::fs::read(self.note_path(token)).map_err(|_| Error::not_found("draft", token))?;
+        let note = tessera_core::sealed::read(&self.note_path(token))
+            .map_err(|_| Error::not_found("draft", token))?;
         let note: Value = serde_json::from_slice(&note)
             .map_err(|e| Error::InvalidData(format!("unreadable draft note: {e}")))?;
         let source_id = note

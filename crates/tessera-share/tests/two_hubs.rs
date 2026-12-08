@@ -478,3 +478,89 @@ async fn a_fresh_invite_from_a_hub_already_paired_says_where_it_is_now() {
     owner.hub.shutdown().await;
     crew.hub.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_shared_original_leaves_without_where_it_was_taken() {
+    let owner = hub("Owner").await;
+    let friend = hub("Friend").await;
+    // A camera photo that says where it was taken.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../tessera-index/tests/fixtures/exif_sample.jpg");
+    let path = owner.dir.path().join("beach.jpg");
+    std::fs::copy(&fixture, &path).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    assert!(tessera_index::exif::read_exif(&original).location.is_some());
+    let Outcome::Imported(id) = Indexer::new(owner.store.as_ref())
+        .ingest_file(&path)
+        .unwrap()
+    else {
+        panic!("the photo imports");
+    };
+    let store = owner.store.as_ref();
+    let album = store.create_album(&NewAlbum::manual("Beach")).unwrap();
+    store.add_photo_to_album(album, id, None).unwrap();
+    let owner_as_seen = friend
+        .hub
+        .accept_invite(
+            &owner
+                .hub
+                .invite(std::time::Duration::from_secs(60))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let peer = store.peer_by_endpoint(&friend.hub.id()).unwrap().unwrap();
+    let share = tessera_share::grant(
+        store,
+        tessera_share::Grant {
+            name: None,
+            scope: Scope::album(album),
+            landing: None,
+            peer: peer.id,
+            role: Role::View,
+            content: ContentLevel::Full,
+            memory: MemoryLevel::Facts,
+            agents: false,
+        },
+    )
+    .unwrap();
+    assert!(
+        !store.keeps_location(share).unwrap(),
+        "removed unless the owner says"
+    );
+    let hash = hash_of(&original);
+
+    let sent = friend
+        .hub
+        .fetch(&owner_as_seen, share.0, &hash, Size::Full)
+        .await
+        .unwrap();
+    assert_eq!(sent.len(), original.len(), "the same file, less where");
+    assert!(tessera_index::exif::read_exif(&sent).location.is_none());
+    assert!(tessera_index::location::says_where(&sent).is_none());
+    assert_eq!(
+        image::load_from_memory(&sent).unwrap().to_rgb8().into_raw(),
+        image::load_from_memory(&original)
+            .unwrap()
+            .to_rgb8()
+            .into_raw(),
+        "the same pixels"
+    );
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        original,
+        "the owner's file is untouched"
+    );
+
+    // The owner keeps it: the original goes as it is.
+    assert!(store.set_keep_location(share, true).unwrap());
+    let kept = friend
+        .hub
+        .fetch(&owner_as_seen, share.0, &hash, Size::Full)
+        .await
+        .unwrap();
+    assert_eq!(kept, original);
+
+    owner.hub.shutdown().await;
+    friend.hub.shutdown().await;
+}
