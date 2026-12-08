@@ -46,6 +46,7 @@ import { ForgetPerson } from './components/ForgetPerson';
 import { Security, WordsReminder } from './components/Security';
 import { Exports } from './components/Exports';
 import { Brains } from './components/Brains';
+import { Phones } from './components/Phones';
 import { PersonFaces } from './components/PersonFaces';
 
 type View =
@@ -64,6 +65,7 @@ type View =
   | { kind: 'security' }
   | { kind: 'exports' }
   | { kind: 'brains' }
+  | { kind: 'phones' }
   // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
@@ -463,6 +465,11 @@ export default function App() {
           setMore(null);
           setView({ kind: 'brains' });
           break;
+        case 'phones':
+          setPhotos([]);
+          setMore(null);
+          setView({ kind: 'phones' });
+          break;
         case 'together': {
           const { a, b } = route;
           setPhotos([]);
@@ -790,6 +797,8 @@ export default function App() {
         return 'Exports';
       case 'brains':
         return 'Brains';
+      case 'phones':
+        return 'Phones';
       case 'together': {
         const name = (id: number): string =>
           people.find((p) => p.cluster_id === id)?.display_name ?? `Person ${id}`;
@@ -1104,6 +1113,8 @@ export default function App() {
                 loadPending();
               }}
             />
+          ) : view.kind === 'phones' ? (
+            <Phones />
           ) : view.kind === 'graph' ? (
             <Graph focus={view.focus} nodes={view.nodes} edges={view.edges} />
           ) : (

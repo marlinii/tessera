@@ -4,8 +4,8 @@
 //! them and never rewrites them. But some photos have no other home than
 //! the library's folder — sent by peers (`received/`), kept from their
 //! shares for looking at offline (`mirror/`), cut from screenshots
-//! (`rescued/`), and drafted or committed in the workshop
-//! (`tessera-edits/`). In an encrypted library each of those folders is
+//! (`rescued/`), drafted or committed in the workshop (`tessera-edits/`),
+//! and sent by the owner's phones (`phones/`). In an encrypted library each of those folders is
 //! sealed (`tessera_core::sealed`): what is written there is encrypted
 //! under the library key, named so the name says nothing, and opened again
 //! wherever a photo is read.
@@ -23,8 +23,8 @@ use tessera_core::PhotoStore;
 use tessera_store::SqliteStore;
 
 /// The folders of photos the library keeps itself, under its root.
-pub fn folders(library_root: &Path) -> [PathBuf; 4] {
-    ["received", "mirror", "rescued", "tessera-edits"].map(|d| library_root.join(d))
+pub fn folders(library_root: &Path) -> [PathBuf; 5] {
+    ["received", "mirror", "rescued", "tessera-edits", "phones"].map(|d| library_root.join(d))
 }
 
 /// Seal the library's own folders, when the library is encrypted.

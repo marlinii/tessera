@@ -32,6 +32,8 @@ export type Route =
   | { kind: 'exports' }
   // The AI brains the owner added, and what each does (no AI ships built in).
   | { kind: 'brains' }
+  // The owner's phones, sending their photos (spec §5.3).
+  | { kind: 'phones' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }
   | { kind: 'album'; id: number }
@@ -86,6 +88,8 @@ export function parse(url: string = window.location.href): Place {
         return { kind: 'exports' };
       case 'brains':
         return { kind: 'brains' };
+      case 'phones':
+        return { kind: 'phones' };
       case 'together': {
         const a = id(tail);
         const b = id(third);

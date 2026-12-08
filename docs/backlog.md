@@ -1624,8 +1624,38 @@ EXIF fixture). Surveyed on the owner's own field photos — see the
 Every new share that carries pictures now says, in the form, that in some
 places showing photos of someone needs their consent.
 
+### 74. Phone photos only arrived through a folder something else synced — Phase 3, part 1: done
+
+Phase 3 (spec §5.3, §16) starts on the library's side. A phone is now
+another iroh node, paired once and known by its key — not a peer: it sees
+nothing, it only sends. New crate `tessera-sync` (ALPN `tessera/phone/1`):
+`PhoneInvite` (prefix `TESSERAPHONE1`, so it cannot be taken for a peer's),
+`Desk` (the library's side, mounted on the hub's own endpoint through
+`Hub::start_with`), `PhoneLink` (the phone's side). The phone asks "have
+you these?" by BLAKE3 hash, a thousand at a time; only what the library
+lacks is sent, in 2 MB chunks, each written before it is acknowledged, so a
+send cut off goes on from the last chunk; the finished file is checked
+against its hash and kept byte for byte under `phones/<phone>/`, then taken
+in like a watched folder's file. Sealed in an encrypted library — chunks
+waiting too — and `phones/` is one of `held::folders`. What a phone sent is
+remembered by content (migration 0041 `phone`, `phone_sent`), so a photo
+the owner deleted is not sent again. Unfinished sends are let go after 14
+days. API: `GET /api/phones`, `POST /api/phones/invite` (invite + QR SVG,
+ten minutes), `DELETE /api/phones/:id`. A Phones screen in the app. Tests:
+`tessera-sync` (invite, names, chunks; `phone_to_library`: pair, send only
+what is new, resume, one-use invites, strangers refused, a damaged photo
+not kept, sealed, swept), `phones_tests` (through the daemon's API), store.
+The whole sharing stack, `tessera-sync` included, cross-compiles for
+Android arm64 unchanged.
+
 ## Next, from this round
 
+- **Phase 3, parts 2 and 3.** The phone itself: `tessera-mobile-ffi`
+  (UniFFI over `PhoneLink`, a hash cache, the QR read in Rust) and the
+  Kotlin app — pairing by camera, MediaStore, WorkManager on charge and
+  Wi-Fi. Then iOS, later, by the same core.
+- **Videos from phones.** The library takes photos; a phone's videos wait
+  for the library to take videos at all.
 - **Phase 5, the rest.** Studio composites (inpainting is in; composites
   still need the face layer and their own consent design), generative
   restoration (needs a damage mask), and the enterprise backend — spec §16. A cross-hub graph that shows a peer's

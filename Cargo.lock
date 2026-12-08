@@ -7150,6 +7150,7 @@ dependencies = [
  "tessera-relay",
  "tessera-share",
  "tessera-store",
+ "tessera-sync",
  "tokio",
  "tokio-stream",
  "tower",
@@ -7197,6 +7198,25 @@ dependencies = [
  "tempfile",
  "tessera-core",
  "zeroize",
+]
+
+[[package]]
+name = "tessera-sync"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "data-encoding",
+ "getrandom 0.3.4",
+ "iroh",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tessera-core",
+ "tessera-index",
+ "tessera-relay",
+ "tessera-store",
+ "thiserror 2.0.18",
+ "tokio",
 ]
 
 [[package]]

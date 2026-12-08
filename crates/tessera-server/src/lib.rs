@@ -17,6 +17,7 @@ pub mod login;
 mod mcp;
 mod passes;
 mod people;
+pub mod phones;
 pub mod providers;
 mod relay_sync;
 mod rescue;

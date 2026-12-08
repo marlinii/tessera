@@ -1,0 +1,25 @@
+[package]
+name = "tessera-sync"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.91" # iroh 1.2
+license.workspace = true
+authors.workspace = true
+description = "The owner's phones sending their photos to the library over iroh (spec §5.3): paired once by QR, asked what is new, originals sent byte for byte and resumably."
+
+[dependencies]
+tessera-core = { path = "../tessera-core" }
+tessera-relay = { path = "../tessera-relay" }
+iroh = "1.2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+blake3 = "1"
+data-encoding = "2"
+getrandom = "0.3"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tessera-store = { path = "../tessera-store" }
+tessera-index = { path = "../tessera-index" }
+tempfile = "3"

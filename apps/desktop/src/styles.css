@@ -3180,3 +3180,74 @@ button.danger:disabled {
 .plan-sign-in {
   margin: 0 0 10px;
 }
+
+/* The owner's phones (spec §5.3). */
+.phones {
+  max-width: 760px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.phones h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+.phones section {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.phones-muted {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.phones-warn {
+  color: var(--warn, #b45309);
+}
+
+.phones-ok {
+  color: var(--ok, #15803d);
+}
+
+.phones-invite {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.phones-invite > div {
+  flex: 1;
+  min-width: 240px;
+}
+
+.phones-text {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+
+.phones-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+
+.phones-list li {
+  position: relative;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 8px;
+}
+
+.phones-unpair {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+}

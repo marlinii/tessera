@@ -1198,3 +1198,27 @@ export interface BrainApp {
   pending: { url: string | null; code: string | null } | null;
   failed: string | null;
 }
+
+/** A phone the owner paired, sending its photos to the library (spec §5.3). */
+export interface PairedPhone {
+  id: number;
+  name: string;
+  model: string;
+  paired_at: number;
+  last_seen: number | null;
+  photos: number;
+  bytes: number;
+}
+
+export interface PhoneList {
+  phones: PairedPhone[];
+  /** Whether phones can reach the library at all: its hub is running. */
+  reachable: boolean;
+}
+
+/** A one-time invite for a phone, and its QR code. */
+export interface PhoneInvite {
+  invite: string;
+  qr_svg: string;
+  minutes: number;
+}

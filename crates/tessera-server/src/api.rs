@@ -127,6 +127,7 @@ pub fn app(state: AppState) -> Router {
         .route("/api/mcp/grants/:agent/:tool", delete(clear_mcp_grant))
         .route("/api/events", get(event_stream))
         .merge(crate::share_api::routes())
+        .merge(crate::phones::routes())
         .merge(crate::stories::routes())
         .merge(crate::faces::routes())
         .merge(crate::security::routes())

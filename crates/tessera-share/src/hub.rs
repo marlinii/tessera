@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use iroh::endpoint::Connection;
-use iroh::protocol::{AcceptError, ProtocolHandler, Router};
+use iroh::protocol::{AcceptError, DynProtocolHandler, ProtocolHandler, Router};
 use iroh::{EndpointAddr, EndpointId, SecretKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -414,6 +414,18 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         key: SecretKey,
         config: HubConfig,
     ) -> Result<Self, ShareError> {
+        Self::start_with(store, key, config, Vec::new()).await
+    }
+
+    /// [`Hub::start`], with the same endpoint — the same key, the same
+    /// addresses — also answering other protocols: the owner's phones
+    /// (`tessera-sync`) are not peers, and speak their own ALPN.
+    pub async fn start_with(
+        store: Arc<S>,
+        key: SecretKey,
+        config: HubConfig,
+        protocols: Vec<(&'static [u8], Box<dyn DynProtocolHandler>)>,
+    ) -> Result<Self, ShareError> {
         let network = config.network;
         let pins = tessera_relay::tls::Pins::default();
         let endpoint = tessera_relay::bind_with(key.clone(), network, &pins).await?;
@@ -425,9 +437,11 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             pins,
             codes: std::sync::Mutex::new(Vec::new()),
         });
-        let router = Router::builder(endpoint)
-            .accept(ALPN, Handler(service.clone()))
-            .spawn();
+        let mut router = Router::builder(endpoint).accept(ALPN, Handler(service.clone()));
+        for (alpn, handler) in protocols {
+            router = router.accept(alpn, handler);
+        }
+        let router = router.spawn();
         Ok(Hub {
             router,
             service,
@@ -596,6 +610,15 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     /// it — and once this hub is reachable through a relay, if one carries
     /// live connections, so the invite says where. What the app makes.
     pub async fn invite_carried(&self, ttl: Duration) -> Result<String, ShareError> {
+        self.open_for(ttl).await;
+        self.invite(ttl)
+    }
+
+    /// Get ready for a newcomer in the next `ttl`: tell this hub's relays one
+    /// is coming — so a relay kept for named owners carries them while they
+    /// pair through it — and wait, briefly, to be reachable through a relay
+    /// if one carries live connections, so an invite made now says where.
+    pub async fn open_for(&self, ttl: Duration) {
         if self.network != Network::Loopback {
             let minutes = ttl.as_secs().div_ceil(60).max(1);
             for mailbox in self.own_relays().await.unwrap_or_default() {
@@ -605,7 +628,16 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
                 self.wait_for_home_relay(Duration::from_secs(5)).await;
             }
         }
-        self.invite(ttl)
+    }
+
+    /// Where this hub can be reached right now, and the certificate of the
+    /// relay it is reachable through, when it is — what any invite of its
+    /// carries.
+    pub fn reach(&self) -> (EndpointAddr, Option<tessera_relay::tls::Pin>) {
+        let pin = self
+            .home_relay()
+            .and_then(|url| self.service.pins.pin_of(&url));
+        (self.addr(), pin)
     }
 
     /// The relay this hub is reachable through right now, if any.
@@ -645,10 +677,9 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
 
     /// Make a one-time invite, good for `ttl`.
     pub fn invite(&self, ttl: Duration) -> Result<String, ShareError> {
-        let mut invite = Invite::new(self.addr(), &self.service.name)?;
-        invite.relay_tls = self
-            .home_relay()
-            .and_then(|url| self.service.pins.pin_of(&url));
+        let (addr, relay_tls) = self.reach();
+        let mut invite = Invite::new(addr, &self.service.name)?;
+        invite.relay_tls = relay_tls;
         let expires = Timestamp(Timestamp::now().0 + ttl.as_millis() as i64);
         self.service
             .store
