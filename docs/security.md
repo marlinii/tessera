@@ -36,7 +36,8 @@ Which key the keychain holds for a library is named by a random id in
 Some photos have no home but the library's folder: sent by peers
 (`received/`), collected from their shares to look at offline (`mirror/`),
 cut from screenshots (`rescued/`), drafted and committed in the workshop and
-Studio (`tessera-edits/`). In an encrypted library each of those folders is
+Studio (`tessera-edits/`), sent by the owner's phones (`phones/`, see
+[phones](phones.md)). In an encrypted library each of those folders is
 sealed (`tessera_core::sealed`, `tessera_server::held`): every file written
 there — photos, drafts and their notes, a peer's share and what was
 collected of it — is encrypted under the file key, written whole, readable

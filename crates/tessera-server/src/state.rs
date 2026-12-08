@@ -143,6 +143,9 @@ pub struct AppState {
     /// Empty when sharing could not start — no network, say — which leaves
     /// everything else working and the sharing endpoints saying why.
     pub hub: Arc<std::sync::OnceLock<Arc<tessera_share::Hub<SqliteStore>>>>,
+    /// Where the owner's phones send their photos (spec §5.3), answering on
+    /// the hub's endpoint; set with it.
+    pub phones: Arc<std::sync::OnceLock<Arc<crate::phones::PhoneDesk>>>,
     /// The loop that keeps the relay current, and what it last did.
     pub relay: crate::relay_sync::RelayHandle,
     /// Where photographs rescued from screenshots are written (spec §10.4):
@@ -223,6 +226,7 @@ impl AppState {
             library_note: None,
             login: None,
             hub: Arc::new(std::sync::OnceLock::new()),
+            phones: Arc::new(std::sync::OnceLock::new()),
             relay: Arc::default(),
             rescued_dir: std::env::temp_dir().join("tessera-rescued"),
             exports_dir: std::env::temp_dir().join("tessera-exports"),
@@ -291,7 +295,10 @@ impl AppState {
         }
         // The key may be new: photos taken in before it are owed receipts.
         self.nudge_enrichment();
-        let hub = tessera_share::Hub::start(
+        // The owner's phones are answered on the same endpoint, under their
+        // own protocol: the same key, the same addresses, found the same way.
+        let desk = crate::phones::desk(self, library_root, &name);
+        let hub = tessera_share::Hub::start_with(
             self.store.clone(),
             key,
             tessera_share::HubConfig {
@@ -303,8 +310,15 @@ impl AppState {
                 },
                 network,
             },
+            vec![(tessera_sync::ALPN, Box::new(desk.handler()))],
         )
         .await?;
+        // Photos a phone began and never finished are let go after a while.
+        let sweeping = desk.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = sweeping.sweep(crate::phones::UNFINISHED_KEPT);
+        });
+        let _ = self.phones.set(desk);
         // Pairing codes are found in the public DHT unless told of another
         // (a test network, a private one).
         if let Ok(nodes) = std::env::var("TESSERA_DHT_BOOTSTRAP") {

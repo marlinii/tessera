@@ -123,6 +123,7 @@ const MIGRATIONS: &[&str] = &[
     //       off this computer.
     include_str!("sql/0039_ai_brains.sql"),
     include_str!("sql/0040_keep_location.sql"),
+    include_str!("sql/0041_phones.sql"),
 ];
 
 /// Apply every migration newer than the database's current `user_version`.

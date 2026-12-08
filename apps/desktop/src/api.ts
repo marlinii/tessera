@@ -66,6 +66,8 @@ import type {
   VaultContents,
   YouStats,
   PairedHub,
+  PhoneInvite,
+  PhoneList,
 } from './types';
 
 // Same origin by default: the daemon serves this app, so the API is wherever
@@ -302,6 +304,10 @@ export const api = {
   unassignBrain: (capability: Capability): Promise<unknown> =>
     sendJson('DELETE', `/api/brains/assign/${capability}`),
   exports: (): Promise<ExportList> => getJson('/api/exports'),
+  phones: (): Promise<PhoneList> => sendJson('GET', '/api/phones'),
+  phoneInvite: (): Promise<PhoneInvite> => sendJson('POST', '/api/phones/invite'),
+  unpairPhone: (id: number): Promise<{ unpaired: number }> =>
+    sendJson('DELETE', `/api/phones/${id}`),
   makeExport: (options: ExportOptions): Promise<ExportMade> => sendJson('POST', '/api/exports', options),
   checkExport: (name: string): Promise<ExportChecked> => getJson(`/api/exports/${name}`),
   deleteExport: (name: string): Promise<unknown> => sendJson('DELETE', `/api/exports/${name}`),

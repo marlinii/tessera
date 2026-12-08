@@ -15,6 +15,7 @@ tessera-index = { path = "../tessera-index" }
 tessera-ai = { path = "../tessera-ai" }
 tessera-mcp = { path = "../tessera-mcp" }
 tessera-share = { path = "../tessera-share" }
+tessera-sync = { path = "../tessera-sync" }
 tessera-export = { path = "../tessera-export" }
 blake3 = "1"
 tessera-relay = { path = "../tessera-relay" }

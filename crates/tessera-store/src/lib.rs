@@ -20,6 +20,7 @@ pub mod library;
 pub mod library_key;
 mod migrations;
 mod ocr;
+mod phones;
 mod policy;
 mod provider;
 mod receipts;

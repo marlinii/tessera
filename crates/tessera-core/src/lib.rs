@@ -22,6 +22,7 @@ pub mod insight;
 pub mod job;
 pub mod model;
 pub mod ocr;
+pub mod phone;
 pub mod policy;
 pub mod provider;
 pub mod quality;
@@ -69,6 +70,7 @@ pub use model::{
     PhotoId, PhotoStatus, PlaceSource, SensitivityTier, Timestamp, VaultId,
 };
 pub use ocr::{NewOcrRegion, OcrRegion, OcrStore, PlaceReading, StoredPlaceReading};
+pub use phone::{Phone, PhoneId, PhoneStore};
 pub use policy::{vault_grant, AgentSummary, AuditEntry, Grant, PolicyStore, VAULT_GRANT_PREFIX};
 pub use provider::{Pass, ProviderStore};
 pub use quality::Quality;
