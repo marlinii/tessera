@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+# Built from crates/tessera-mobile-ffi by build-core.sh, every build.
+app/src/main/jniLibs/
+app/src/main/java/uniffi/

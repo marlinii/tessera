@@ -74,7 +74,7 @@ reach the library either, and the Phones screen says so.
   `tessera_share::Hub::start_with`.
 - `PhoneStore` (`tessera-core`), migration 0041 (`phone`, `phone_sent`).
 - `crates/tessera-mobile-ffi` (library `tessera_mobile`): the app's core,
-  for Kotlin through UniFFI — `Companion` (the phone's key, its library, a
+  for Kotlin through UniFFI — `PhoneCore` (the phone's key, its library, a
   remembered hash of every photo, `sync`), `PhotoSource` and `Progress`
   (implemented by the app), `read_qr` (the pairing code from a camera
   frame's brightness, in Rust), `is_phone_invite`. Photos cross as file

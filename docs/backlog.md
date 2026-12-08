@@ -1651,7 +1651,7 @@ Android arm64 unchanged.
 ### 75. The phone had no core to run — Phase 3, part 2: done
 
 `tessera-mobile-ffi` (library `tessera_mobile`, UniFFI 0.33): what the
-Android app calls, the same Rust as the library's side. `Companion` keeps
+Android app calls, the same Rust as the library's side. `PhoneCore` keeps
 the phone's key, the library it is paired with, and a hash of every photo
 against its size and date (read once; the library asked about it once);
 `sync` hashes what is new, asks about what the library is not known to
@@ -1660,7 +1660,7 @@ and says what is left, and forgets a library that unpaired it. Photos
 cross as detached file descriptors. `read_qr` reads the pairing code from
 a camera frame in Rust (rqrr) — no camera-vendor library. Cross-compiles
 for arm64 phones and the x86_64 emulator (NDK r29, API 26); Kotlin
-bindings generated. Tests: `companion` (a real library on loopback: pair,
+bindings generated. Tests: `phone_core` (a real library on loopback: pair,
 send, restart and read nothing twice, a deleted photo counted, unpaired;
 stop and resume; a QR code read from a drawn camera frame).
 

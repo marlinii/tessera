@@ -38,7 +38,7 @@ uniffi::setup_scaffolding!();
 
 /// What went wrong, as the app shows it.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
-pub enum CompanionError {
+pub enum PhoneError {
     /// No library yet, or the library unpaired this phone.
     #[error("this phone is not paired with a library")]
     NotPaired,
@@ -73,23 +73,23 @@ pub enum CompanionError {
     Busy,
 }
 
-impl From<SyncError> for CompanionError {
+impl From<SyncError> for PhoneError {
     fn from(e: SyncError) -> Self {
         match e {
-            SyncError::Refused(m) if m == NOT_PAIRED => CompanionError::NotPaired,
-            SyncError::Refused(message) => CompanionError::Refused { message },
-            SyncError::Transport(message) => CompanionError::Offline { message },
-            SyncError::Invalid(message) => CompanionError::Invalid { message },
-            other => CompanionError::Storage {
+            SyncError::Refused(m) if m == NOT_PAIRED => PhoneError::NotPaired,
+            SyncError::Refused(message) => PhoneError::Refused { message },
+            SyncError::Transport(message) => PhoneError::Offline { message },
+            SyncError::Invalid(message) => PhoneError::Invalid { message },
+            other => PhoneError::Storage {
                 message: other.to_string(),
             },
         }
     }
 }
 
-impl From<std::io::Error> for CompanionError {
+impl From<std::io::Error> for PhoneError {
     fn from(e: std::io::Error) -> Self {
-        CompanionError::Storage {
+        PhoneError::Storage {
             message: e.to_string(),
         }
     }
@@ -179,7 +179,7 @@ struct Known {
 
 /// The phone's side, held by the app for as long as it runs.
 #[derive(uniffi::Object)]
-pub struct Companion {
+pub struct PhoneCore {
     dir: PathBuf,
     name: Mutex<String>,
     model: String,
@@ -192,9 +192,9 @@ pub struct Companion {
     running: tokio::sync::Mutex<()>,
 }
 
-impl std::fmt::Debug for Companion {
+impl std::fmt::Debug for PhoneCore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Companion")
+        f.debug_struct("PhoneCore")
             .field("dir", &self.dir)
             .finish_non_exhaustive()
     }
@@ -243,15 +243,15 @@ fn adopt(_fd: i32) -> std::io::Result<std::fs::File> {
     ))
 }
 
-impl Companion {
-    /// [`Companion::new`] on a network of the caller's choosing — the
+impl PhoneCore {
+    /// [`PhoneCore::new`] on a network of the caller's choosing — the
     /// loopback one, in tests.
     pub fn open_on(
         data_dir: &Path,
         phone_name: &str,
         model: &str,
         network: Network,
-    ) -> Result<Arc<Self>, CompanionError> {
+    ) -> Result<Arc<Self>, PhoneError> {
         std::fs::create_dir_all(data_dir)?;
         let key = tessera_relay::load_or_create_key(&data_dir.join("phone.key"))?;
         let library = match std::fs::read(data_dir.join("library.json")) {
@@ -266,7 +266,7 @@ impl Companion {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Memory::default(),
             Err(e) => return Err(e.into()),
         };
-        Ok(Arc::new(Companion {
+        Ok(Arc::new(PhoneCore {
             dir: data_dir.to_path_buf(),
             name: Mutex::new(phone_name.to_string()),
             model: model.to_string(),
@@ -280,21 +280,20 @@ impl Companion {
         }))
     }
 
-    async fn link(&self) -> Result<&PhoneLink, CompanionError> {
+    async fn link(&self) -> Result<&PhoneLink, PhoneError> {
         self.link
             .get_or_try_init(|| PhoneLink::start(self.key.clone(), self.network))
             .await
-            .map_err(CompanionError::from)
+            .map_err(PhoneError::from)
     }
 
-    fn keep_library(&self, hub: Option<&HubLink>) -> Result<(), CompanionError> {
+    fn keep_library(&self, hub: Option<&HubLink>) -> Result<(), PhoneError> {
         let path = self.dir.join("library.json");
         match hub {
             Some(hub) => {
-                let bytes =
-                    serde_json::to_vec_pretty(hub).map_err(|e| CompanionError::Storage {
-                        message: e.to_string(),
-                    })?;
+                let bytes = serde_json::to_vec_pretty(hub).map_err(|e| PhoneError::Storage {
+                    message: e.to_string(),
+                })?;
                 write_whole(&path, &bytes)?;
             }
             None => match std::fs::remove_file(&path) {
@@ -306,11 +305,10 @@ impl Companion {
         Ok(())
     }
 
-    fn keep_memory(&self) -> Result<(), CompanionError> {
-        let bytes =
-            serde_json::to_vec(&*lock(&self.memory)).map_err(|e| CompanionError::Storage {
-                message: e.to_string(),
-            })?;
+    fn keep_memory(&self) -> Result<(), PhoneError> {
+        let bytes = serde_json::to_vec(&*lock(&self.memory)).map_err(|e| PhoneError::Storage {
+            message: e.to_string(),
+        })?;
         write_whole(&self.dir.join("photos.json"), &bytes)?;
         Ok(())
     }
@@ -324,7 +322,7 @@ impl Companion {
         &self,
         photo: &LocalPhoto,
         source: &Arc<dyn PhotoSource>,
-    ) -> Result<(ContentHash, u64, bool), CompanionError> {
+    ) -> Result<(ContentHash, u64, bool), PhoneError> {
         let known = lock(&self.memory)
             .photos
             .get(&photo.key)
@@ -338,7 +336,7 @@ impl Companion {
         let fd = source.open(photo.key.clone());
         let (hash, size) = tokio::task::spawn_blocking(move || hash_reader(adopt(fd)?))
             .await
-            .map_err(|e| CompanionError::Storage {
+            .map_err(|e| PhoneError::Storage {
                 message: e.to_string(),
             })??;
         lock(&self.memory).photos.insert(
@@ -356,7 +354,7 @@ impl Companion {
 }
 
 #[uniffi::export(async_runtime = "tokio")]
-impl Companion {
+impl PhoneCore {
     /// The phone's core, keeping what it knows in `data_dir` (the app's
     /// private storage), as a phone called `phone_name`.
     #[uniffi::constructor]
@@ -364,8 +362,8 @@ impl Companion {
         data_dir: String,
         phone_name: String,
         model: String,
-    ) -> Result<Arc<Self>, CompanionError> {
-        Companion::open_on(Path::new(&data_dir), &phone_name, &model, Network::Internet)
+    ) -> Result<Arc<Self>, PhoneError> {
+        PhoneCore::open_on(Path::new(&data_dir), &phone_name, &model, Network::Internet)
     }
 
     /// This phone's key, hex: how its library knows it.
@@ -384,7 +382,7 @@ impl Companion {
     }
 
     /// Pair with the library whose invite this is (the QR code's text).
-    pub async fn pair(&self, invite: String) -> Result<LibraryInfo, CompanionError> {
+    pub async fn pair(&self, invite: String) -> Result<LibraryInfo, PhoneError> {
         let name = lock(&self.name).clone();
         let hub = self
             .link()
@@ -397,15 +395,13 @@ impl Companion {
 
     /// Forget the library, here. It still lists this phone until it is
     /// unpaired there.
-    pub fn forget_library(&self) -> Result<(), CompanionError> {
+    pub fn forget_library(&self) -> Result<(), PhoneError> {
         self.keep_library(None)
     }
 
     /// Say hello to the library: its name, or why it cannot be reached.
-    pub async fn check(&self) -> Result<LibraryInfo, CompanionError> {
-        let hub = lock(&self.library)
-            .clone()
-            .ok_or(CompanionError::NotPaired)?;
+    pub async fn check(&self) -> Result<LibraryInfo, PhoneError> {
+        let hub = lock(&self.library).clone().ok_or(PhoneError::NotPaired)?;
         let link = self.link().await?;
         link.know(&hub);
         let name = lock(&self.name).clone();
@@ -420,8 +416,8 @@ impl Companion {
                 Ok(self.library().unwrap_or_else(|| info(&hub)))
             }
             Err(e) => {
-                let e = CompanionError::from(e);
-                if matches!(e, CompanionError::NotPaired) {
+                let e = PhoneError::from(e);
+                if matches!(e, PhoneError::NotPaired) {
                     self.keep_library(None)?;
                 }
                 Err(e)
@@ -442,13 +438,13 @@ impl Companion {
         photos: Vec<LocalPhoto>,
         source: Arc<dyn PhotoSource>,
         progress: Arc<dyn Progress>,
-    ) -> Result<SyncReport, CompanionError> {
-        let _one = self.running.try_lock().map_err(|_| CompanionError::Busy)?;
+    ) -> Result<SyncReport, PhoneError> {
+        let _one = self.running.try_lock().map_err(|_| PhoneError::Busy)?;
         self.stop.store(false, Ordering::SeqCst);
         let hub = self
             .check()
             .await
-            .and_then(|_| lock(&self.library).clone().ok_or(CompanionError::NotPaired))?;
+            .and_then(|_| lock(&self.library).clone().ok_or(PhoneError::NotPaired))?;
         let link = self.link().await?;
 
         let mut photos = photos;
@@ -503,10 +499,7 @@ impl Companion {
             return Ok(report);
         }
         let hashes: Vec<ContentHash> = asking.iter().map(|(_, h, _)| *h).collect();
-        let answers = link
-            .have(&hub, &hashes)
-            .await
-            .map_err(CompanionError::from)?;
+        let answers = link.have(&hub, &hashes).await.map_err(PhoneError::from)?;
         let mut sending = Vec::new();
         {
             let mut memory = lock(&self.memory);
@@ -569,7 +562,7 @@ impl Companion {
                 Err(SyncError::Refused(m)) if m == NOT_PAIRED => {
                     self.keep_memory()?;
                     self.keep_library(None)?;
-                    return Err(CompanionError::NotPaired);
+                    return Err(PhoneError::NotPaired);
                 }
                 // Out of reach: the rest waits for the next sync.
                 Err(SyncError::Transport(m)) => {

@@ -13,7 +13,7 @@ use iroh::protocol::Router;
 use tessera_core::{Phone, PhoneStore, PhotoStore};
 use tessera_index::{Indexer, Outcome};
 use tessera_mobile::{
-    is_phone_invite, read_qr, Companion, CompanionError, LocalPhoto, PhotoSource, Progress,
+    is_phone_invite, read_qr, LocalPhoto, PhoneCore, PhoneError, PhotoSource, Progress,
 };
 use tessera_store::SqliteStore;
 use tessera_sync::{Desk, Intake, Network, Taken, ALPN};
@@ -132,10 +132,10 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
     let gallery = Gallery::new(&phone_dir.path().join("DCIM"));
 
     let companion =
-        Companion::open_on(&data, "Pixel 9", "Google Pixel 9", Network::Loopback).unwrap();
+        PhoneCore::open_on(&data, "Pixel 9", "Google Pixel 9", Network::Loopback).unwrap();
     assert!(companion.library().is_none());
     let err = companion.check().await.unwrap_err();
-    assert!(matches!(err, CompanionError::NotPaired));
+    assert!(matches!(err, PhoneError::NotPaired));
 
     let invite = hub.invite();
     assert!(is_phone_invite(invite.clone()));
@@ -175,7 +175,7 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
     // Started again — the app was killed — it reads nothing twice and asks
     // the library about nothing it already took.
     drop(companion);
-    let companion = Companion::open_on(&data, "Pixel 9", "", Network::Loopback).unwrap();
+    let companion = PhoneCore::open_on(&data, "Pixel 9", "", Network::Loopback).unwrap();
     assert_eq!(companion.library(), Some(library));
     photos.push(gallery.take("PXL_4.png", 40, 4_000));
     let report = companion
@@ -212,7 +212,7 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
         .sync(photos, gallery.clone(), heard)
         .await
         .unwrap_err();
-    assert!(matches!(err, CompanionError::NotPaired), "{err:?}");
+    assert!(matches!(err, PhoneError::NotPaired), "{err:?}");
     assert!(companion.library().is_none());
 }
 
@@ -221,7 +221,7 @@ async fn a_stopped_sync_says_what_is_left() {
     let hub = hub().await;
     let phone_dir = tempfile::tempdir().unwrap();
     let gallery = Gallery::new(&phone_dir.path().join("DCIM"));
-    let companion = Companion::open_on(
+    let companion = PhoneCore::open_on(
         &phone_dir.path().join("app"),
         "Pixel",
         "",
@@ -232,7 +232,7 @@ async fn a_stopped_sync_says_what_is_left() {
     let photos = vec![gallery.take("a.png", 1, 1), gallery.take("b.png", 2, 2)];
 
     /// Stops the sync as soon as the first photo is being sent.
-    struct StopAtFirst(Arc<Companion>);
+    struct StopAtFirst(Arc<PhoneCore>);
     impl Progress for StopAtFirst {
         fn on_progress(&self, phase: String, _done: u64, _total: u64, current: String) {
             if phase == "sending" && !current.is_empty() {
