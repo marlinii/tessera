@@ -1782,6 +1782,32 @@ The owner's calls (2026-12-12), from the round before:
   own error — `Offline`, "Nobody did not answer" — said in the app, as in
   a debug build. Then it was uninstalled.
 
+### 79. What Dependabot found the first time it looked — done
+
+Turned on 2026-12-12 with the repository's GitHub setup; 21 alerts.
+- **Updated:** `rustls` 0.23.41 → 0.23.49 (five advisories; it carries
+  every iroh connection — sharing, relays, phones) and `cookie` 0.18.1 →
+  0.18.4, both within their versions; the desktop's build tools, Vite 5 →
+  6.4.6 with esbuild, PostCSS, nanoid and browserslist under it (eleven,
+  all in the dev server and build — the app itself is static files the
+  daemon serves). `npm audit`: nothing left.
+- **Not reachable, and left:** `zip` 8.6.0 (five, one critical) comes only
+  with `candle-core` 0.11, the local models' library, which wants `zip` 8;
+  every fix is in 9. Candle builds it with no optional features — no
+  deflate, AES or legacy decoders — and only reads a PyTorch `.bin` held in
+  memory, never extracting anything to disk, which is where the
+  file-overwrite and symlink flaws live. `rsa` 0.9.10 (the Marvin timing
+  attack, no fix released) comes with C2PA, which Tessera signs with
+  Ed25519: RSA only ever checks someone else's signature, with a public
+  key, and the attack needs a private one. Both dismissed on GitHub with
+  these reasons.
+- **rustls 0.23.48 deprecated its *ring* backend** (no post-quantum key
+  exchange), which clippy turned into an error. iroh itself runs every
+  connection on *ring*, so the relay's TLS stays there with it
+  (`tls::crypto`), and moves when iroh does.
+- **The phone app is built in CI** (`android.yml`): a debug build and lint
+  whenever the app or the four crates its core is made of change.
+
 ## Next, from this round
 
 - **The rest of a physical phone.** Not yet seen on real hardware: mDNS on
@@ -1798,6 +1824,9 @@ The owner's calls (2026-12-12), from the round before:
   the daemon's startup line, the relay and sync crates' docs. A hub without
   a relay is reached at the addresses its peers kept until its network's
   address changes, then by a fresh invite.
+- **Post-quantum key exchange**, when iroh moves off *ring* (79).
+- **Candle on `zip` 9.** When `candle-core` moves to `zip` 9, take it, and
+  the dismissed `zip` alerts go with it (79).
 - **iOS**, later, by the same core.
 - **Getting a release onto phones.** The release is signed (78) and
   installs by hand (`adb install`, or the APK opened on the phone); nothing
