@@ -283,12 +283,22 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     options.open(path)?.write_all(bytes)
 }
 
+/// The cryptography the relay's TLS runs on: *ring*, as iroh's does for
+/// every connection. rustls 0.23.48 deprecated it for having no post-quantum
+/// key exchange; moving this one hop to aws-lc-rs, while iroh's own
+/// connections stay on *ring*, would add a C library to the phone's core and
+/// protect nothing more. It moves when iroh does.
+#[allow(deprecated)]
+pub(crate) fn crypto() -> CryptoProvider {
+    rustls::crypto::ring::default_provider()
+}
+
 /// The TLS the live relay serves with.
 pub fn server_config(
     cert: CertificateDer<'static>,
     key: PrivateKeyDer<'static>,
 ) -> std::io::Result<rustls::ServerConfig> {
-    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    rustls::ServerConfig::builder_with_provider(Arc::new(crypto()))
         .with_safe_default_protocol_versions()
         .map_err(std::io::Error::other)?
         .with_no_client_auth()
@@ -320,7 +330,7 @@ mod tests {
             assert_eq!(mode & 0o777, 0o600);
         }
 
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(crypto());
         let pins = Pins::default();
         let verifier = PinnedVerifier::new(provider, pins.clone()).unwrap();
         let name = ServerName::try_from("203.0.113.9").unwrap();
