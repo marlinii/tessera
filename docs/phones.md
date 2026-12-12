@@ -1,145 +1,154 @@
 # Phones
 
-The Tessera app on the owner's phone sends the photos they take to their
-library (spec §5.3). This page is how that works and what it promises.
+The Tessera app on the owner's phone uploads the photos taken on it to the
+owner's library (spec §5.3). This document describes how pairing, uploading
+and connectivity work.
 
 ## Pairing
 
-On the **Phones** screen, *Show a pairing code* makes a one-time invite and
-shows it as a QR code. The app scans it — or the text is pasted — and the
+On the **Phones** screen, *Show a pairing code* creates a one-time invite and
+displays it as a QR code. The app scans it, or the text is pasted, and the
 phone is paired. The invite:
 
-- works **once**, for **ten minutes**;
-- carries where the library is (its hub's key and addresses, and the relay
-  it can be reached through, when the owner runs one), and a secret the
-  library keeps only a hash of;
-- starts `TESSERAPHONE1`, so it can never be taken for an invite between two
-  people's libraries (`TESSERA1`), nor one of those for a phone's;
-- is about 250 characters — a few bytes laid end to end, in base32 — so its QR
-  code is small enough for any phone to read off a screen, even from a
-  computer with a dozen network addresses (Wi-Fi, VPN, container bridges).
+- can be used **once**, within **ten minutes**;
+- contains the library's location (its hub key and addresses, plus its relay
+  if the owner runs one) and a secret, of which the library stores only a
+  hash;
+- starts with `TESSERAPHONE1`, so it cannot be confused with an invite
+  between two libraries (`TESSERA1`), or the other way round;
+- is about 250 characters (a compact binary encoding in base32), so the QR
+  code stays readable from a screen by any phone camera, even when the
+  computer has a dozen network addresses (Wi-Fi, VPN, container bridges).
 
-After that the phone is known by its key alone. Every connection is
-authenticated by the transport before a byte is read; a phone's word for who
-it is is never taken.
+After pairing the phone is identified by its key only. The transport
+authenticates every connection before any data is read, and the phone's own
+claims about its identity are never trusted.
 
-A phone is **not a peer**. A peer is someone else's library and sees what is
-shared with it. A phone is the owner's own and sees nothing of the library:
-it can ask whether the library has a photo, and send one. That is all.
+A phone is **not a peer**. A peer is another person's library and sees what is
+shared with it. A phone belongs to the owner and sees nothing in the library:
+it can only ask whether the library has a photo, and upload one.
 
-**Unpairing** (the Phones screen) stops it sending; what it sent stays.
+**Unpairing** (on the Phones screen) stops uploads. Photos already uploaded
+are kept.
 
-## Sending
+## Uploading
 
-1. The phone hashes each photo with BLAKE3 — the library's own content hash
-   — and keeps the hashes, so a photo is hashed once.
-2. It asks the library which of them it has, a thousand at a time. The
-   library answers from its photos, and from everything any phone has sent
-   before: a photo the owner deleted is **not sent again**.
-3. What the library lacks is sent in 2 MB chunks. Each chunk is written
-   before it is acknowledged. A send that is cut off — the phone sleeps,
-   loses Wi-Fi, is stopped by the system — goes on from the last chunk
-   acknowledged.
-4. The finished file is checked against its hash. A file that does not match
-   is thrown away and sent again later.
-5. It is kept **byte for byte** — a HEIC stays a HEIC — under the library's
-   `phones/<phone>/` folder, and taken in like a file in a watched folder:
-   filed, thumbnailed, and looked at by whatever brains the owner added.
+1. The phone hashes each photo with BLAKE3, the library's content hash, and
+   caches the hashes so each photo is hashed once.
+2. It asks the library which hashes it already has, a thousand at a time. The
+   library checks its photos and everything any phone has uploaded before, so
+   a photo the owner deleted is **not uploaded again**.
+3. Missing photos are sent in 2 MB chunks. Each chunk is written to disk
+   before it is acknowledged. An interrupted upload (the phone sleeps, loses
+   Wi-Fi, or the system stops the app) resumes from the last acknowledged
+   chunk.
+4. The completed file is checked against its hash. A file that does not match
+   is discarded and uploaded again later.
+5. The file is stored **unmodified** (a HEIC stays a HEIC) in the library's
+   `phones/<phone>/` folder and imported like a file in a watched folder:
+   indexed, thumbnailed and processed by the providers the owner has added.
 
-A send begun and never finished is let go after 14 days.
+Uploads that are started but never finished are discarded after 14 days.
 
-## Where the photos are kept
+## Storage
 
-Under `phones/` in the library's own folder, one folder per phone, named at
-pairing (`pixel-9-a1b2c3`) and never moved.
+Uploaded photos are stored under `phones/` in the library's folder, with one
+folder per phone, named at pairing (for example `pixel-9-a1b2c3`) and never
+renamed.
 
-In an **encrypted library**, `phones/` is sealed like the library's other own
-folders: every photo, and every chunk still waiting, is encrypted under the
-library key, and photos are named so the name says nothing. In a library that
-is not encrypted, photos keep the names they had on the phone.
+In an **encrypted library**, `phones/` is sealed like the library's other
+internal folders: every photo and every pending chunk is encrypted with the
+library key, and file names reveal nothing. In an unencrypted library, photos
+keep their original file names.
 
-## How the phone finds the library
+## Connecting to the library
 
-The same way another person's library does (see [sharing](sharing.md), "No
-one in the middle"), with what the phone kept from its invite:
+The phone finds the library the same way another library does (see "No one in
+the middle" in [sharing](sharing.md)), using what it stored from the invite:
 
-- **At home**, directly: at the addresses the invite carried, and by mDNS on
-  the local network (the app holds Android's multicast lock while it sends).
-  The library answers on the **same port every time it starts** (kept in
-  `hub.port` in the library's folder), so those addresses stay good across
-  restarts even on a network that drops the multicast mDNS needs.
-- **Away**, through the owner's own relay, when they run one. Without one, a
-  phone away from home waits until it is back.
+- **On the local network**, directly: at the addresses in the invite, and by
+  mDNS (the app holds Android's multicast lock while uploading). The library
+  uses the **same port on every start** (stored in `hub.port` in the library
+  folder), so the addresses remain valid across restarts even on networks
+  that block the multicast traffic mDNS needs.
+- **Elsewhere**, through the owner's relay if they run one. Without a relay,
+  a phone away from home waits until it is back on the local network.
 
-The phone only dials, and is never dialled, so it leaves no word of itself
-anywhere: it looks the library up in the DHT and by mDNS, and publishes
-nothing in the DHT and announces nothing on the local network
+The phone only makes outgoing connections and never accepts incoming ones, so
+it publishes nothing: it looks up the library in the DHT and over mDNS, but
+does not publish a DHT record or announce itself on the local network
 (`tessera_relay::bind_dialler`).
 
-No server of the project's, or of anyone's the owner did not choose, is asked
-anything. If sharing is not running — no network when Tessera started —
-phones cannot reach the library either, and the Phones screen says so.
+No server run by the project, or by anyone the owner did not choose, is
+contacted. If sharing is not running (for example, there was no network when
+Tessera started), phones cannot reach the library either, and the Phones
+screen says so.
 
-**A firewall** on the library's computer that drops what it did not ask for
-keeps phones out, even at home: the phone dials, and nothing on the
-computer asked for its packets. ufw, on by default on many Linux desktops,
-is one. The library's UDP port has to be let in; the Phones screen and the
-line Tessera prints when it starts give the port, and for ufw the command
-(`sudo ufw allow <port>/udp comment Tessera`). The port stays the same
-across restarts (`hub.port`), so this is done once. macOS and Windows ask the
-owner themselves the first time Tessera listens.
+**Firewalls.** A firewall on the library's computer that drops unsolicited
+traffic blocks phones even on the local network, because the phone initiates
+the connection. ufw, enabled by default on many Linux desktops, does this.
+The library's UDP port must be allowed. The Phones screen and Tessera's
+startup message show the port and, for ufw, the command
+(`sudo ufw allow <port>/udp comment Tessera`). Since the port does not change
+between restarts (`hub.port`), this only needs to be done once. macOS and
+Windows prompt the owner the first time Tessera listens.
 
 ## The app
 
-`apps/android` (see its README): pairing by scanning or pasting the code;
-sending on Wi-Fi while charging by default — every six hours, and within a
-minute or so of new photos (Android's content trigger), once the conditions
-hold — or now, from the app. It asks for "location in photos"
-(`ACCESS_MEDIA_LOCATION`), without which Android hands over copies with the
-location taken out; with it, photos arrive byte for byte, location included.
-Nothing of the app's is backed up to anyone's cloud.
+The app is in `apps/android` (see its README). It pairs by scanning or
+pasting the code, and uploads on Wi-Fi while charging by default: every six
+hours, and about a minute after new photos appear (using Android's content
+trigger) once those conditions are met. Uploads can also be started manually.
+It requests "location in photos" (`ACCESS_MEDIA_LOCATION`). Without it,
+Android provides copies with the location removed; with it, photos are
+uploaded unmodified, including location. The app's data is excluded from
+cloud backup.
 
-With **Select photos** (Android 14 and later) only the photos chosen are
-sent. Photos taken afterwards are not seen until more are chosen, in the
-system settings; the app says so.
+With **Select photos** (Android 14 and later), only the selected photos are
+uploaded. Photos taken later are not visible to the app until more are
+selected in the system settings, and the app explains this.
 
-"While charging" is Android's word for it. Plugged into a computer's USB port
-at full charge, a phone may not count as charging, and a send waiting for
-charging waits for a wall charger (seen on the test tablet).
+"While charging" is Android's definition. When connected to a computer's USB
+port at full charge, a phone may not count as charging, so an upload waiting
+for that condition waits for a wall charger (observed on the test tablet).
 
-Tried on the Android 36 emulator against a live library: pairing (pasted),
-the permission prompts, sending — byte-for-byte, GPS intact, a 12 MB photo
-in six chunks — sending again after the library restarted, unpairing and
-pairing again (nothing re-sent), and the automatic send when a new photo
-appears and the phone is plugged in. The scanner's frames were checked on the
-emulator's camera; reading a code from a camera frame is tested in Rust.
+### Testing so far
 
-Tried on a Samsung Galaxy Tab S2 (LineageOS 22.2, Android 15) over home
-Wi-Fi: pairing by pasting in about a second, once the computer's firewall
-let the library's port in; "Select photos", only the chosen photos sent;
-five photos byte for byte with GPS, a 5.5 MB one in three chunks; nothing
-re-sent after unpairing, reinstalling and pairing again; the automatic send
-a minute after a new photo appeared ("while charging" turned off, as above).
-Not yet tried on a physical phone:
-scanning (that build has no working camera, so the app offers pasting),
-mDNS on real Wi-Fi, Doze.
+On the Android 36 emulator against a live library: pairing by pasting, the
+permission prompts, uploading (unmodified, GPS intact, a 12 MB photo in six
+chunks), uploading again after the library restarted, unpairing and pairing
+again (nothing uploaded twice), and the automatic upload when a new photo
+appears while the device is plugged in. The scanner's frame handling was
+checked with the emulator camera, and decoding a code from a camera frame is
+covered by Rust tests.
+
+On a Samsung Galaxy Tab S2 (LineageOS 22.2, Android 15) over home Wi-Fi:
+pairing by pasting in about a second once the computer's firewall allowed
+the library's port; "Select photos" uploading only the selected photos; five
+photos uploaded unmodified with GPS, including a 5.5 MB photo in three
+chunks; nothing uploaded twice after unpairing, reinstalling and pairing
+again; and the automatic upload a minute after a new photo appeared (with
+"while charging" turned off, as above).
+
+Not yet tested on a physical device: QR scanning (that build has no working
+camera, so the app offers pasting), mDNS on real Wi-Fi, and Doze.
 
 ## For developers
 
 - `crates/tessera-sync`: the protocol (ALPN `tessera/phone/1`), `Desk` (the
-  library's side), `PhoneLink` (the phone's side), `PhoneInvite`.
-- `crates/tessera-server/src/phones.rs`: the API and how a sent photo is
-  taken in. The desk is mounted on the hub's endpoint with
+  library side), `PhoneLink` (the phone side) and `PhoneInvite`.
+- `crates/tessera-server/src/phones.rs`: the API and the import of uploaded
+  photos. The desk is mounted on the hub's endpoint with
   `tessera_share::Hub::start_with`.
-- `PhoneStore` (`tessera-core`), migration 0041 (`phone`, `phone_sent`).
+- `PhoneStore` (`tessera-core`) and migration 0041 (`phone`, `phone_sent`).
 - `crates/tessera-mobile-ffi` (library `tessera_mobile`): the app's core,
-  for Kotlin through UniFFI — `PhoneCore` (the phone's key, its library, a
-  remembered hash of every photo, `sync`), `PhotoSource` and `Progress`
-  (implemented by the app), `read_qr` (the pairing code from a camera
-  frame's brightness, in Rust), `is_phone_invite`. Photos cross as file
-  descriptors the app detached from Android's `ParcelFileDescriptor`; the
-  core needs no paths. Kept in the app's private storage: `phone.key`,
-  `library.json`, `photos.json`.
+  exposed to Kotlin through UniFFI. It provides `PhoneCore` (the phone's key,
+  its paired library, a cache of photo hashes, and `sync`), `PhotoSource` and
+  `Progress` (implemented by the app), `read_qr` (decodes the pairing code
+  from a camera frame's luminance, in Rust) and `is_phone_invite`. Photos are
+  passed as file descriptors detached from Android's `ParcelFileDescriptor`,
+  so the core needs no paths. It stores `phone.key`, `library.json` and
+  `photos.json` in the app's private storage.
 - Building the core for Android (NDK r29, `cargo install cargo-ndk`,
   `rustup target add aarch64-linux-android x86_64-linux-android`):
 
@@ -150,8 +159,8 @@ mDNS on real Wi-Fi, Doze.
     generate --library target/debug/libtessera_mobile.so --language kotlin --out-dir <dir>
   ```
 
-  The Kotlin it writes needs JNA (`net.java.dev.jna:jna`, the `aar`) and
-  kotlinx-coroutines. `apps/android/build-core.sh` does all of this before
+  The generated Kotlin needs JNA (`net.java.dev.jna:jna`, the `aar`) and
+  kotlinx-coroutines. `apps/android/build-core.sh` runs all of this before
   every Gradle build.
-- An error's words cross to Kotlin as `why`, not `message`: a field called
-  `message` collides with Kotlin's `Throwable.message`.
+- Error messages are passed to Kotlin in a field named `why`, because a field
+  named `message` conflicts with Kotlin's `Throwable.message`.
