@@ -1,121 +1,129 @@
 # Exports and receipts
 
-Two things the library puts its name to (master spec §13.2, §14.1). Both are
-signed with the hub's key — the same Ed25519 key peers know the library by —
-and neither opens a socket.
+The library signs two kinds of records (master spec §13.2, §14.1): receipts
+and exports. Both are signed with the hub's Ed25519 key, the same key peers
+identify the library by, and neither makes a network connection.
 
 ## Receipts
 
-For every photo, the library signs a receipt: *a file with this content was
-taken in at this time*. It is made in the background within moments of an
-import (`passes::receipts`, first in every enrichment slice) and is kept in the
-`receipt` table: content hash, time, hub key, signature. A photo has one, and
-the first stands.
+The library signs a receipt for every photo, stating that a file with a
+given content hash was imported at a given time. Receipts are created in the
+background shortly after import (`passes::receipts`, the first step of every
+enrichment slice) and stored in the `receipt` table with the content hash,
+time, hub key and signature. Each photo has one receipt, and the first one
+is kept.
 
-What is signed is three lines:
+The signed message has three lines:
 
 ```
 tessera/receipt/1
 <BLAKE3 of the file, hex>
-<time taken in, unix milliseconds>
+<import time, unix milliseconds>
 ```
 
-The time is when the library recorded taking the file in. For photos imported
-before receipts existed, that is the import time on record, signed later.
+The time is when the library recorded the import. Photos imported before
+receipts existed use their recorded import time and are signed later.
 
-A receipt is the library's own word on its own clock. It proves nothing to a
-stranger by itself. What it gives:
+A receipt is the library's own statement based on its own clock, so on its
+own it proves nothing to a third party. It provides two things:
 
-- **The file is still the file.** A photo's detail panel checks the receipt
-  against the file on disk, and says when the file has changed or gone
-  (`GET /api/photos/:id/receipt` → `signed`, `by_this_hub`, `file:
-  same|changed|missing`). The receipt stays either way.
-- **One number for all of them.** `GET /api/receipts` gives the Merkle root of
-  every receipt (BLAKE3; receipts ordered by time, then hash). Written down
-  anywhere dated — a notebook, an email to yourself, a public timestamping
-  service — it fixes every receipt in time, and says nothing about any photo.
-  Tessera shows the number; it does not send it anywhere.
+- **Integrity checks.** A photo's detail panel checks the receipt against
+  the file on disk and reports when the file has changed or is missing
+  (`GET /api/photos/:id/receipt` returns `signed`, `by_this_hub` and
+  `file: same|changed|missing`). The receipt is kept in either case.
+- **One hash for all receipts.** `GET /api/receipts` returns the Merkle root
+  of all receipts (BLAKE3, ordered by time, then hash). Recording this value
+  somewhere with a trusted date, such as an email or a public timestamping
+  service, fixes every receipt in time without revealing anything about the
+  photos. Tessera displays the root but never sends it anywhere.
 
-A photo in a vault is receipted like any other. Its receipt is shown only
-while the vault is open, and never leaves in an export.
+Photos in vaults get receipts like any other photo. Their receipts are shown
+only while the vault is unlocked and are never exported.
 
 ## Exports
 
-An export is a folder of plain files — what the library knows, in forms other
-tools read. `POST /api/exports` writes one into `exports/` beside the library,
-named by the time it was made. The daemon takes no destination and sends an
-export nowhere: it leaves the machine when the owner moves it.
+An export is a folder of plain files describing what the library knows, in
+formats other tools can read. `POST /api/exports` writes one into `exports/`
+beside the library, named by its creation time. The daemon does not accept a
+destination and never sends an export anywhere; it leaves the computer only
+when the owner copies it.
 
-| file | what it is |
+| File | Contents |
 |---|---|
-| `captions.jsonl` | a photo and its description, one a line, with when, where (by name) and its tags — for tuning a vision model |
-| `graph.jsonld` | places, things, events, months and years, and the photos each holds (JSON-LD, schema.org terms) — for retrieval and other tools |
-| `questions.jsonl` | questions and answers — for tuning a small model to know this library |
-| `corrections.jsonl` | place names and event titles the owner put right — for retraining |
-| `receipts.jsonl` | the receipt of every photo in the export |
-| `images/` | the originals of the described photos, when asked for, each named by its content hash |
-| `manifest.json` | what is in the export: each file's size, record count and BLAKE3; the hub's key; the allowed use |
-| `manifest.sig` | the hub's signature over `manifest.json`, byte for byte |
+| `captions.jsonl` | One photo per line with its description, date, place name and tags, for fine-tuning a vision model |
+| `graph.jsonld` | Places, objects, events, months and years with their photos (JSON-LD, schema.org terms), for retrieval and other tools |
+| `questions.jsonl` | Questions and answers, for fine-tuning a small model on this library |
+| `corrections.jsonl` | Place names and event titles corrected by the owner, for retraining |
+| `receipts.jsonl` | The receipt of every photo in the export |
+| `images/` | Originals of the described photos, if requested, each named by its content hash |
+| `manifest.json` | Contents of the export: size, record count and BLAKE3 hash of each file, the hub key and the allowed use |
+| `manifest.sig` | The hub's signature over the exact bytes of `manifest.json` |
 
-### What stays home
+### What is never exported
 
-These are decided in one place, `tessera-export/src/export.rs`, and nowhere
-else:
+These rules are defined in one place, `tessera-export/src/export.rs`:
 
-- **Nothing in a vault is exported — open or closed.** Unlocking a vault shows
-  it on the owner's screen; it does not put it in a file.
-- **A sensitive photo is exported only when the owner ticks it in.** While any
-  is held back, a summary that was written over it — an event's, a month's, a
-  place's — is held back too. A digest of a photo is the photo, in part. The
-  event itself stays, with the photos that may go.
-- **Nothing of the face layer.** No person, no name, no correction about
-  either (Design Law 7). Only corrections of place names and event titles are
-  exported, and only for places and events that are themselves in the export.
-- **No paths and no coordinates.** A photo is named by its content hash; a
-  place by its name. Folder names and exact positions stay.
-- **No stand-in descriptions.** A caption made by the mock captioner names a
-  colour; training on it would teach that. Only a real model's caption is
-  written, so `captions.jsonl` is empty in a build without one — and a dataset with nothing in it is not written at all: the screen says which, and why.
-- **No picture that is not the picture.** An original is copied only if the
-  file on disk still hashes to what was imported; otherwise the line goes
-  without its image and the owner is told how many.
+- **Nothing in a vault, locked or unlocked.** Unlocking a vault shows it on
+  the owner's screen; it does not make it exportable.
+- **Sensitive photos only when the owner selects them.** While any
+  sensitive photo is excluded, summaries that cover it (of an event, month
+  or place) are excluded too, since a summary contains part of the photo's
+  information. The event itself is kept, with the photos that can be
+  exported.
+- **No face data.** No people, names or corrections about either (Design
+  Law 7). Only corrections to place names and event titles are exported, and
+  only for places and events included in the export.
+- **No paths or coordinates.** Photos are identified by content hash and
+  places by name. Folder names and exact positions are not exported.
+- **No placeholder captions.** The mock captioner only names a color, and
+  training on its output would teach that. Only captions from a real model
+  are written, so `captions.jsonl` is empty in a build without one. A
+  dataset with no records is not written at all, and the screen says which
+  datasets were skipped and why.
+- **No altered images.** An original is copied only if the file on disk
+  still matches the hash recorded at import. Otherwise its record is written
+  without the image, and the owner is told how many were skipped.
 
-Every answer in `questions.jsonl` is a summary or a description the library
-already holds. Nothing is composed for the export.
+Every answer in `questions.jsonl` is a summary or description the library
+already holds. Nothing is generated for the export.
 
-### The signature, and the allowed use
+Exported originals are copied unchanged and therefore carry no C2PA
+manifest. Images the library creates (edits and Studio output) carry a
+signed C2PA manifest from the moment they are saved; see
+[`studio.md`](studio.md).
 
-The manifest names each file by hash, and the hub signs the manifest, so one
+### Signature and allowed use
+
+The manifest lists each file by hash, and the hub signs the manifest, so one
 signature covers every byte. `GET /api/exports/:name` (and
-`tessera_export::verify`) checks all of it: the signature is the named hub's,
-each file is the one listed, nothing was added, each picture is the content
-its name says, each receipt is signed. Any change — to a caption, to the
-manifest, a file slipped in — shows.
+`tessera_export::verify`) checks that the signature belongs to the named
+hub, that every file matches the manifest, that no files were added, that
+every image matches the hash in its name, and that every receipt is signed.
+Any change to a caption, to the manifest, or an added file is detected.
 
-Verification says an export is what *its* hub signed. Whether that hub is one
-you trust is a separate question; the screen says "signed by another library"
-when the key is not this one's.
+Verification shows that an export is what its hub signed. Whether that hub
+is trusted is a separate question; the screen shows "signed by another
+library" when the key is not this library's.
 
-The owner picks an allowed use — for me alone, for my family's own use, may be
-looked at and nothing more, may be used but not to train a model. It is a line
-in the manifest, so it is under the signature and cannot be dropped from an
-export without breaking it (spec §14.1, "consent-wrapped"). It is a statement,
-not an enforcement: a file cannot stop anyone doing anything.
+The owner chooses an allowed use: personal use only, family use, viewing
+only, or use but not for model training. It is recorded in the manifest, so
+it is covered by the signature and cannot be removed without invalidating
+the export (spec §14.1, "consent-wrapped"). It is a declaration, not an
+enforcement mechanism.
 
-### An export is not encrypted
+### Exports are not encrypted
 
-The library is encrypted where it lies. An export is plain files, readable by
-anyone who gets the folder: it is written owner-only (`0700`, files `0600`),
-and the screen says so before one is made.
+The library is encrypted at rest, but an export is plain files readable by
+anyone with the folder. It is written with owner-only permissions (`0700`
+for the folder, `0600` for files), and the screen says so before an export
+is created.
 
 ## Not built
 
-- **C2PA manifests** on exported and edited pictures (spec §14.1). Receipts
-  and the signed manifest are the library's own format; C2PA is what other
-  software reads, and comes with Studio, whose outputs must carry it.
-- **Anchoring the root** to a public timestamping service. One hash would
-  leave the machine; the owner should choose where to, and nothing here picks
-  a service for them.
-- **Inclusion proofs** — showing one receipt is under a root without the
-  others.
-- **Exporting to a chosen folder.** The owner moves it.
+- **Anchoring the Merkle root** with a public timestamping service. This
+  would send one hash off the computer, and the owner should choose the
+  service.
+- **Inclusion proofs** that show one receipt is covered by a root without
+  revealing the others.
+- **Exporting to a chosen folder.** The owner copies the export where it is
+  needed.
