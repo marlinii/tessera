@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api } from '../api';
-import type { PairedPhone, PhoneInvite } from '../types';
+import type { PairedPhone, PhoneInvite, PhoneList } from '../types';
 
 function size(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -25,6 +25,7 @@ function when(ms: number | null): string {
 export function Phones() {
   const [phones, setPhones] = useState<PairedPhone[] | null>(null);
   const [reachable, setReachable] = useState(true);
+  const [door, setDoor] = useState<Pick<PhoneList, 'port' | 'firewall' | 'let_in'>>({});
   const [invite, setInvite] = useState<PhoneInvite | null>(null);
   const [until, setUntil] = useState<number>(0);
   const [paired, setPaired] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export function Phones() {
       .then((r) => {
         setPhones(r.phones);
         setReachable(r.reachable);
+        setDoor({ port: r.port, firewall: r.firewall, let_in: r.let_in });
         const fresh = before.current && r.phones.find((p) => !before.current?.has(p.id));
         if (fresh) {
           before.current = null;
@@ -130,6 +132,20 @@ export function Phones() {
               </p>
               <p className="phones-muted">Or paste this into the app:</p>
               <textarea className="phones-text" readOnly value={invite.invite} rows={4} />
+              {door.port ? (
+                <p className="phones-muted">
+                  {door.firewall
+                    ? `This computer's firewall (${door.firewall}) is on. If the phone cannot pair, let UDP port ${door.port} in`
+                    : `If the phone cannot pair, check that this computer's firewall lets UDP port ${door.port} in from your network`}
+                  {door.let_in ? (
+                    <>
+                      : <code>{door.let_in}</code>
+                    </>
+                  ) : (
+                    '.'
+                  )}
+                </p>
+              ) : null}
               <p>
                 <button
                   onClick={() => {

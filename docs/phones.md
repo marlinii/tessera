@@ -75,6 +75,15 @@ No server of the project's, or of anyone's the owner did not choose, is asked
 anything. If sharing is not running — no network when Tessera started —
 phones cannot reach the library either, and the Phones screen says so.
 
+**A firewall** on the library's computer that drops what it did not ask for
+keeps phones out, even at home: the phone dials, and nothing on the
+computer asked for its packets. ufw, on by default on many Linux desktops,
+is one. The library's UDP port has to be let in; the Phones screen and the
+line Tessera prints when it starts give the port, and for ufw the command
+(`sudo ufw allow <port>/udp comment Tessera`). The port stays the same
+across restarts (`hub.port`), so this is done once. macOS and Windows ask the
+owner themselves the first time Tessera listens.
+
 ## The app
 
 `apps/android` (see its README): pairing by scanning or pasting the code;
@@ -85,13 +94,30 @@ hold — or now, from the app. It asks for "location in photos"
 location taken out; with it, photos arrive byte for byte, location included.
 Nothing of the app's is backed up to anyone's cloud.
 
+With **Select photos** (Android 14 and later) only the photos chosen are
+sent. Photos taken afterwards are not seen until more are chosen, in the
+system settings; the app says so.
+
+"While charging" is Android's word for it. Plugged into a computer's USB port
+at full charge, a phone may not count as charging, and a send waiting for
+charging waits for a wall charger (seen on the test tablet).
+
 Tried on the Android 36 emulator against a live library: pairing (pasted),
 the permission prompts, sending — byte-for-byte, GPS intact, a 12 MB photo
 in six chunks — sending again after the library restarted, unpairing and
 pairing again (nothing re-sent), and the automatic send when a new photo
 appears and the phone is plugged in. The scanner's frames were checked on the
 emulator's camera; reading a code from a camera frame is tested in Rust.
-Not yet tried on a physical phone: mDNS on real Wi-Fi.
+
+Tried on a Samsung Galaxy Tab S2 (LineageOS 22.2, Android 15) over home
+Wi-Fi: pairing by pasting in about a second, once the computer's firewall
+let the library's port in; "Select photos", only the chosen photos sent;
+five photos byte for byte with GPS, a 5.5 MB one in three chunks; nothing
+re-sent after unpairing, reinstalling and pairing again; the automatic send
+a minute after a new photo appeared ("while charging" turned off, as above).
+Not yet tried on a physical phone:
+scanning (that build has no working camera, so the app offers pasting),
+mDNS on real Wi-Fi, Doze.
 
 ## For developers
 

@@ -30,9 +30,18 @@ cd apps/android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+Gradle runs on `JAVA_HOME` (or the `java` on the path); a Java runtime
+without a compiler fails with "does not provide the required capabilities:
+[JAVA_COMPILER]".
+
 The debug APK is about 38 MB: the core for both ABIs. On the emulator,
 `adb emu power ac on` makes it "charging" for the scheduled sends (setting
 the battery through `dumpsys` does not reach JobScheduler).
+
+On a device, `adb install --no-streaming` when a plain install fails with
+"splice failed: EINVAL". The app logs how each pairing went under the tag
+`Tessera` (`adb logcat -s Tessera`). A phone that cannot pair at home may
+be kept out by the computer’s firewall: see the Phones screen.
 
 `build-core.sh` cross-compiles the core into `app/src/main/jniLibs/` and
 writes its Kotlin bindings into `app/src/main/java/uniffi/`; both are

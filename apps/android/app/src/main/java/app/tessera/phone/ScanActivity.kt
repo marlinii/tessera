@@ -77,27 +77,42 @@ class ScanActivity : ComponentActivity() {
     private fun start() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
-            val provider = future.get()
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(findViewById<PreviewView>(R.id.preview).surfaceProvider)
+            try {
+                bind(future.get())
+            } catch (e: Exception) {
+                // CameraX will not start when the system lists no camera it can
+                // open — a tablet whose camera driver is missing, say, though
+                // the hardware says it has one. Paste instead of a crash.
+                setResult(RESULT_NO_CAMERA)
+                finish()
             }
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .setResolutionSelector(
-                    ResolutionSelector.Builder()
-                        .setResolutionStrategy(
-                            ResolutionStrategy(
-                                Size(1280, 720),
-                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                            ),
-                        )
-                        .build(),
-                )
-                .build()
-            analysis.setAnalyzer(executor) { image -> image.use { read(it) } }
-            provider.unbindAll()
-            provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun bind(provider: ProcessCameraProvider) {
+        // The back camera, or the front one on a device with only that.
+        val camera = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
+            .firstOrNull { provider.hasCamera(it) }
+            ?: throw IllegalStateException("no camera")
+        val preview = Preview.Builder().build().also {
+            it.setSurfaceProvider(findViewById<PreviewView>(R.id.preview).surfaceProvider)
+        }
+        val analysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(
+                            Size(1280, 720),
+                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                        ),
+                    )
+                    .build(),
+            )
+            .build()
+        analysis.setAnalyzer(executor) { image -> image.use { read(it) } }
+        provider.unbindAll()
+        provider.bindToLifecycle(this, camera, preview, analysis)
     }
 
     /** One frame's brightness — the Y plane — handed to the core to read. */
@@ -133,5 +148,8 @@ class ScanActivity : ComponentActivity() {
 
     companion object {
         const val INVITE = "invite"
+
+        /** No camera could be started: the code has to be pasted. */
+        const val RESULT_NO_CAMERA = RESULT_FIRST_USER
     }
 }

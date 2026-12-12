@@ -1214,6 +1214,12 @@ export interface PhoneList {
   phones: PairedPhone[];
   /** Whether phones can reach the library at all: its hub is running. */
   reachable: boolean;
+  /** The UDP port phones reach the library on, when it is running. */
+  port?: number | null;
+  /** The firewall known to be on here (`ufw`), which keeps phones out until the port is let in. */
+  firewall?: string | null;
+  /** The command that lets them in through it. */
+  let_in?: string | null;
 }
 
 /** A one-time invite for a phone, and its QR code. */
