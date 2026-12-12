@@ -1,8 +1,8 @@
 //! What travels between hubs, and how it is framed.
 //!
 //! One request is one bidirectional QUIC stream: a frame goes each way and
-//! the stream ends. A frame is a JSON header — small, inspectable, easy to
-//! audit — followed by an optional run of raw bytes for the photo itself, so
+//! the stream ends. A frame is a JSON header (small, inspectable, easy to
+//! audit) followed by an optional run of raw bytes for the photo itself, so
 //! a twelve-megapixel original is never base64'd into a JSON string.
 //!
 //! ```text
@@ -70,7 +70,7 @@ pub enum Request {
     Fetch {
         /// The share it is reached through.
         share: i64,
-        /// The photo, by content hash — never by the owner's row id.
+        /// The photo, by content hash, never by the owner's row id.
         photo: String,
         /// Preview or original.
         size: Size,
@@ -100,7 +100,7 @@ pub enum Request {
         question: Question,
     },
     /// One of the asker's agents looking at a photo (spec §8.7). Answered
-    /// with its preview — never the original — only when the owner has let
+    /// with its preview (never the original) only when the owner has let
     /// agents into the share *and* the share carries pictures: the two
     /// switches the owner already turns, agreeing.
     Look {
@@ -111,7 +111,7 @@ pub enum Request {
     },
     /// One of the asker's agents asking what a share holds, in sum (spec
     /// §8.1 `get_overview`, through §9.3 passthrough): how many photos and
-    /// when, and — when the share carries facts — where. Answered only when
+    /// when, and (when the share carries facts) where. Answered only when
     /// the owner has let agents into the share, from exactly what the
     /// share's list would hand the peer.
     Summary {
@@ -124,7 +124,7 @@ pub enum Request {
 /// part given must hold.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 pub struct Question {
-    /// Words to find in what the share says about each photo — its place,
+    /// Words to find in what the share says about each photo: its place,
     /// and its description when the share carries one.
     #[serde(default)]
     pub text: Option<String>,

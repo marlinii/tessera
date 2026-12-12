@@ -9,7 +9,7 @@
 //! - **Sealed to a hub** ([`seal_to`] / [`open_from`]): an ephemeral X25519
 //!   key agreement with the recipient's hub key, and an Ed25519 signature by
 //!   the sender's hub key inside. Only the recipient can read it, and the
-//!   recipient knows which pinned key wrote it — a relay can neither read nor
+//!   recipient knows which pinned key wrote it: a relay can neither read nor
 //!   forge one. Manifests and contributions travel this way, and so do the
 //!   collection keys, inside the manifests.
 //! - **Under a collection key** ([`CollectionKey::seal`]): a random 32-byte
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn a_relay_cannot_forge_a_box_from_the_owner() {
-        // Anyone can encrypt to the peer's public key — that is what makes it
+        // Anyone can encrypt to the peer's public key: that is what makes it
         // a public key. What they cannot do is sign as the owner.
         let owner = SecretKey::generate();
         let peer = SecretKey::generate();

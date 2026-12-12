@@ -121,13 +121,13 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
     assert_eq!(owner_as_seen.endpoint, owner.hub.id());
     let crew_as_seen = store.peer_by_endpoint(&crew.hub.id()).unwrap().unwrap();
     assert_eq!(crew_as_seen.name, "Crew truck");
-    // Spent: nobody else gets in on it — not even the hub it was meant for.
+    // Spent: nobody else gets in on it, not even the hub it was meant for.
     assert_eq!(
         refused(stranger.hub.accept_invite(&invite).await),
         "that invite is not valid"
     );
     // Redeemed again by the hub that paired: not a second pairing, just
-    // where it is — the same peer comes back.
+    // where it is; the same peer comes back.
     assert_eq!(
         crew.hub.accept_invite(&invite).await.unwrap().id,
         owner_as_seen.id
@@ -170,7 +170,7 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
     )
     .unwrap();
 
-    // The vaulted and the sensitive photo are not refused — they are absent.
+    // The vaulted and the sensitive photo are not refused: they are absent.
     let shares = crew.hub.remote_shares(&owner_as_seen).await.unwrap();
     assert_eq!(shares.len(), 1);
     assert_eq!(shares[0].name.as_deref(), Some("Job 42"));
@@ -187,7 +187,7 @@ async fn two_hubs_share_a_contribute_album_and_revocation_works() {
     assert_eq!(listed[0].score, Some(0.73), "how good a photo it is, too");
     assert_eq!(listed[0].made, None, "a photo that was taken says nothing");
 
-    // Were it a picture a model generated, it would say so to the peer —
+    // Were it a picture a model generated, it would say so to the peer:
     // at any level of sharing, since a preview carries no credential.
     {
         use tessera_core::EditStore;
@@ -415,7 +415,7 @@ fn an_expired_invite_is_the_same_as_none() {
     assert!(!store.redeem_invite("def", now).unwrap(), "once only");
 }
 
-/// The same hub, back on the network after a restart — same key, same
+/// The same hub, back on the network after a restart: same key, same
 /// library, a new address.
 async fn restart(side: Side) -> Side {
     side.hub.shutdown().await;
@@ -451,7 +451,7 @@ async fn a_fresh_invite_from_a_hub_already_paired_says_where_it_is_now() {
     assert!(crew.hub.remote_shares(&office).await.is_ok());
 
     // Restarted on a network with no address lookup, the owner is somewhere
-    // else, and the crew's dial goes nowhere — and is remembered as such.
+    // else, and the crew's dial goes nowhere, and is remembered as such.
     let owner = restart(owner).await;
     assert!(matches!(
         crew.hub.remote_shares(&office).await,

@@ -3,16 +3,16 @@
 //! Hub-to-hub sharing (spec §9.2–§9.3, Phase 4): **iroh** is the pipe, the
 //! owner's grants are what is allowed through it.
 //!
-//! - [`hub`] — a hub on the network: its key is its identity; it answers
+//! - [`hub`]: a hub on the network. Its key is its identity; it answers
 //!   peers and asks them.
-//! - [`invite`] — one-time pairing invites, carried out of band.
-//! - [`policy`] — the owner's side of every request, decided against the
+//! - [`invite`]: one-time pairing invites, carried out of band.
+//! - [`policy`]: the owner's side of every request, decided against the
 //!   store, transport-free and tested as such.
-//! - [`relay`] — sharing while one side is offline: what the owner leaves
-//!   on a relay, and how a peer collects it.
-//! - [`seal`] — encryption for what waits on a relay: boxes sealed to a
-//!   hub, and per-collection keys.
-//! - [`wire`] — the requests and how they are framed.
+//! - [`relay`]: sharing while one side is offline. What the owner leaves on
+//!   a relay, and how a peer collects it.
+//! - [`seal`]: encryption for what waits on a relay. Boxes sealed to a hub,
+//!   and per-collection keys.
+//! - [`wire`]: the requests and how they are framed.
 //!
 //! Zero AI dependencies: sharing is trust infrastructure, and lives in the
 //! open core where it can be read.

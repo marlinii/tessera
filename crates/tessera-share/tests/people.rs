@@ -1,7 +1,7 @@
 //! Sharing by person (spec §9.2, Design Law 7): a peer receives the photos
 //! the owner confirmed show someone, and nothing of the face layer itself;
 //! leaving someone out fails closed; and when the faces go, so does every
-//! person a share named — never onto someone else.
+//! person a share named, never onto someone else.
 
 use std::sync::Arc;
 
@@ -205,7 +205,7 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
     );
 
     // What the owner's hub actually sends: no key, no face, no box, no
-    // cluster — at the richest memory and fullest content there is.
+    // cluster, at the richest memory and fullest content there is.
     for request in [Request::Shares, Request::List { share: moms.0 }] {
         let reply =
             policy::answer(store, &owner.places, &family_seen, &request, Vec::new()).unwrap();
@@ -274,7 +274,7 @@ async fn a_peer_gets_the_photos_confirmed_to_show_someone_and_nothing_of_their_f
         .fetch(&owner_seen, no_kit.0, &new_hash, Size::Thumb)
         .await
         .is_ok());
-    // Looked at, a face found, not yet told apart — the pass stores a
+    // Looked at, a face found, not yet told apart: the pass stores a
     // batch's faces before it groups them, and the face may be Kit's: it
     // stays home until it is known to be someone else's.
     let (fresh, fresh_hash) = photo(&owner, 50);

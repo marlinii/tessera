@@ -1,5 +1,5 @@
 //! Sharing a vault (spec §9.1 as revised in `docs/vaults.md`): a share whose
-//! scope names the vault — seen into only while the vault is unlocked, only
+//! scope names the vault, seen into only while the vault is unlocked, only
 //! live, and by no one else at all.
 
 use std::sync::Arc;
@@ -183,7 +183,7 @@ async fn a_shared_vault_is_seen_into_while_it_is_open_and_by_no_one_else() {
         ),
     )
     .unwrap();
-    // The crew's share takes in Belleville — which the deed is filed under —
+    // The crew's share takes in Belleville (which the deed is filed under),
     // and names no vault.
     let to_crew = grant(
         store,
@@ -220,7 +220,7 @@ async fn a_shared_vault_is_seen_into_while_it_is_open_and_by_no_one_else() {
         vec![out_hash.clone()]
     );
 
-    // --- Unlocked: the spouse sees in — less what the share leaves out, and
+    // --- Unlocked: the spouse sees in, less what the share leaves out, and
     //     never what is sensitive. The crew's share is exactly as it was: a
     //     place does not reach into a vault, open or not.
     store.unlock_vault(paperwork).unwrap();
@@ -279,8 +279,8 @@ async fn a_shared_vault_is_seen_into_while_it_is_open_and_by_no_one_else() {
         .await
         .is_empty());
 
-    // --- Deleting the vault ends every share into it — the photos are back
-    //     in the library, and the owner shared a vault, not them — and a
+    // --- Deleting the vault ends every share into it (the photos are back
+    //     in the library, and the owner shared a vault, not them), and a
     //     vault later given the same id inherits nothing.
     store
         .delete_vault(paperwork, VaultContents::Release)

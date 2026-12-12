@@ -11,23 +11,23 @@
 //!    it gave. A key nobody paired with may redeem an invite and nothing else.
 //! 2. **Which share.** A share is usable only by the peer it was granted to,
 //!    and only until it is revoked. Revoked, someone else's, and never
-//!    existed all get the same answer — *no such share* — so a peer learns
+//!    existed all get the same answer (*no such share*), so a peer learns
 //!    nothing about what else this hub holds.
-//! 3. **Which photos.** What the share's scope selects — albums, places,
-//!    dates, tags, folders, less its exclusions — and then less everything
+//! 3. **Which photos.** What the share's scope selects (albums, places,
+//!    dates, tags, folders, less its exclusions), and then less everything
 //!    the owner has put beyond sharing: anything in a vault, anything tiered
 //!    sensitive, and anything no longer in the library. No scope reaches
-//!    past that — except into a vault, and only one the scope names, only
+//!    past that, except into a vault, and only one the scope names, only
 //!    while it is unlocked, and only live: a vault's photos are never left
-//!    on a relay. They are not refused; they are not there — not listed, not
+//!    on a relay. They are not refused; they are not there: not listed, not
 //!    counted, not fetchable by hash (spec §9.5). The scope itself never
 //!    leaves the hub: the peer sees the share's name, never what it leaves
 //!    out or which folders it reads.
 //! 4. **How much of each.** The content dial decides which pixels, the
 //!    memory dial which facts. Face and person data is never sent at any
 //!    level (Design Law 7). The one thing the face layer tells a share is
-//!    *which* photos show a person its scope names — evaluated in storage,
-//!    on this hub — and the name of that person, for the owner's screen.
+//!    *which* photos show a person its scope names (evaluated in storage,
+//!    on this hub), and the name of that person, for the owner's screen.
 //!    Taking a person in takes only photos the owner confirmed; leaving one
 //!    out fails closed (see `Selection`).
 //! 5. **What they may add.** Only a contributing role may send a photo in,
@@ -182,7 +182,7 @@ pub fn answer<S: ShareLibrary>(
 ) -> CoreResult<Reply> {
     match request {
         Request::Pair { addr, .. } => {
-            // Not a second pairing — but where a hub already paired says it
+            // Not a second pairing, but where a hub already paired says it
             // is now, which the transport just proved by reaching us from
             // that key. Nothing else about the peer changes.
             let mut reply = Reply::refused(ALREADY_PAIRED);
@@ -252,7 +252,7 @@ pub(crate) fn usable<S: ShareLibrary>(
 }
 
 /// Whether a photo may leave this hub through any share that does not
-/// name its vault — that is, through almost every share.
+/// name its vault: that is, through almost every share.
 ///
 /// Not a filter the peer can see the edges of: what fails here is simply
 /// absent from every list and count, and unfetchable by hash.
@@ -285,7 +285,7 @@ pub enum Reach {
 /// vault, only while that vault is unlocked, and only live. The lock is the
 /// same lock the owner turns for their own screen and for agents: the share
 /// says *who* may look, the lock says *whether anyone can*. Never onto a
-/// relay — what waits there is read while the owner is away, and a vault is
+/// relay: what waits there is read while the owner is away, and a vault is
 /// sealed again by then (on restart by default), so it would be serving
 /// what the lock had closed.
 fn admits<S: ShareLibrary>(
@@ -318,7 +318,7 @@ fn admits<S: ShareLibrary>(
 }
 
 /// A sensitive photo the owner chose, by itself, to send through this
-/// scope (spec §9.1) — and still in the library. Never a vaulted one.
+/// scope (spec §9.1), and still in the library. Never a vaulted one.
 fn chosen_sensitive(scope: &Scope, photo: &Photo) -> bool {
     photo.status == PhotoStatus::Active
         && photo.sensitivity_tier == SensitivityTier::Sensitive
@@ -326,7 +326,7 @@ fn chosen_sensitive(scope: &Scope, photo: &Photo) -> bool {
 }
 
 /// The sensitive photos a scope takes in and holds back, because the owner
-/// has not chosen to send them — what the owner picks from, never a peer.
+/// has not chosen to send them: what the owner picks from, never a peer.
 /// A vault's are not among them: a vault decides for its own.
 pub fn sensitive_held<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Vec<Photo>> {
     Ok(store
@@ -358,7 +358,7 @@ pub fn holds<S: ShareLibrary>(store: &S, scope: &Scope, reach: Reach) -> CoreRes
 }
 
 /// What a scope holds now, and how many more photos it would hold live if
-/// every vault it names were unlocked — for the owner, so that a share of a
+/// every vault it names were unlocked: for the owner, so that a share of a
 /// sealed vault reads as sealed, not as empty. Never for a peer.
 pub fn holds_and_sealed<S: ShareLibrary>(
     store: &S,
@@ -397,7 +397,7 @@ fn holds_with<S: ShareLibrary>(
 }
 
 /// A share as its peer sees it: the owner's name for it and the dials,
-/// and in a space who else is in it. Not the scope — its exclusions would
+/// and in a space who else is in it. Not the scope: its exclusions would
 /// say what is being kept back.
 pub(crate) fn describe<S: ShareLibrary>(store: &S, share: &Share) -> CoreResult<Value> {
     let mut described = json!({
@@ -466,8 +466,8 @@ pub(crate) fn entries<S: ShareLibrary>(
             "height": photo.height,
         });
         // In a space, whose each photo is: the member's own, another
-        // member's by the name their hub paired under, or — said by
-        // saying nothing — the owner's.
+        // member's by the name their hub paired under, or (said by
+        // saying nothing) the owner's.
         if share.space.is_some() {
             match store.contributed_by(photo.id)? {
                 Some(by) if by == share.peer => entry["mine"] = json!(true),
@@ -478,8 +478,8 @@ pub(crate) fn entries<S: ShareLibrary>(
                 None => {}
             }
         }
-        // Made, not taken — said with every share, whatever else it
-        // carries: a preview has no room for a content credential, and a
+        // Whether a picture was made rather than taken is said with every
+        // share, whatever else it carries: a preview has no room for a content credential, and a
         // generated picture must not arrive looking like a photograph
         // (Design Law 8).
         if let Some(made) = store.derivation_of(photo.id)? {
@@ -494,7 +494,7 @@ pub(crate) fn entries<S: ShareLibrary>(
                 entry["place"] = json!(location.place_name);
                 entry["area"] = json!(location.admin_area);
             }
-            // How good a photograph it is — a fact about it, like where, and
+            // How good a photograph it is: a fact about it, like where, and
             // what lets a member's story choose the best rather than spread.
             if let Some(a) = store.appearance_for(photo.id)? {
                 entry["score"] = json!((a.aesthetic * 100.0).round() / 100.0);
@@ -538,9 +538,9 @@ const ANSWER_MAX: usize = 100;
 
 /// Answer a peer's agent: which of the share's photos fit the question.
 ///
-/// It searches only what [`entries`] would hand the peer anyway — a place
+/// It searches only what [`entries`] would hand the peer anyway (a place
 /// only when the share carries facts, a description only when it carries
-/// rich memory — so an agent learns nothing its person could not read by
+/// rich memory), so an agent learns nothing its person could not read by
 /// looking. A question that needs more than the share carries is refused
 /// rather than answered with nothing, which would read as "none of these".
 fn ask<S: ShareLibrary>(store: &S, share: &Share, question: &Question) -> CoreResult<Reply> {
@@ -601,7 +601,7 @@ const SUMMARY_PLACES: usize = 10;
 const SUMMARY_DAYS: usize = 5;
 
 /// Answer a peer's agent asking what a share holds, in sum: the count, the
-/// span, photos a month — and, when the share carries facts, the places
+/// span, photos a month, and, when the share carries facts, the places
 /// most photographed and the busiest days. Counted from exactly what
 /// [`entries`] hands the peer, so a summary says nothing a list would not;
 /// it only says it in fewer words.
@@ -727,7 +727,7 @@ pub const NO_PICTURES_FOR_AGENTS: &str = "this share carries no pictures for age
 
 /// A peer's agent looking at one photo: its preview, when the owner let
 /// agents into the share and the share carries pictures. The same photo
-/// rules as a person's fetch — scope, vaults, sensitivity — because it *is*
+/// rules as a person's fetch (scope, vaults, sensitivity), because it *is*
 /// that fetch, at preview size, recorded as the agent's.
 fn look<S: ShareLibrary>(
     store: &S,
@@ -852,8 +852,8 @@ pub(crate) fn remove<S: ShareLibrary>(store: &S, share: &Share, photo: &str) -> 
     ))
 }
 
-/// Take a photo out of a space: out of its album, and — in a space of
-/// someone, where it may be there because it shows them — noted as taken
+/// Take a photo out of a space: out of its album, and (in a space of
+/// someone, where it may be there because it shows them) noted as taken
 /// out. Never out of the owner's library.
 pub fn take_out_of_space<S: ShareLibrary>(
     store: &S,
@@ -926,8 +926,8 @@ pub(crate) fn contribute<S: ShareLibrary>(
         tessera_index::ingest::Outcome::SkippedDuplicate => {
             // The owner already has these bytes, and our copy goes. What
             // happens to theirs is the owner's business, not the sender's: a
-            // photo of the owner's own does not join a shared album — and
-            // carry its places and descriptions to every other member —
+            // photo of the owner's own does not join a shared album (and
+            // carry its places and descriptions to every other member),
             // because someone uploaded the same file. Only one a peer
             // brought in the first place may be added again.
             let _ = std::fs::remove_file(&path);
@@ -1066,7 +1066,7 @@ fn check<S: ShareLibrary>(
     let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
         Some(n) => n.to_string(),
         // The peer sees the share's name. The names the owner gave people
-        // never leave the hub (Design Law 7) — so a share that takes
+        // never leave the hub (Design Law 7), so a share that takes
         // someone in is called only what the owner writes for it.
         None if takes_in => return Err(invalid(
             "name this share — they see only what you write, never the name you gave the person",
@@ -1084,7 +1084,7 @@ fn check<S: ShareLibrary>(
 ///
 /// The scope is tidied and must take something in; every album it names
 /// must exist; a contributing share needs a landing album, and that album
-/// must be one the scope takes in — or what a peer adds would vanish from
+/// must be one the scope takes in, or what a peer adds would vanish from
 /// the share it was added to. Refusals are `InvalidData`, in words for the
 /// owner.
 pub fn grant<S: ShareLibrary>(store: &S, grant: Grant) -> CoreResult<ShareId> {
@@ -1118,7 +1118,7 @@ pub struct Change {
     /// Of those, ones it does not hold now: the peer gains them.
     pub gained: usize,
     /// Ones it holds now and would not: the peer stops being able to fetch
-    /// them — what it already received stays with it.
+    /// them; what it already received stays with it.
     pub lost: usize,
 }
 
@@ -1143,7 +1143,7 @@ pub fn change<S: ShareLibrary>(store: &S, share: ShareId, scope: &Scope) -> Core
     })
 }
 
-/// Change what a live share holds, and what its peer sees it called — by
+/// Change what a live share holds, and what its peer sees it called: by
 /// the same rules a new share is made by. Not a space's member share: that
 /// follows its space. The peer keeps what it already received (spec §9.3,
 /// as cryptographic reality); a relay collection is filed by scope, so the
@@ -1212,8 +1212,8 @@ fn shareable_person<S: ShareLibrary>(store: &S, key: &str) -> CoreResult<()> {
     }
 }
 
-/// Make one of the owner's albums into a space (spec §9.4) — of someone,
-/// when `person` names them: then the space also holds every photo the
+/// Make one of the owner's albums into a space (spec §9.4), a space of
+/// someone when `person` names them: then the space also holds every photo the
 /// owner has confirmed shows them. Members are added one by one with
 /// [`add_member`].
 pub fn open_space<S: ShareLibrary>(
@@ -1305,7 +1305,7 @@ pub fn set_member_role<S: ShareLibrary>(store: &S, share: ShareId, role: Role) -
 
 /// A name for a share made from what it takes in: album names, places,
 /// tags, the last part of a folder, a span of dates. Never what it leaves
-/// out, and never a whole path — this is what the peer reads.
+/// out, and never a whole path: this is what the peer reads.
 pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<String> {
     let month = |ms: i64| {
         let (y, m, _) = civil_date(ms);

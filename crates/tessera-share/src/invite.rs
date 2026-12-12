@@ -1,8 +1,8 @@
 //! One-time invites: how two hubs meet (spec §9.3, "pairing, not accounts").
 //!
 //! An invite carries where the inviting hub is, who it is (its public key),
-//! and a secret that works once and not for long. It travels out of band —
-//! a QR code, a message — and whoever redeems it first is pinned as a peer.
+//! and a secret that works once and not for long. It travels out of band
+//! (a QR code, a message), and whoever redeems it first is pinned as a peer.
 //! The inviting hub keeps only a hash of the secret, so neither a copy of its
 //! database nor a copy of its audit log can be used to pair.
 //!
@@ -27,7 +27,7 @@ pub struct Invite {
     /// What the inviting hub calls itself.
     pub name: String,
     /// The certificate of the relay the inviting hub is reachable through,
-    /// vouched for by the invite itself — so the first connection can go
+    /// vouched for by the invite itself, so the first connection can go
     /// through that relay, encrypted, before anything else has been said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relay_tls: Option<tessera_relay::tls::Pin>,

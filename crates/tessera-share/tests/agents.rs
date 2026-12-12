@@ -288,7 +288,7 @@ fn a_share_starts_closed_to_agents() {
 }
 
 /// An agent sees a peer's photo only when both switches the owner already
-/// turns agree — agents let in, pictures carried — and then only its
+/// turns agree (agents let in, pictures carried), and then only its
 /// preview, recorded on the owner's side as the agent's.
 #[tokio::test]
 async fn an_agent_sees_a_photo_only_when_agents_and_pictures_are_both_on() {
@@ -344,7 +344,7 @@ async fn an_agent_sees_a_photo_only_when_agents_and_pictures_are_both_on() {
         refused(crew.hub.remote_look(&owner_seen, journal.0, &truck).await),
         "this share carries no pictures for agents to look at"
     );
-    // Both: the preview — not the original, though the share carries it.
+    // Both: the preview, not the original, though the share carries it.
     let (mime, bytes) = crew
         .hub
         .remote_look(&owner_seen, both.0, &truck)
@@ -418,7 +418,7 @@ async fn an_agent_reads_a_share_in_sum_only_by_what_it_carries() {
         "the owner has not let agents search this share"
     );
 
-    // --- Facts: counts, months, places and days — never the vaulted photo.
+    // --- Facts: counts, months, places and days, never the vaulted photo.
     let facts = share(MemoryLevel::Facts, true);
     let sum = crew.hub.remote_summary(&owner_seen, facts.0).await.unwrap();
     assert_eq!(sum["photos"], 4, "{sum}");

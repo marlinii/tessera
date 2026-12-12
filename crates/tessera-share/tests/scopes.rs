@@ -1,5 +1,5 @@
 //! Shares wider and narrower than one album (spec §9.2): a scope of
-//! albums, places, dates, tags and folders, less its exclusions — decided
+//! albums, places, dates, tags and folders, less its exclusions, decided
 //! on the owner's hub at the moment of asking, never past what is held back
 //! from sharing, and never described to the peer.
 
@@ -278,7 +278,7 @@ fn a_grant_is_checked_before_it_is_kept() {
     // Nothing taken in.
     assert!(invalid(grant(&store, view(peer, Scope::default()))).contains("take something in"));
 
-    // A made-up name says what is taken in — never what is left out, and
+    // A made-up name says what is taken in, never what is left out, and
     // never a whole path.
     const MAY_1: i64 = 1_714_521_600_000;
     let scope = Scope {
@@ -365,7 +365,7 @@ async fn a_narrower_share_of_an_album_is_sealed_under_keys_of_its_own() {
         "same album, different photos: {report:?}"
     );
     // The whole album: two photos, two renditions each. The narrow one only
-    // holds what the aunt may see — so her keys open nothing else.
+    // holds what the aunt may see, so her keys open nothing else.
     assert_eq!(
         store.relay_blobs(&relay.id(), &whole.key()).unwrap().len(),
         4

@@ -48,7 +48,7 @@ pub struct HubConfig {
     pub places: Places,
     /// Which network to join.
     pub network: Network,
-    /// The IPv4 port to answer on, while it is free — the one it had last
+    /// The IPv4 port to answer on, while it is free: the one it had last
     /// time, so the addresses phones and peers kept still lead here. Any
     /// port when `None` or taken.
     pub port: Option<u16>,
@@ -57,13 +57,13 @@ pub struct HubConfig {
 /// The hub's secret key, from `path`, made on first use.
 ///
 /// Written owner-read-only. Losing it is losing the hub's identity: every
-/// peer would have to pair again, which is the right failure — the
+/// peer would have to pair again, which is the right failure; the
 /// alternative is a key that can be recovered by someone else.
 pub fn load_or_create_key(path: &Path) -> Result<SecretKey, ShareError> {
     Ok(tessera_relay::load_or_create_key(path)?)
 }
 
-/// A hub key from its 32 bytes, as hex — how the library keeps it, inside
+/// A hub key from its 32 bytes, as hex: how the library keeps it, inside
 /// its encrypted database.
 pub fn key_from_hex(hex: &str) -> Result<SecretKey, ShareError> {
     let hex = hex.trim();
@@ -93,7 +93,7 @@ pub fn new_key() -> SecretKey {
 pub struct RemoteShare {
     /// The share's id on the owner's hub.
     pub id: i64,
-    /// What the owner called it — all a peer is told of its scope. Read
+    /// What the owner called it: all a peer is told of its scope. Read
     /// from `album` too, which is what a share was named by before scopes,
     /// and what a mirror collected then still says.
     #[serde(alias = "album")]
@@ -111,7 +111,7 @@ pub struct RemoteShare {
     /// older hub says, and then it is no.
     #[serde(default)]
     pub agents: bool,
-    /// Whether it is a space — a gallery other members see and add to too.
+    /// Whether it is a space: a gallery other members see and add to too.
     #[serde(default)]
     pub space: bool,
     /// In a space, who else is in it besides us and the owner.
@@ -131,7 +131,7 @@ pub struct Member {
 /// What a peer's hub answered one of our agents.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Answer {
-    /// How many of the share's photos fit — more than `photos` holds when
+    /// How many of the share's photos fit: more than `photos` holds when
     /// the answer was cut at its limit.
     pub total: usize,
     /// The photos that fit, as much of each as the share carries.
@@ -141,7 +141,7 @@ pub struct Answer {
 /// A photo in a remote share, as much of it as the share carries.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct RemotePhoto {
-    /// The content hash — the only name a photo has between hubs.
+    /// The content hash: the only name a photo has between hubs.
     pub photo: String,
     /// When it was taken.
     pub taken_at: Option<i64>,
@@ -203,7 +203,7 @@ struct Offered {
     secret: String,
     until: Instant,
     tries: u8,
-    /// Dropped with the code — used, out of tries, or out of time — which
+    /// Dropped with the code (used, out of tries, or out of time), which
     /// takes its record out of the DHT (see [`Hub::offer_code`]).
     _forget: tokio::sync::oneshot::Sender<()>,
 }
@@ -285,7 +285,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Service<S> {
         if let (Some(_), Request::Pair { secret, .. }) = (&peer, &request) {
             self.lock_codes().retain(|o| &o.secret != secret);
         }
-        // A hub that paired — by a valid invite, or as a peer already —
+        // A hub that paired (by a valid invite, or as a peer already)
         // vouches for its own relay, and only that (see `tls::Pin`).
         if let (
             Some(_),
@@ -449,8 +449,8 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         Self::start_with(store, key, config, Vec::new()).await
     }
 
-    /// [`Hub::start`], with the same endpoint — the same key, the same
-    /// addresses — also answering other protocols: the owner's phones
+    /// [`Hub::start`], with the same endpoint (the same key, the same
+    /// addresses) also answering other protocols: the owner's phones
     /// (`tessera-sync`) are not peers, and speak their own ALPN.
     pub async fn start_with(
         store: Arc<S>,
@@ -493,7 +493,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// Find each other in a DHT reached through `bootstrap` instead of the
-    /// public one — a test network, or a private one. Before the first
+    /// public one: a test network, or a private one. Before the first
     /// pairing code.
     pub fn use_dht(&self, bootstrap: Vec<String>) {
         *self.dht_bootstrap.lock().unwrap_or_else(|e| e.into_inner()) = Some(bootstrap);
@@ -518,7 +518,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             .await
     }
 
-    /// Four words that hand over `invite` — one of this hub's own — to
+    /// Four words that hand over `invite` (one of this hub's own) to
     /// whoever says them back, in place of the invite itself (see `code`).
     /// Good for as long as the invite, and [`code::TRIES`] tries; once it is
     /// used, out of tries or out of time, its record in the DHT is written
@@ -614,8 +614,8 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     /// Carry this hub's live connections through its own relay, when that
     /// relay does so: asked of the relay, checked to be reachable from here,
     /// and made this hub's home relay. A peer that cannot reach the hub
-    /// directly then reaches it there — it learns where from the hub's
-    /// address, in an invite or the DHT — with nothing set on either side.
+    /// directly then reaches it there (it learns where from the hub's
+    /// address, in an invite or the DHT) with nothing set on either side.
     /// `None` when there is no relay, or it carries no live connections.
     pub async fn carry_through_relay(&self) -> Result<Option<iroh::RelayUrl>, ShareError> {
         if self.network == Network::Loopback {
@@ -659,9 +659,9 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         Ok(offered.into_iter().next().map(|l| l.url))
     }
 
-    /// An invite, after telling this hub's relays one is open — so a relay
+    /// An invite, after telling this hub's relays one is open (so a relay
     /// kept for named owners carries the newcomer while they pair through
-    /// it — and once this hub is reachable through a relay, if one carries
+    /// it), and once this hub is reachable through a relay, if one carries
     /// live connections, so the invite says where. What the app makes.
     pub async fn invite_carried(&self, ttl: Duration) -> Result<String, ShareError> {
         self.open_for(ttl).await;
@@ -669,8 +669,8 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// Get ready for a newcomer in the next `ttl`: tell this hub's relays one
-    /// is coming — so a relay kept for named owners carries them while they
-    /// pair through it — and wait, briefly, to be reachable through a relay
+    /// is coming (so a relay kept for named owners carries them while they
+    /// pair through it), and wait, briefly, to be reachable through a relay
     /// if one carries live connections, so an invite made now says where.
     pub async fn open_for(&self, ttl: Duration) {
         if self.network != Network::Loopback {
@@ -685,7 +685,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// Where this hub can be reached right now, and the certificate of the
-    /// relay it is reachable through, when it is — what any invite of its
+    /// relay it is reachable through, when it is: what any invite of its
     /// carries.
     pub fn reach(&self) -> (EndpointAddr, Option<tessera_relay::tls::Pin>) {
         let pin = self
@@ -699,7 +699,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         self.router.endpoint().addr().relay_urls().next().cloned()
     }
 
-    /// Wait, up to `limit`, for this hub to be reachable through a relay —
+    /// Wait, up to `limit`, for this hub to be reachable through a relay,
     /// so an invite made now says where.
     pub async fn wait_for_home_relay(&self, limit: Duration) -> Option<iroh::RelayUrl> {
         let until = Instant::now() + limit;
@@ -776,7 +776,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         let header = match asked {
             Ok((header, _)) => header,
             // Already paired with us: the invite still says where it is
-            // now — the one thing a restarted hub on a network with no
+            // now, the one thing a restarted hub on a network with no
             // address lookup cannot otherwise tell its peers.
             Err(ShareError::Refused(m)) if m == ALREADY_PAIRED => {
                 let store = self.service.store.clone();
@@ -833,7 +833,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// Ask one of `peer`'s shares a question on behalf of one of our
-    /// agents. Answered — and recorded — by `peer`, by its owner's rules;
+    /// agents. Answered (and recorded) by `peer`, by its owner's rules;
     /// refused unless that owner let agents into the share.
     pub async fn remote_search(
         &self,
@@ -849,7 +849,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
 
     /// Ask one of `peer`'s shares, for one of our agents, what it holds in
     /// sum: its count, span and photos a month, and its places and busiest
-    /// days when it carries facts. Answered — and recorded — by `peer`;
+    /// days when it carries facts. Answered (and recorded) by `peer`;
     /// refused unless its owner let agents into the share.
     pub async fn remote_summary(&self, peer: &Peer, share: i64) -> Result<Value, ShareError> {
         let (mut header, _) = self
@@ -862,8 +862,8 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// Let one of our agents look at a photo in one of `peer`'s shares: its
-    /// preview and type, as `peer`'s owner allows — refused unless they let
-    /// agents into that share and it carries pictures — and recorded there.
+    /// preview and type, as `peer`'s owner allows (refused unless they let
+    /// agents into that share and it carries pictures), and recorded there.
     pub async fn remote_look(
         &self,
         peer: &Peer,
@@ -924,7 +924,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     /// A pairing code's exchange, from an endpoint of its own under a key
     /// of its own, there and gone. Whoever heard the first two words can
     /// write the record that says where the other hub is, so the relay
-    /// certificate it names is trusted for this exchange alone — never by
+    /// certificate it names is trusted for this exchange alone, never by
     /// the hub itself, which trusts a relay only on its hub's own word (the
     /// invite the words open).
     async fn ask_by_code(
@@ -1130,7 +1130,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         Err(last.unwrap_or_else(|| ShareError::Transport("no relay answered".into())))
     }
 
-    /// One photo from a share kept from `peer`'s relay — from here if it was
+    /// One photo from a share kept from `peer`'s relay: from here if it was
     /// collected, from the relay if not.
     pub async fn mirrored_fetch(
         &self,
@@ -1188,7 +1188,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         }))
     }
 
-    /// Ask `peer` — offline — to take a photo out of a space when it is
+    /// Ask `peer` (offline) to take a photo out of a space when it is
     /// next online, by leaving the request in its inbox. Whether it may is
     /// decided then, by the rules as they are then.
     pub async fn queue_removal(
@@ -1213,10 +1213,10 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 
     /// Settle what we asked out of one of `peer`'s spaces while it was away,
-    /// against `photos` — what the share holds as we were just told it.
+    /// against `photos`: what the share holds as we were just told it.
     ///
     /// A photo no longer there is out: done. One still there is asked out
-    /// again, now, when `live` — the owner answers as it would have from its
+    /// again, now, when `live`: the owner answers as it would have from its
     /// inbox, and whichever arrives second finds it already gone. From a
     /// relay copy it stays, marked `leaving`. Returns the refusals not yet
     /// read, which stay until [`Hub::forget_removal`].
@@ -1271,7 +1271,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         Ok(refused)
     }
 
-    /// Forget a pending removal — a refusal, once it has been read.
+    /// Forget a pending removal: a refusal, once it has been read.
     pub async fn forget_removal(
         &self,
         peer: &Peer,
@@ -1289,8 +1289,8 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
     }
 }
 
-/// Where to reach a pinned peer: the address it last gave, or — on the
-/// internet — just its key, for address lookup to resolve.
+/// Where to reach a pinned peer: the address it last gave, or (on the
+/// internet) just its key, for address lookup to resolve.
 fn dial(peer: &Peer) -> Result<EndpointAddr, ShareError> {
     if let Some(addr) = peer
         .addr_hint
@@ -1314,7 +1314,7 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| ShareError::Invalid(e.to_string()))?
 }
 
-/// Whether a live relay's port answers from here — a TCP connection is
+/// Whether a live relay's port answers from here: a TCP connection is
 /// enough to know a hub could keep one open to it.
 async fn reachable(url: &iroh::RelayUrl) -> bool {
     let Some(host) = url.host_str() else {
