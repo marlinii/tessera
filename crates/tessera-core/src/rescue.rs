@@ -1,6 +1,6 @@
 //! Rescued from screenshots (spec §10.4): the photographs that live only
-//! inside screenshots — a picture sent in a chat, a frame of a video call,
-//! a post in a feed — found by the appearance pass, offered to the owner,
+//! inside screenshots (a picture sent in a chat, a frame of a video call,
+//! a post in a feed) found by the appearance pass, offered to the owner,
 //! and, when they say so, cut out and kept as photos of their own.
 //!
 //! Everything here is the owner's own: where in a screenshot its photo is,
@@ -20,7 +20,7 @@ pub struct Rescuable {
     pub screenshot: PhotoId,
     /// Where its photograph is: `[x, y, w, h]` as fractions of the frame.
     pub within: [f32; 4],
-    /// When the screenshot was taken — when the owner saw the photo.
+    /// When the screenshot was taken: when the owner saw the photo.
     pub taken_at: Option<Timestamp>,
 }
 
@@ -57,7 +57,7 @@ pub trait RescueStore {
     /// Record what the owner made of it.
     fn record_rescue(&self, screenshot: PhotoId, rescue: Rescue) -> Result<()>;
 
-    /// Forget it — undo — so the screenshot is offered again. `false` if
+    /// Forget it (undo), so the screenshot is offered again. `false` if
     /// there was nothing to forget.
     fn forget_rescue(&self, screenshot: PhotoId) -> Result<bool>;
 

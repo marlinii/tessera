@@ -1,10 +1,10 @@
-//! Tag storage — object labels and user keywords (spec §6 Pass 2, §7.1 `tag`).
+//! Tag storage: object labels and user keywords (spec §6 Pass 2, §7.1 `tag`).
 //!
 //! Two sources share one table: `ai` tags come from the object-detection
 //! pass (replaced wholesale per photo when the pass re-runs at a newer
 //! version), `user` tags are the owner's own words (additive, never touched
 //! by any pass). Both fold into full-text search, so "ladder" finds every
-//! photo with a ladder — zero AI in the query path.
+//! photo with a ladder: zero AI in the query path.
 
 use serde::Serialize;
 
@@ -86,7 +86,7 @@ pub trait TagStore {
     /// Add (or refresh) a user tag on a photo.
     fn add_user_tag(&self, photo: PhotoId, tag: &str) -> Result<()>;
 
-    /// Remove a user tag from a photo. AI tags are not user-removable —
+    /// Remove a user tag from a photo. AI tags are not user-removable:
     /// correcting the detector is a corrections-loop concern.
     fn remove_user_tag(&self, photo: PhotoId, tag: &str) -> Result<()>;
 
@@ -97,7 +97,7 @@ pub trait TagStore {
     /// up to `limit`.
     fn photos_needing_objects(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
-    /// How many photos that is — without building the list.
+    /// The number of those photos, counted without building the list.
     fn count_photos_needing_objects(&self, pass_version: i64) -> Result<u64>;
 
     /// The most common tags with photo counts, most-used first.

@@ -1,4 +1,4 @@
-//! Face storage — detections, embeddings, anonymous clusters, and labels
+//! Face storage: detections, embeddings, anonymous clusters, and labels
 //! (spec §6 Pass 2, §7.1 `face` / `person`, Design Law 7).
 //!
 //! Faces are **on by default**, until the owner turns them off
@@ -36,7 +36,7 @@ pub struct Face {
     /// otherwise for that share.
     pub confirmed: bool,
     /// Found by an earlier detector, and not (yet) by this one: kept for
-    /// what the owner made of it — whose it is, whether they confirmed it —
+    /// what the owner made of it (whose it is, whether they confirmed it)
     /// with no template. Faces are detected again when the detector or the
     /// decoder changes; until the new one reaches this photo, every face
     /// the owner had shaped is like this, and if it never finds this one,
@@ -80,7 +80,7 @@ pub struct FaceCluster {
 /// A person the owner has named, as the share form offers them.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct NamedPerson {
-    /// The key a share's scope names them by — stable while their faces
+    /// The key a share's scope names them by: stable while their faces
     /// are, unlike the cluster number.
     pub key: String,
     /// Their cluster.
@@ -107,7 +107,7 @@ pub struct PeerAnchor {
 /// The person a hub is anchored to.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct AnchoredPerson {
-    /// Their key — stable through merges.
+    /// Their key: stable through merges.
     pub key: String,
     /// Their cluster now.
     pub cluster_id: i64,
@@ -115,7 +115,7 @@ pub struct AnchoredPerson {
     pub name: String,
 }
 
-/// What merging one person into another moved — kept so it can be undone.
+/// What merging one person into another moved: kept so it can be undone.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, serde::Deserialize)]
 pub struct Merged {
     /// The faces that moved.
@@ -135,18 +135,18 @@ pub struct EarlierFaces {
 }
 
 /// The owner's agreement to let what the face layer knows leave this
-/// computer — photos chosen by who is in them, sent to someone they share
-/// with, and what an agent granted the face tools is told about people —
+/// computer (photos chosen by who is in them, sent to someone they share
+/// with, and what an agent granted the face tools is told about people)
 /// with the wording they agreed to, and when.
 ///
 /// Faces on this computer need no agreement: they are on unless the owner
 /// turns them off (see [`faces_on`]). Only putting them to use beyond it
-/// waits for one (see [`may_share_people`]). Once given it stands — a
-/// restart or a later edit to the wording does not ask again — until faces
+/// waits for one (see [`may_share_people`]). Once given it stands (a
+/// restart or a later edit to the wording does not ask again), until faces
 /// are turned off, which deletes it with everything else.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct FaceConsent {
-    /// The version of the agreement text agreed to — kept as a record of
+    /// The version of the agreement text agreed to: kept as a record of
     /// what was read, never compared to ask again.
     pub version: String,
     /// When.
@@ -200,8 +200,8 @@ pub fn faces_wait_for<S: FaceStore + ?Sized>(store: &S) -> Result<Option<&'stati
 /// Whether faces are on in this library: unless the owner turned them off,
 /// or lives where faces wait for them to take on the consent of the people
 /// in their photos and they have not. Everything faces do on this computer
-/// — naming people, suggestions on the owner's screen, saying whose a hub
-/// is — needs nothing more. (Finding new faces also waits to know where the
+/// (naming people, suggestions on the owner's screen, saying whose a hub
+/// is) needs nothing more. (Finding new faces also waits to know where the
 /// owner lives; see [`faces_wait_for`].)
 pub fn faces_on<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
     if store.faces_turned_off()?.is_some() {
@@ -211,7 +211,7 @@ pub fn faces_on<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
 }
 
 /// The owner's statement, where the law needs each person's consent, that
-/// getting it is theirs to do — with the wording they confirmed, and when.
+/// getting it is theirs to do: with the wording they confirmed, and when.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct FacesResponsibility {
     pub version: String,
@@ -256,7 +256,7 @@ pub struct PersonForgotten {
 /// computer: a new share or space chosen by who is in the photos, or an
 /// agent told about people. Only while faces are on and the owner has
 /// agreed to [`CONSENT_TEXT`]. Shares already made, and leaving someone
-/// out — which only ever holds photos back — need nothing more.
+/// out (which only ever holds photos back) need nothing more.
 pub fn may_share_people<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
     Ok(faces_on(store)? && store.face_consent()?.is_some())
 }
@@ -264,7 +264,7 @@ pub fn may_share_people<S: FaceStore + ?Sized>(store: &S) -> Result<bool> {
 /// What withdrawing consent destroyed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
 pub struct FacesForgotten {
-    /// Face records — boxes and identity vectors.
+    /// Face records: boxes and identity vectors.
     pub faces: u64,
     /// Names given to people.
     pub names: u64,
@@ -277,7 +277,7 @@ pub struct FacesForgotten {
 
 /// The circles (spec §10.3): who is photographed, and who with whom, year by
 /// year. Built only from the owner's own face layer and only ever shown to
-/// the owner — it is never shared, synced, or offered to an agent.
+/// the owner: it is never shared, synced, or offered to an agent.
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
 pub struct Circles {
     /// People, most-photographed first.
@@ -325,7 +325,7 @@ pub struct YearCount {
 /// photo (like OCR): an empty scan still completes, and bumping the pass
 /// version re-runs detection with no re-ingest.
 ///
-/// **Vaulted photos are excluded from this layer entirely** — clusters are a
+/// **Vaulted photos are excluded from this layer entirely**: clusters are a
 /// cross-photo structure, and a vaulted photo surfacing through a person's
 /// photo list would leak what the vault hides (Design Law 6).
 pub trait FaceStore {
@@ -336,14 +336,14 @@ pub trait FaceStore {
     }
 
     /// Record a completed scan of `photo` at `pass_version`, made of the
-    /// image as decoded at `frame` (width, height) pixels — the space the
-    /// boxes are in — replacing what an earlier scan of it found.
+    /// image as decoded at `frame` (width, height) pixels (the space the
+    /// boxes are in), replacing what an earlier scan of it found.
     ///
     /// **What the owner made of the earlier faces is carried**, onto the new
     /// face at the same place in the frame: a face of someone named (or
     /// once named, so a share may still name them), a confirmed face, a
-    /// face the owner took out of someone. Such a face keeps its id — so
-    /// its corrections still undo — its cluster and its confirmation, and
+    /// face the owner took out of someone. Such a face keeps its id (so
+    /// its corrections still undo), its cluster and its confirmation, and
     /// takes the new box and template. One the new scan does not find stays
     /// as an [`Face::earlier`] face, without a template. Every other earlier
     /// face goes, and what is new returns unclustered.
@@ -362,7 +362,7 @@ pub trait FaceStore {
     /// `pass_version`), up to `limit`.
     fn photos_needing_faces(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
-    /// How many photos that is — without building the list.
+    /// The number of those photos, counted without building the list.
     fn count_photos_needing_faces(&self, pass_version: i64) -> Result<u64>;
 
     /// Every stored face with a template, its embedding and assignment
@@ -394,15 +394,15 @@ pub trait FaceStore {
 
     /// Label a cluster (one-tap naming; upserts the `person` row). A named
     /// cluster gets a sharing key the first time, which it keeps for as
-    /// long as its faces exist — through renames and un-naming alike.
+    /// long as its faces exist: through renames and un-naming alike.
     fn name_person(&self, cluster: i64, name: &str) -> Result<()>;
 
     /// The other cluster already carrying `name` (case and surrounding
     /// space ignored), if one does.
     fn person_named(&self, name: &str, except: i64) -> Result<Option<i64>>;
 
-    /// Fold `from` into `into`: its faces, and its sharing keys — so a share
-    /// that named either names both — move over, and its name goes. The
+    /// Fold `from` into `into`: its faces, and its sharing keys (so a share
+    /// that named either names both) move over, and its name goes. The
     /// owner said they are one person; what moved is returned for undo.
     fn merge_people(&self, from: i64, into: i64) -> Result<Merged>;
 
@@ -410,8 +410,8 @@ pub trait FaceStore {
     /// they are still in the cluster they were merged into.
     fn unmerge_people(&self, merged: &Merged, from_cluster: i64, to: i64) -> Result<()>;
 
-    /// A cluster's faces in photos the owner can see — unconfirmed first,
-    /// then by photo — for checking them one by one.
+    /// A cluster's faces in photos the owner can see (unconfirmed first,
+    /// then by photo) for checking them one by one.
     fn person_faces(&self, cluster: i64) -> Result<Vec<Face>>;
 
     /// One face.
@@ -424,8 +424,8 @@ pub trait FaceStore {
     /// Take confirmation back from these faces.
     fn unconfirm_faces(&self, faces: &[FaceId]) -> Result<()>;
 
-    /// Move one face to `to` — or to a new cluster of its own when `None`,
-    /// which is what "not them" means — with `confirmed` as given. Returns
+    /// Move one face to `to` (or to a new cluster of its own when `None`,
+    /// which is what "not them" means) with `confirmed` as given. Returns
     /// the cluster it is now in.
     fn move_face(&self, face: FaceId, to: Option<i64>, confirmed: bool) -> Result<i64>;
 
@@ -440,7 +440,7 @@ pub trait FaceStore {
     /// put it there.
     fn unname_person(&self, cluster: i64) -> Result<()>;
 
-    /// Say whose a paired hub is: the person with this key, or — `None` —
+    /// Say whose a paired hub is: the person with this key, or (`None`)
     /// none of the people in the photos. Refused for a key nobody named.
     fn anchor_peer(&self, peer: crate::PeerId, person_key: Option<&str>) -> Result<()>;
 
@@ -495,9 +495,9 @@ pub trait FaceStore {
     /// scanned so they are not found again, and the record says how many.
     fn expire_unnamed_faces(&self, before: crate::model::Timestamp) -> Result<u64>;
 
-    /// Forget one person completely — their faces and templates, their
+    /// Forget one person completely (their faces and templates, their
     /// name, their key, which hubs are theirs, the corrections that named
-    /// them, and what agents asked about them — and record it.
+    /// them, and what agents asked about them), and record it.
     fn forget_person(&self, cluster_id: i64) -> Result<PersonForgotten>;
 
     /// The record of face data destroyed, newest first.
@@ -506,9 +506,9 @@ pub trait FaceStore {
     /// Turn faces off and destroy everything the face pass made: every face
     /// and identity vector, every scan marker, every name given to a person
     /// and the corrections that gave them, the agreement to share people,
-    /// and the record of which detector ran — and remember that faces are
+    /// and the record of which detector ran, and remember that faces are
     /// off, so nothing is scanned until the owner turns them on again.
-    /// Photos are untouched. One transaction — it happens entirely or not
+    /// Photos are untouched. One transaction: it happens entirely or not
     /// at all.
     fn forget_faces(&self) -> Result<FacesForgotten>;
 }

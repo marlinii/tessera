@@ -1,8 +1,8 @@
-//! OCR storage — text read out of the pixels (spec §6 Pass 2, §7.1 `ocr_text`).
+//! OCR storage: text read out of the pixels (spec §6 Pass 2, §7.1 `ocr_text`).
 //!
 //! Like [`crate::caption`], this trait is AI-free: it stores plain text
 //! produced by `tessera-ai` (the Pro tier). Signs, documents, whiteboards,
-//! receipts, and — the Pure-Link launch case — equipment tags and serial
+//! receipts, and (the Pure-Link launch case) equipment tags and serial
 //! numbers all become keyword-searchable. Scans are versioned per photo, so
 //! a stronger OCR model can re-run the pass with no re-ingest.
 
@@ -80,8 +80,8 @@ pub struct StoredPlaceReading {
 /// into full-text search, so an equipment tag is findable by keyword with
 /// zero AI in the query path.
 ///
-/// A scan is recorded even when it finds **no** text — "looked, nothing
-/// there" is what keeps the pass from re-reading the whole library — and
+/// A scan is recorded even when it finds **no** text ("looked, nothing
+/// there" is what keeps the pass from re-reading the whole library), and
 /// re-recorded when `pass_version` moves past the stored scan.
 pub trait OcrStore {
     /// Record a completed scan of `photo` at `pass_version`, replacing any
@@ -95,7 +95,7 @@ pub trait OcrStore {
     /// `limit` (the OCR pass's work list).
     fn photos_needing_ocr(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
-    /// How many photos that is — without building the list.
+    /// The number of those photos, counted without building the list.
     ///
     /// The interface asks this every few seconds while a library enriches.
     /// Answering it by materialising thirty-seven thousand ids and taking

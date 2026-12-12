@@ -4,21 +4,21 @@
 //! been read, or looked at, or scanned, and the pass skips it forever after.
 //! That marker is only honest if it also says *what* produced it. A library
 //! whose text was "read" by a stand-in, and which is then run by a real
-//! recogniser, must not sit there with its markers claiming the work is done —
+//! recogniser, must not sit there with its markers claiming the work is done:
 //! it would be permanently, silently empty, and nothing in it would say why.
 //!
 //! Two passes already get this right by construction: embeddings and captions
 //! are stored per model, so pointing the library at a different model makes
 //! every photo pending again. The others were keyed on a version number
 //! compiled into the pass, which is a promise each new provider has to
-//! remember to keep — and one of them did not: the real OCR reader shipped
+//! remember to keep, and one of them did not: the real OCR reader shipped
 //! with the same pass version as the stand-in, so a library "read" by the
 //! stand-in would never be read again.
 //!
 //! This is the same fact the decode seam records about decoders
 //! ([`crate::decode::DecodeStore::reprocess_for_decoder`]), at pass
 //! granularity: when the thing doing the work changes, the work is redone.
-//! Originals are untouched and nothing is re-imported — only facts derived by
+//! Originals are untouched and nothing is re-imported: only facts derived by
 //! a tool that is no longer the tool.
 
 use crate::Result;
@@ -35,7 +35,7 @@ pub enum Pass {
     Objects,
     /// Colour, quality, and what kind of image this is.
     Appearance,
-    /// Finding faces (on by default, local-only — Design Law 7).
+    /// Finding faces (on by default, local-only: Design Law 7).
     Faces,
 }
 
@@ -67,7 +67,7 @@ pub trait ProviderStore {
     ///
     /// An unrecorded provider counts as a different one. A library carrying
     /// facts of unknown origin is exactly the case this exists for, and the
-    /// alternative — assuming they are fine — is the bug: results produced by
+    /// alternative (assuming they are fine) is the bug: results produced by
     /// a stand-in would be kept forever on the strength of having no idea
     /// where they came from. Redoing them costs one pass and can only make
     /// the library more true.

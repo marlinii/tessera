@@ -1,5 +1,5 @@
-//! The "you" dashboard (spec §10.6): the library read back to its owner as a
-//! life in numbers — photos a month, the places most returned to, the
+//! The "you" dashboard (spec §10.6) shows the library to its owner as a set
+//! of numbers: photos a month, the places most returned to, the
 //! cameras and phones carried, and where the owner has been.
 //!
 //! Counts only, over active photos outside a locked vault. Nothing here
@@ -55,7 +55,7 @@ pub struct PlaceCount {
     pub country: Option<String>,
     /// Photos taken there.
     pub photos: u64,
-    /// Distinct capture days there — visits, roughly.
+    /// Distinct capture days there: visits, roughly.
     pub days: u64,
     /// The first photo there.
     pub first: Option<Timestamp>,

@@ -5,7 +5,7 @@
 //!
 //! **The lock is the only thing that decides visibility.** A locked vault's
 //! photos are not in the timeline, not in what search answers, not in any
-//! count, not in the brain, and not reachable by any agent — the same
+//! count, not in the brain, and not reachable by any agent: the same
 //! absence, everywhere, so that nothing anywhere says "something is missing
 //! here". Unlocked, they are ordinary photos again, and everything the
 //! library knows about them is the owner's to see.
@@ -14,7 +14,7 @@
 //! excluded from everything, period, regardless of any grant". That made the
 //! vault a dead end: a thing could be hidden but never deliberately shown to
 //! anyone. A vault can now be shared, and the exclusion becomes exact rather
-//! than absolute — invisible to everyone except the people the owner named.
+//! than absolute: invisible to everyone except the people the owner named.
 //!
 //! What has not changed is what the absence looks like from outside. A peer a
 //! vault is not shared with is not told that it is empty, or refused, or that
@@ -47,7 +47,7 @@ pub struct Vault {
 /// What becomes of the photos in a vault that is being deleted.
 ///
 /// There is no default. Deleting a container the owner filled deliberately is
-/// not a question the library gets to answer for them — one reading puts
+/// not a question the library gets to answer for them: one reading puts
 /// private photos back in the timeline and another drops them out of the
 /// library, and both are reasonable readings of the same button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -63,7 +63,7 @@ pub enum VaultContents {
     /// Out of the library altogether.
     ///
     /// The rows go; the files on disk are not touched. Tessera does not
-    /// delete the owner's originals, here or anywhere — forgetting a photo
+    /// delete the owner's originals, here or anywhere: forgetting a photo
     /// and destroying it are different acts, and only one of them is ours.
     Forget,
 }
@@ -107,7 +107,7 @@ pub trait VaultStore: crate::store::PhotoStore {
     /// Seal a vault.
     fn lock_vault(&self, id: VaultId) -> Result<bool>;
 
-    /// Seal every vault — what a restart does, and what the owner gets one
+    /// Seal every vault: what a restart does, and what the owner gets one
     /// button for.
     fn lock_all_vaults(&self) -> Result<()>;
 
@@ -130,7 +130,7 @@ pub trait VaultStore: crate::store::PhotoStore {
     ///
     /// What every read path that answers the owner or an agent should call.
     /// [`crate::store::PhotoStore::get_photo`] does not filter, because the
-    /// passes have to be able to enrich a photo the owner has put away —
+    /// passes have to be able to enrich a photo the owner has put away:
     /// locking a vault hides a photo, it does not make the library stop
     /// understanding it.
     fn get_visible_photo(&self, id: PhotoId) -> Result<Option<crate::model::Photo>> {

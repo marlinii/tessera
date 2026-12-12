@@ -2,7 +2,7 @@
 //! they take to the library.
 //!
 //! A phone is not a peer. A peer is someone else's hub, seeing only what is
-//! shared with it; a phone is the owner's, and sees nothing — it only gives.
+//! shared with it; a phone is the owner's, and sees nothing: it only gives.
 //! It is paired once, by a one-time invite the library shows as a QR code,
 //! and known after that by its key alone: the transport authenticates the
 //! key before a byte is read, so a phone's word for who it is is never
@@ -68,7 +68,7 @@ pub trait PhoneStore {
     /// deleted from the library, so a phone does not send it again.
     fn phone_sent(&self, id: PhoneId, hash: &ContentHash, bytes: u64) -> Result<()>;
 
-    /// For each hash, whether the library already has it — as a photo, or
+    /// For each hash, whether the library already has it: as a photo, or
     /// as one a phone sent before, deleted since.
     fn has_content(&self, hashes: &[ContentHash]) -> Result<Vec<bool>>;
 }

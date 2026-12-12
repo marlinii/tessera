@@ -2,7 +2,7 @@
 //! what each has asked for.
 //!
 //! **Pairing, not accounts.** A peer is a public key the owner has pinned,
-//! by redeeming a one-time invite that travelled out of band — a QR code, a
+//! by redeeming a one-time invite that travelled out of band: a QR code, a
 //! text message. Nothing else identifies anyone: the transport authenticates
 //! every connection by that key, so "who is asking" is never a claim the
 //! asker makes.
@@ -13,7 +13,7 @@
 //! to someone else, and one that never existed all read the same from the
 //! other side: there is no such share.
 //!
-//! These traits are storage only — no transport, no crypto. That lives in
+//! These traits are storage only: no transport, no crypto. That lives in
 //! `tessera-share`.
 
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ pub struct SpaceId(pub i64);
 pub struct Peer {
     /// Row identity.
     pub id: PeerId,
-    /// The peer's public key, hex — what the transport authenticates.
+    /// The peer's public key, hex: what the transport authenticates.
     pub endpoint: String,
     /// What the peer called itself when it paired; the owner may rename it.
     pub name: String,
@@ -65,7 +65,7 @@ pub enum Role {
     View,
     /// Look, and add photos of their own.
     Contribute,
-    /// Look, add photos, and take any photo out of a space — out of the
+    /// Look, add photos, and take any photo out of a space, out of the
     /// space only: nothing a peer does deletes a photo from the owner's
     /// library. Only a space's members are given it.
     Curate,
@@ -78,7 +78,7 @@ pub enum Role {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentLevel {
-    /// No pixels — a memory-only share, a collaborative journal.
+    /// No pixels: a memory-only share, a collaborative journal.
     None,
     /// Previews only.
     Thumbnails,
@@ -135,14 +135,14 @@ impl Role {
 /// Job 42 album, and anything tagged *crew*" is two.
 ///
 /// **People** (§9.2's people-clusters) choose photos by who is in them, and
-/// so are the one condition read from the face layer — inside the owner's
+/// so are the one condition read from the face layer: inside the owner's
 /// hub, when the scope is evaluated, and nowhere else. What leaves is the
 /// photos; no face, box, vector or name goes with them (Design Law 7).
 /// The rules are those of tags, for the same reason: what the detector
 /// thinks does not widen what leaves.
 ///
 /// - *Taking in* by person takes only photos the owner has **confirmed**
-///   show them — unless the selection says `unconfirmed`, the owner's
+///   show them, unless the selection says `unconfirmed`, the owner's
 ///   explicit choice to send the library's matches without asking.
 /// - *Leaving out* by person leaves out any photo the library matched to
 ///   them, confirmed or not, **and every photo not yet checked for faces**:
@@ -174,7 +174,7 @@ pub struct Selection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taken_to: Option<i64>,
     /// Carrying this tag. To take a photo *in*, only the owner's own tags
-    /// count — a detector's guess does not widen what leaves the hub. To
+    /// count: a detector's guess does not widen what leaves the hub. To
     /// leave one *out*, any tag does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
@@ -293,7 +293,7 @@ impl Selection {
 }
 
 /// What a share holds: every photo any `include` selection takes in, less
-/// every photo any `exclude` selection names (spec §9.2) — and, beneath
+/// every photo any `exclude` selection names (spec §9.2), and, beneath
 /// that and never overridden by it, less everything held back from sharing
 /// at all (vaulted, sensitive, gone).
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -312,7 +312,7 @@ pub struct Scope {
 }
 
 impl Scope {
-    /// One album, nothing left out — what every share was before scopes.
+    /// One album, nothing left out: what every share was before scopes.
     pub fn album(album: AlbumId) -> Self {
         Scope {
             include: vec![Selection::album(album)],
@@ -348,7 +348,7 @@ impl Scope {
     /// A name for exactly the photos this scope holds: two shares with the
     /// same key hold the same photos, and only then. It is what a relay
     /// collection is filed under, so photos are sealed once per set of
-    /// photos — never under keys a peer holds for a smaller set.
+    /// photos, never under keys a peer holds for a smaller set.
     pub fn key(&self) -> String {
         let lines = |sign: char, v: &[Selection]| {
             let mut l: Vec<String> = v.iter().map(|s| format!("{sign}{}", s.key())).collect();
@@ -371,7 +371,7 @@ impl Scope {
         self.include.iter().filter_map(|s| s.album)
     }
 
-    /// Whether it leaves out what was taken out of a space — which only a
+    /// Whether it leaves out what was taken out of a space, which only a
     /// space's own members' shares do.
     pub fn names_a_space(&self) -> bool {
         self.include
@@ -389,7 +389,7 @@ impl Scope {
     }
 
     /// The same scope with every person it takes in widened to the
-    /// library's unconfirmed matches — what it would hold if the owner
+    /// library's unconfirmed matches: what it would hold if the owner
     /// confirmed everything waiting. For the owner's count, never a grant.
     pub fn with_unconfirmed(&self) -> Self {
         let mut out = self.clone();
@@ -401,7 +401,7 @@ impl Scope {
         out
     }
 
-    /// The same scope without the people it leaves out — so the owner can
+    /// The same scope without the people it leaves out, so the owner can
     /// be told how many photos those rules hold back.
     pub fn without_people_left_out(&self) -> Self {
         let mut out = self.clone();
@@ -481,8 +481,8 @@ pub struct NewShare {
 /// A joint gallery several peers look at and add to (spec §9.4): one of
 /// the owner's albums, and a share of it to each member.
 ///
-/// The photos live here, in the owner's library — what a member adds is
-/// imported into the album, like any contribution — so every member sees
+/// The photos live here, in the owner's library (what a member adds is
+/// imported into the album, like any contribution), so every member sees
 /// what every other added, by the owner's rules, and the space is gone for
 /// everyone the moment the owner closes it. The dials are the space's, the
 /// same for every member; what differs from member to member is the role.
@@ -494,7 +494,7 @@ pub struct Space {
     pub album: AlbumId,
     /// Whom it is of, when it is a space of someone: the person's sharing
     /// key. Its gallery is then the album *and* every photo the owner has
-    /// confirmed shows them — a childhood reel, a parent's anniversary —
+    /// confirmed shows them (a childhood reel, a parent's anniversary)
     /// less what was taken out of it. Never leaves the hub.
     #[serde(default)]
     pub person: Option<String>,
@@ -551,7 +551,7 @@ pub struct PeerAuditEntry {
     pub id: i64,
     /// The peer that asked; `None` when the asker was not a paired peer.
     pub peer: Option<PeerId>,
-    /// The asker's public key, hex — recorded even for strangers.
+    /// The asker's public key, hex: recorded even for strangers.
     pub endpoint: String,
     /// What was asked, e.g. `"list"`, `"fetch"`, `"contribute"`.
     pub request: String,
@@ -559,7 +559,7 @@ pub struct PeerAuditEntry {
     pub share: Option<ShareId>,
     /// Whether it was answered.
     pub allowed: bool,
-    /// What was returned or refused, briefly — a count, a photo, a reason.
+    /// What was returned or refused, briefly: a count, a photo, a reason.
     pub detail: String,
     /// When.
     pub created_at: Timestamp,
@@ -593,7 +593,7 @@ pub trait ShareStore {
     /// Grant a share. Checks the peer; the scope is stored as given.
     fn create_share(&self, share: &NewShare) -> Result<ShareId>;
 
-    /// The photos a scope selects, oldest first — before anything is held
+    /// The photos a scope selects, oldest first: before anything is held
     /// back from sharing; that is the policy's to decide, not storage's.
     fn scope_photos(&self, scope: &Scope) -> Result<Vec<Photo>>;
 
@@ -602,7 +602,7 @@ pub trait ShareStore {
 
     /// The person a scope's key names, if the face layer still knows them:
     /// which cluster, and the owner's name for it. The one thing the
-    /// sharing path reads from the face layer besides which photos match —
+    /// sharing path reads from the face layer besides which photos match:
     /// for the owner's screen and the default share name, never for a peer.
     fn scope_person(&self, key: &str) -> Result<Option<ScopePerson>>;
 
@@ -637,7 +637,7 @@ pub trait ShareStore {
     fn set_share_role(&self, id: ShareId, role: Role) -> Result<bool>;
 
     /// Change what a live share holds and what it is called. `false` if
-    /// there is no such live share, or it is a space's — a member's share
+    /// there is no such live share, or it is a space's: a member's share
     /// follows its space. Whether the scope is one the owner may grant is
     /// the policy's to check (`tessera_share::edit`).
     fn set_share_scope(
@@ -648,7 +648,7 @@ pub trait ShareStore {
         landing: Option<AlbumId>,
     ) -> Result<bool>;
 
-    /// Make one of the owner's albums into a space — of someone, when
+    /// Make one of the owner's albums into a space: of someone, when
     /// `person` names their key. One space per album.
     fn create_space(
         &self,
@@ -673,14 +673,14 @@ pub trait ShareStore {
     /// and its photos stay in the library. `false` if it was not open.
     fn close_space(&self, id: SpaceId) -> Result<bool>;
 
-    /// Let a space's members' agents search it, or stop them — the space
+    /// Let a space's members' agents search it, or stop them: the space
     /// and every live member's share together. `false` if it is not open.
     fn set_space_agents(&self, id: SpaceId, allowed: bool) -> Result<bool>;
 
     /// Whether a space's originals keep where they were taken.
     fn space_keeps_location(&self, id: SpaceId) -> Result<bool>;
 
-    /// Let a space's originals keep where they were taken, or not — the
+    /// Let a space's originals keep where they were taken, or not: the
     /// space and every live member's share together. `false` if it is not
     /// open.
     fn set_space_keep_location(&self, id: SpaceId, keep: bool) -> Result<bool>;
@@ -735,7 +735,7 @@ pub trait ShareStore {
 pub struct RelayCollection {
     /// The scope's key.
     pub collection: String,
-    /// The queue's name on the relay — random, so it says nothing either.
+    /// The queue's name on the relay: random, so it says nothing either.
     pub queue: String,
     /// Keys the names of photos in the queue.
     pub naming_key: Vec<u8>,
@@ -751,7 +751,7 @@ pub struct RelayEpoch {
     pub epoch: i64,
     /// Seals previews.
     pub preview_key: Vec<u8>,
-    /// Seals originals — a different key, so a previews-only peer holding
+    /// Seals originals: a different key, so a previews-only peer holding
     /// the preview key cannot open an original it finds on the relay.
     pub original_key: Vec<u8>,
 }
@@ -774,7 +774,7 @@ pub struct RelayBlob {
     pub name: String,
     /// The epoch whose key sealed it.
     pub epoch: i64,
-    /// BLAKE3 of what was sealed, hex — carried in the signed manifest, so a
+    /// BLAKE3 of what was sealed, hex: carried in the signed manifest, so a
     /// peer can tell the photo it opened is the one the owner meant.
     pub digest: String,
     /// Sealed size in bytes.
@@ -868,6 +868,6 @@ pub trait RelayStore {
     fn forget_relay_manifest(&self, relay: &str, share: ShareId) -> Result<()>;
 
     /// The record of what was left on a relay, from before hubs used more
-    /// than one, adopted by `relay` — the one it was made for. Once.
+    /// than one, adopted by `relay`: the one it was made for. Once.
     fn adopt_relay_records(&self, relay: &str) -> Result<()>;
 }

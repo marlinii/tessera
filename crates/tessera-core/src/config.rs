@@ -39,7 +39,7 @@ impl Config {
 /// `$XDG_DATA_HOME/tessera`, else `~/.local/share/tessera`.
 ///
 /// Never the current directory. A library created wherever the program
-/// happened to be started from is a library the owner cannot find again —
+/// happened to be started from is a library the owner cannot find again,
 /// and a second one the next time it is started from somewhere else.
 pub fn default_data_dir() -> PathBuf {
     data_dir_from(|k| std::env::var_os(k))
@@ -48,7 +48,7 @@ pub fn default_data_dir() -> PathBuf {
 /// Make the library's data directory, readable only by this user: it holds
 /// the database, whose face templates are its owner's alone (Design Law
 /// 7). One that already exists and that others could read is closed to
-/// them too — it is Tessera's own directory, not one the owner shares.
+/// them too: it is Tessera's own directory, not one the owner shares.
 pub fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {

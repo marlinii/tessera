@@ -1,4 +1,4 @@
-//! The BRAIN layer — entities, events, and rollups (spec §7.1, Pass 4).
+//! The BRAIN layer: entities, events, and rollups (spec §7.1, Pass 4).
 //!
 //! Like [`crate::vector`] and [`crate::caption`], this trait is deliberately
 //! AI-free: it stores the knowledge graph that `tessera-ai`'s cross-photo pass
@@ -191,13 +191,13 @@ pub struct EntityTally {
     pub place: Option<String>,
 }
 
-/// A stored correction — user signal the passes fold back in (Design Law 10).
+/// A stored correction: user signal the passes fold back in (Design Law 10).
 ///
 /// Targets are **content-addressed** so they survive wipe-and-rebuild (row
 /// ids are regenerated every Pass 4 run): `place:{original_name}` renames a
 /// place wherever it appears, `event:{time_start_ms}` retitles the event
 /// whose cluster starts then, `person:{cluster_id}` records a face label
-/// (cluster ids are stable — clustering never reassigns).
+/// (cluster ids are stable: clustering never reassigns).
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Correction {
     /// Row id.
@@ -216,10 +216,10 @@ pub struct Correction {
 
 /// Correction targets only the owner's own screen may write.
 ///
-/// Each is undone by more than deleting a row — undoing `face:` puts a face
+/// Each is undone by more than deleting a row: undoing `face:` puts a face
 /// back into a person, `faces:` takes confirmation away, `person:` settles
 /// a name, `suggestion:` empties an album, `rescue:` trashes a photo,
-/// `sensitivity:` puts a photo's tier back — so a correction written by
+/// `sensitivity:` puts a photo's tier back, so a correction written by
 /// anyone else would be an instruction the owner carries out by pressing
 /// undo. An agent's `record_correction` and the generic corrections route
 /// refuse them: the face layer changes only by the owner's hand, or a
@@ -331,7 +331,7 @@ pub trait BrainStore {
         user: Option<&str>,
     ) -> Result<i64>;
 
-    /// Corrections whose target starts with `prefix`, oldest first — so a
+    /// Corrections whose target starts with `prefix`, oldest first, so a
     /// later correction to the same target wins when folded in order.
     fn corrections_for(&self, prefix: &str) -> Result<Vec<Correction>>;
 
@@ -343,7 +343,7 @@ pub trait BrainStore {
     /// Design Law 10 says a rebuild never clears a correction, and this is
     /// not a rebuild: it is the owner taking back something they said. What
     /// is left is what recognition read in the first place, because the
-    /// remaining corrections are folded from scratch every time — so undoing
+    /// remaining corrections are folded from scratch every time, so undoing
     /// is deleting the sentence, not writing a contradicting one.
     ///
     /// Owner-only. There is no MCP tool for it: an agent may propose a

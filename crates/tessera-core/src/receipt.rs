@@ -1,7 +1,7 @@
 //! Content receipts (spec §14.1): the hub's signed word that a file with
 //! this content was in this library at this time.
 //!
-//! A receipt is local and proves nothing to a stranger on its own — the
+//! A receipt is local and proves nothing to a stranger on its own: the
 //! hub signs with its own key and its own clock. What it gives is a fixed
 //! point: the owner (or anyone the owner hands the hub's public key) can
 //! later check that a file is byte for byte the one that was imported, and
@@ -49,7 +49,7 @@ pub struct Unreceipted {
     pub photo: PhotoId,
     /// Its content hash.
     pub content_hash: ContentHash,
-    /// When it was imported — the time its receipt will carry.
+    /// When it was imported: the time its receipt will carry.
     pub imported_at: Timestamp,
 }
 
@@ -69,7 +69,7 @@ pub trait ReceiptStore {
     /// A photo's receipt, if it has one.
     fn get_receipt(&self, photo: PhotoId) -> Result<Option<Receipt>>;
 
-    /// Every receipt, in a fixed order (time received, then content hash) —
+    /// Every receipt, in a fixed order (time received, then content hash):
     /// the order the library's Merkle root is taken in.
     fn all_receipts(&self) -> Result<Vec<Receipt>>;
 }

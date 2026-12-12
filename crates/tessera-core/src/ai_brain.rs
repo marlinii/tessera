@@ -2,20 +2,19 @@
 //!
 //! Tessera ships with no AI model and never fetches one by itself. Reading
 //! text, naming what is in a photo, describing it, finding faces, search by
-//! meaning, painted Studio styles — each is off until the owner adds a
+//! meaning, painted Studio styles: each is off until the owner adds a
 //! **brain** for it. A brain is one of two things, the owner's choice per
 //! capability:
 //!
-//! - **A local model** — one Tessera knows how to run, on this computer.
+//! - **A local model**: one Tessera knows how to run, on this computer.
 //!   The owner points Tessera at files they have, or asks for it to be
 //!   fetched from its publisher. Photos never leave the machine.
-//! - **A service** — a model server the owner connects: one running on
-//!   this computer (llama.cpp, LM Studio, Ollama), or one on the internet
-//!   (OpenAI, Anthropic, any OpenAI-compatible host) with the owner's own
-//!   key.
+//! - **A service**: a model server the owner connects, either on this
+//!   computer (llama.cpp, LM Studio, Ollama) or on the internet (OpenAI,
+//!   Anthropic, any OpenAI-compatible host) with the owner's own key.
 //!
 //! A service may be anywhere, and an address on this computer is no proof
-//! that the photos stay here — Ollama's cloud models answer on
+//! that the photos stay here: Ollama's cloud models answer on
 //! `localhost` and run on Ollama's servers. So each service brain carries
 //! where Tessera found it really runs ([`Locality`]), and a brain that
 //! takes photos off this computer can only be given a capability after the
@@ -81,7 +80,7 @@ impl Capability {
         })
     }
 
-    /// Whether a service can do this. Faces need templates — no service
+    /// Whether a service can do this. Faces need templates: no service
     /// API gives them, and faces would not leave this computer if one did
     /// (Design Law 7). Painting by service is not built. Search by a
     /// service is over each photo's words, not its picture, and needs an
@@ -108,13 +107,13 @@ impl Capability {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceApi {
-    /// `POST …/chat/completions` — OpenAI, and what llama.cpp, LM Studio,
+    /// `POST …/chat/completions`: OpenAI, and what llama.cpp, LM Studio,
     /// Ollama and most other servers speak.
     Openai,
     /// Anthropic's `POST /v1/messages`.
     Anthropic,
     /// A provider's own app on this computer, which the owner signed in to
-    /// with a subscription — Tessera runs it and never sees the sign-in.
+    /// with a subscription: Tessera runs it and never sees the sign-in.
     App,
 }
 
@@ -139,7 +138,7 @@ impl ServiceApi {
     }
 }
 
-/// Where a brain really runs — what photos given to it reach.
+/// Where a brain really runs: what photos given to it reach.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Locality {
@@ -172,7 +171,7 @@ impl Locality {
         }
     }
 
-    /// Whether photos given to a brain here leave this computer — and so
+    /// Whether photos given to a brain here leave this computer, and so
     /// whether the owner must accept the warning first.
     pub fn leaves(self) -> bool {
         self != Locality::ThisComputer
@@ -238,8 +237,8 @@ pub struct NewAiBrain {
 /// Which photos a capability's brain may be given.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Reach {
-    /// Photos marked sensitive — and, because what is in them is only known
-    /// after they have been read, screenshots and documents.
+    /// Photos marked sensitive, and also screenshots and documents, because
+    /// what is in them is only known after they have been read.
     pub sensitive: bool,
     /// Photos in vaults, while their vault is open.
     pub vaulted: bool,

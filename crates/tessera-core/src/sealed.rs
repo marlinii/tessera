@@ -1,7 +1,7 @@
 //! Files the library makes, sealed at rest under the library key.
 //!
 //! A thumbnail is a small copy of a photo; a draft is a photo half made.
-//! Both sit in the library's folder, beside a database that is encrypted —
+//! Both sit in the library's folder, beside a database that is encrypted,
 //! so they are too: XChaCha20-Poly1305, a fresh random nonce per file,
 //! under a key derived from the library's recovery words. A copy of the
 //! folder, wherever it ends up, holds nothing anyone without the words can
@@ -12,12 +12,12 @@
 //!
 //! ## The library's own folders
 //!
-//! Photos Tessera keeps itself — received from peers, kept offline, cut
-//! from screenshots, drafts and committed edits — live in folders the
+//! Photos Tessera keeps itself (received from peers, kept offline, cut
+//! from screenshots, drafts and committed edits) live in folders the
 //! library names with [`seal_folder`]. Whatever is written there through
 //! [`write`] is sealed; whatever is read through [`read`] is opened, from
-//! any of those folders or any other place: a file that is not sealed — the
-//! owner's own photos, which Tessera never rewrites — comes back as it is.
+//! any of those folders or any other place: a file that is not sealed (the
+//! owner's own photos, which Tessera never rewrites) comes back as it is.
 //! So everything downstream (decoding, hashing, sharing, exports) reads
 //! photos one way, and never has to know which kind it holds.
 
@@ -31,8 +31,8 @@ use zeroize::Zeroizing;
 
 use crate::{Error, Result};
 
-/// What every sealed file starts with, so a file that is not one — a
-/// thumbnail from before the library was encrypted — is told apart.
+/// What every sealed file starts with, so a file that is not one (a
+/// thumbnail from before the library was encrypted) is told apart.
 const MAGIC: &[u8; 4] = b"TFL1";
 const NONCE: usize = 24;
 
@@ -52,7 +52,7 @@ impl FileKey {
         }
     }
 
-    /// Seal `bytes`, bound to `purpose` — a thumbnail cannot be passed off
+    /// Seal `bytes`, bound to `purpose`: a thumbnail cannot be passed off
     /// as a draft.
     pub fn seal(&self, purpose: &[u8], bytes: &[u8]) -> Result<Vec<u8>> {
         let mut nonce = [0u8; NONCE];
@@ -145,7 +145,7 @@ pub fn is_sealed_folder(path: &Path) -> bool {
 }
 
 /// What to call a file about `what` in `dir`: a keyed name when the folder
-/// is sealed — saying nothing of what the file is or where it came from —
+/// is sealed (saying nothing of what the file is or where it came from),
 /// and `None` when it is not, for the caller's own readable name.
 pub fn name_in(dir: &Path, what: &str) -> Option<String> {
     key_for(dir).map(|key| key.name(what))
@@ -183,7 +183,7 @@ pub fn read(path: &Path) -> io::Result<Vec<u8>> {
         })
 }
 
-/// Write a file whole or not at all — beside its place, then renamed in —
+/// Write a file whole or not at all (beside its place, then renamed in)
 /// readable by the owner's account only, and sealed when it is in a sealed
 /// folder.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -250,7 +250,7 @@ pub fn seal_in_place(path: &Path) -> io::Result<bool> {
 }
 
 /// Overwrite a file's bytes, then remove it: what it held is not left
-/// readable in the space it took (on a disk that writes in place — see
+/// readable in the space it took (on a disk that writes in place: see
 /// `docs/security.md`).
 pub fn shred(path: &Path) -> io::Result<()> {
     let file = std::fs::OpenOptions::new().write(true).open(path)?;

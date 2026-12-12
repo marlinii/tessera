@@ -1,5 +1,5 @@
 //! Storage traits. Backends live behind these so the same callers run on SQLite
-//! (personal) or Postgres (enterprise) without change — spec §4, Design Law 11.
+//! (personal) or Postgres (enterprise) without change: spec §4, Design Law 11.
 
 use crate::error::Result;
 use crate::hash::{ContentHash, Phash};
@@ -51,7 +51,7 @@ pub trait PhotoStore {
     /// One page of the timeline, newest first, including photos with no
     /// capture date (ordered by when they arrived instead).
     ///
-    /// `before` is the `(sort_key, id)` of the last row of the previous page —
+    /// `before` is the `(sort_key, id)` of the last row of the previous page:
     /// a keyset cursor rather than an offset, so paging stays O(page) at any
     /// depth and photos cannot be skipped or repeated when the library changes
     /// underneath the reader.
@@ -79,7 +79,7 @@ pub trait PhotoStore {
     /// Point a photo row at a new path, for when a file moves on disk.
     fn set_file_path(&self, photo: PhotoId, file_path: &str) -> Result<()>;
 
-    /// Set a photo's lifecycle status — notably `Missing` when the file it was
+    /// Set a photo's lifecycle status: notably `Missing` when the file it was
     /// imported from is no longer there. The row stays: losing track of a file
     /// is not the same as the owner deleting a photo.
     fn set_status(&self, photo: PhotoId, status: PhotoStatus) -> Result<()>;
@@ -89,12 +89,12 @@ pub trait PhotoStore {
     /// the timeline instead of claiming to be new.
     fn set_taken_at(&self, photo: PhotoId, taken_at: Option<Timestamp>) -> Result<()>;
 
-    /// Set a photo's sensitivity tier (spec §9.1) — user override or Pass 2
+    /// Set a photo's sensitivity tier (spec §9.1): user override or Pass 2
     /// auto-tiering. Vaulting stays a separate, manual act.
     fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()>;
 
     /// The best frame of a burst / Live-Photo group by measured quality
-    /// (spec §6 Pass 1) — the one worth keeping when a dozen near-identical
+    /// (spec §6 Pass 1): the one worth keeping when a dozen near-identical
     /// frames are the same moment. `None` if the group is empty or nothing in
     /// it was ever measured.
     ///
@@ -117,7 +117,7 @@ pub trait PhotoStore {
     fn list_exif(&self, photo: PhotoId) -> Result<Vec<ExifEntry>>;
 }
 
-/// Album structures — manual, smart, and shared (spec §7.1).
+/// Album structures: manual, smart, and shared (spec §7.1).
 pub trait AlbumStore {
     /// All albums, ordered by name.
     fn list_albums(&self) -> Result<Vec<Album>>;
@@ -144,7 +144,7 @@ pub trait AlbumStore {
     fn remove_photo_from_album(&self, album: AlbumId, photo: PhotoId) -> Result<bool>;
 }
 
-/// Whether the owner has set this photo's sensitivity tier themselves — so
+/// Whether the owner has set this photo's sensitivity tier themselves, so
 /// no pass second-guesses them, a "not sensitive" included (spec §9.1:
 /// tiers are automatic, *and overridable*).
 pub fn owner_tiered<S: crate::brain::BrainStore + ?Sized>(
