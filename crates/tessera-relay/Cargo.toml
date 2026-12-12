@@ -17,14 +17,14 @@ iroh-mdns-address-lookup = "0.6"
 # through: iroh's own relay server, run here rather than by anyone else.
 iroh-relay = { version = "1.2", default-features = false, features = ["server", "tls-ring"] }
 # The live relay speaks TLS with a certificate of its own, vouched for by
-# fingerprint over channels its key already authenticates — no domain, no
+# fingerprint over channels its key already authenticates: no domain, no
 # certificate authority (see `tls`).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 webpki-roots = "1"
 rcgen = "0.14"
 blake3 = "1"
 # Asking a home router to forward the live relay's TCP port (UPnP, NAT-PMP
-# or PCP) — the library iroh asks it with for its own UDP port.
+# or PCP): the library iroh asks it with for its own UDP port.
 portmapper = "0.19"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 serde = { workspace = true }

@@ -1,7 +1,7 @@
 //! What travels between a phone and its library.
 //!
 //! One request is one bidirectional QUIC stream: a frame each way, framed as
-//! between hubs (`tessera_relay::frame`) — a small JSON header, then the raw
+//! between hubs (`tessera_relay::frame`): a small JSON header, then the raw
 //! bytes of a chunk when there is one. An answer's header has `"ok": true`
 //! and what was asked for, or `"ok": false` and an `"error"` to show.
 
@@ -41,7 +41,7 @@ pub enum Request {
     },
     /// One chunk of a photo: bytes `offset..offset + body length` of the
     /// file whose content hash is `hash`. Answered with `next` (the offset
-    /// to send from) until the last, then with `photo` — the library's id
+    /// to send from) until the last, then with `photo`: the library's id
     /// for it, or null when it already had it.
     Put {
         /// The whole file's content hash, hex.

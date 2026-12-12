@@ -2,16 +2,16 @@
 //!
 //! A relay on a machine with a public address needs nothing. Behind a home
 //! router it has only a local-network address, which hubs elsewhere cannot
-//! reach. Most home routers will forward a port when asked — by UPnP,
-//! NAT-PMP or PCP — so the relay asks for its TCP port, learns the router's
+//! reach. Most home routers will forward a port when asked (by UPnP,
+//! NAT-PMP or PCP), so the relay asks for its TCP port, learns the router's
 //! public address and the port outside, and says *that* is where it carries
 //! live connections. It asks through iroh's own port mapper, which asks the
 //! same router the same way for iroh's UDP port (so the mailbox is
 //! reachable too), keeps the forward renewed while the relay runs, and
 //! gives it back when it stops.
 //!
-//! When the router will not — none of the three on, or a second router or a
-//! carrier's NAT in front of it, so the address it reports is not public —
+//! When the router will not (none of the three on, or a second router or a
+//! carrier's NAT in front of it, so the address it reports is not public)
 //! nothing is forwarded, and the relay says what to do by hand.
 
 use std::net::IpAddr;
@@ -69,7 +69,7 @@ fn client(protocol: portmapper::Protocol) -> portmapper::Client {
 }
 
 /// Which ways of asking this network's router to forward a port it
-/// answers: UPnP, NAT-PMP, PCP. Asks only — forwards nothing.
+/// answers: UPnP, NAT-PMP, PCP. Asks only: forwards nothing.
 pub async fn router() -> Option<portmapper::ProbeOutput> {
     tokio::time::timeout(WAIT, client(portmapper::Protocol::Tcp).probe())
         .await
@@ -79,13 +79,13 @@ pub async fn router() -> Option<portmapper::ProbeOutput> {
 }
 
 /// Ask the router to forward TCP `port` here. `None` when no router
-/// answers, it refuses, or the address it reports is not public — a
+/// answers, it refuses, or the address it reports is not public: a
 /// forward would then reach no one outside.
 pub async fn forward_tcp(port: u16) -> Option<Forwarded> {
     forward(port, portmapper::Protocol::Tcp).await
 }
 
-/// The same for UDP `port` — the one hubs ask "where do you see me?" on.
+/// The same for UDP `port`: the one hubs ask "where do you see me?" on.
 pub async fn forward_udp(port: u16) -> Option<Forwarded> {
     forward(port, portmapper::Protocol::Udp).await
 }

@@ -2,8 +2,8 @@
 //!
 //! A [`Desk`] answers the phone protocol on the hub's own endpoint. It makes
 //! the one-time invites the app shows, pairs the phones that redeem them,
-//! tells a phone what the library lacks, and takes photos in chunk by chunk
-//! — each chunk written before it is acknowledged, so a phone that is cut
+//! tells a phone what the library lacks, and takes photos in chunk by chunk:
+//! each chunk written before it is acknowledged, so a phone that is cut
 //! off starts again where it stopped. A finished photo is checked against
 //! its hash, kept under the phone's folder in the library's `phones/`, and
 //! handed to the library ([`Intake`]) to be taken in like any other.
@@ -41,7 +41,7 @@ pub enum Taken {
 }
 
 /// How the library takes in a photo a phone sent: what the server does with
-/// any new file — read it, hash it, file it, and look at it.
+/// any new file, read it, hash it, file it, and look at it.
 pub trait Intake: Send + Sync + 'static {
     /// Take in the file at `path`, sent by `phone`.
     fn take_in(&self, phone: &Phone, path: &Path) -> Result<Taken, String>;
@@ -348,7 +348,7 @@ impl<S: PhoneStore + Send + Sync + 'static, I: Intake> Desk<S, I> {
     }
 
     /// Where a finished photo is kept: under its name on the phone, made
-    /// unique — or, in a sealed folder, under a name that says nothing.
+    /// unique, or, in a sealed folder, under a name that says nothing.
     fn place(&self, phone: &Phone, name: &str, hash: &ContentHash) -> Result<PathBuf, Answer> {
         let dir = self.root.join(&phone.folder);
         std::fs::create_dir_all(&dir)?;
@@ -417,7 +417,7 @@ impl<S: PhoneStore + Send + Sync + 'static, I: Intake> ProtocolHandler for Handl
     }
 }
 
-/// A chunk's file name: where it starts, and how long it is — so how much
+/// A chunk's file name: where it starts, and how long it is, so how much
 /// of a photo has come is known without opening a sealed chunk.
 fn chunk_name(offset: u64, len: u64) -> String {
     format!("{offset:016x}-{len:08x}")

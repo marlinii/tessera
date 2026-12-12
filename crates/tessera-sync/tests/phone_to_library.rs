@@ -1,6 +1,6 @@
 //! A phone and its library, each a real iroh endpoint on this machine:
 //! paired by invite, asked what is new, sent byte for byte, resumed after a
-//! cut-off — and sealed in an encrypted library.
+//! cut-off, and sealed in an encrypted library.
 
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -98,7 +98,7 @@ fn photo_bytes() -> Vec<u8> {
     .unwrap()
 }
 
-/// A big "photo": several chunks of bytes that are no picture at all — the
+/// A big "photo": several chunks of bytes that are no picture at all. The
 /// library keeps it as one it cannot read yet.
 fn big_bytes() -> Vec<u8> {
     (0..(CHUNK * 2 + 12_345))
@@ -110,7 +110,7 @@ fn hash(bytes: &[u8]) -> ContentHash {
     hash_reader(bytes).unwrap().0
 }
 
-/// A file that breaks after `limit` bytes have been read from it — the
+/// A file that breaks after `limit` bytes have been read from it: the
 /// phone cut off mid-photo.
 struct Breaks {
     inner: Cursor<Vec<u8>>,

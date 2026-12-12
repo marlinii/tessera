@@ -70,7 +70,7 @@ impl Hub {
     }
 }
 
-/// The phone's gallery: files in a folder, opened as Android opens them —
+/// The phone's gallery: files in a folder, opened as Android opens them,
 /// a descriptor handed over for the core to read and close.
 struct Gallery {
     dir: PathBuf,
@@ -172,7 +172,7 @@ async fn a_phone_sends_what_is_new_and_remembers_what_it_read() {
     assert!(said.iter().any(|(phase, _, _)| phase == "looking"));
     assert_eq!(said.last(), Some(&("sending".to_string(), 3, 3)));
 
-    // Started again — the app was killed — it reads nothing twice and asks
+    // Started again (the app was killed) it reads nothing twice and asks
     // the library about nothing it already took.
     drop(companion);
     let companion = PhoneCore::open_on(&data, "Pixel 9", "", Network::Loopback).unwrap();

@@ -1,9 +1,9 @@
 //! The one-time invite that pairs a phone: shown by the library as a QR
 //! code, scanned by the phone.
 //!
-//! It carries what a hub's invite does — where the library is, its key, a
+//! It carries what a hub's invite does (where the library is, its key, a
 //! secret that works once and not for long, the relay it can be reached
-//! through — under a prefix of its own, so a phone invite cannot be taken
+//! through) under a prefix of its own, so a phone invite cannot be taken
 //! for a peer's, nor a peer's for a phone's. The library keeps only a hash
 //! of the secret.
 
@@ -61,8 +61,8 @@ impl PhoneInvite {
     }
 
     /// The invite as bytes: the hub's key (32), the secret (16), the name;
-    /// each address — `4` and an IPv4 address and port, `6` and an IPv6 one,
-    /// `R` and a relay's URL; then, if there is one, the relay's pin.
+    /// each address (`4` and an IPv4 address and port, `6` and an IPv6 one,
+    /// `R` and a relay's URL); then, if there is one, the relay's pin.
     /// Strings are a length byte and UTF-8.
     fn bytes(&self) -> Vec<u8> {
         fn string(out: &mut Vec<u8>, s: &str) {
