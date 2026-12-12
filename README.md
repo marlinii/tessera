@@ -1,5 +1,7 @@
 # Tessera
 
+[![CI](https://github.com/marlinii/tessera/actions/workflows/ci.yml/badge.svg)](https://github.com/marlinii/tessera/actions/workflows/ci.yml)
+
 Local-first photo-intelligence hub — *each photo a tile; together, a life.*
 
 Standalone, it is a private photo library with unusually good search. Connected,
@@ -75,8 +77,36 @@ cargo run --release -p tessera-mcp -- --agent claude
 | **Agents** | MCP over stdio and streamable HTTP: read tools, presentation tools that drive the screen, librarian writes, and non-destructive edits — each grantable per agent, every call audited |
 | **Vaults** | Named parts of the library you put away. Locked, their photos are absent everywhere; unlocked, they are ordinary photos. You make them, name them, lock them, and say who they are shared with — and deleting one asks what should become of what is inside |
 | **Sharing** | Hub to hub over iroh, end to end encrypted. Pair by a one-time invite; share a scope — albums, places, months, tags, folders, less anything left out — with one peer on three dials — what they may do, which pixels, how much of what the library knows — and take it back at any time. Let their agents search a share, or not — their agent asks their hub, which asks yours. Every rule is enforced on your hub, vaulted and sensitive photos never leave it, and every request a peer makes is in its audit |
-| **Phones** | An Android app (`apps/android`) that pairs with the library by a QR code (or its text, pasted) and sends the phone's photos to it, originals byte for byte with their location, on Wi-Fi while charging or when asked. At home it reaches the library directly; away, through the owner's relay. Tried on the emulator, not yet on a real phone (`docs/phones.md`) |
+| **Phones** | An Android app (`apps/android`) that pairs with the library by a QR code (or its text, pasted) and sends the phone's photos to it, originals byte for byte with their location, on Wi-Fi while charging or when asked. At home it reaches the library directly; away, through the owner's relay. Tried on the emulator and on a real tablet (Android 15); scanning, mDNS and Doze are not yet tried on real hardware (`docs/phones.md`) |
 | **Faces** | On by default, on this computer only, until the owner turns them off — which deletes every face, name and template. Templates are kept encrypted and are never uploaded, synced, sent to anyone the owner shares with, or given to an agent; sharing photos of someone, or telling an agent about people, asks once first. In Illinois, faces stay off until the owner confirms that getting consent is theirs to do (`docs/faces.md`) |
+
+## Repository layout
+
+| Path | What is there |
+|---|---|
+| `crates/` | The Rust workspace: every crate below |
+| `apps/desktop/` | The interface (Vite, React, TypeScript), served by the daemon; a Tauri shell in `src-tauri/` |
+| `apps/android/` | The phone app (Kotlin over `tessera-mobile-ffi`) — building and releasing it: [`apps/android/README.md`](apps/android/README.md) |
+| `tools/package/linux/` | The Linux bundle: build, install, uninstall |
+| `tools/scale/` | Making and measuring a large test library |
+| `docs/` | The specification, and how each part behaves and why |
+
+## Documentation
+
+| | |
+|---|---|
+| [`docs/spec.md`](docs/spec.md) | The master specification |
+| [`docs/backlog.md`](docs/backlog.md) | What real use has shown missing, what was done about it, and what is next |
+| [`docs/sharing.md`](docs/sharing.md) | Sharing between hubs: pairing, scopes, relays, what the DHT carries |
+| [`docs/phones.md`](docs/phones.md) | The phone app, and how it reaches the library |
+| [`docs/vaults.md`](docs/vaults.md) | Vaults |
+| [`docs/brains.md`](docs/brains.md) | Adding AI models — on this computer, or a service |
+| [`docs/studio.md`](docs/studio.md) | Studio |
+| [`docs/exports.md`](docs/exports.md) | Exports and receipts |
+| [`docs/security.md`](docs/security.md) | What is encrypted at rest, and with what key |
+| [`docs/faces.md`](docs/faces.md), [`faces-consent.md`](docs/faces-consent.md), [`faces-illinois.md`](docs/faces-illinois.md), [`biometric-policy.md`](docs/biometric-policy.md) | Faces: what is kept, what sharing people asks, Illinois, and the written policy |
+| [`docs/compliance.md`](docs/compliance.md) | The compliance checklist |
+| [`docs/scale-50k.md`](docs/scale-50k.md) | Fifty thousand photos: what they cost |
 
 ## Architecture
 
@@ -137,10 +167,15 @@ guessed: [`docs/backlog.md`](docs/backlog.md).
 ## Development
 
 ```sh
-cargo test --workspace          # 219 tests
+cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
-cd apps/desktop && npm run dev  # UI with hot reload, proxying to the daemon
+cargo test --workspace
+cd apps/desktop && npm ci && npm run build   # what CI checks of the interface
+cd apps/desktop && npm run dev               # UI with hot reload, proxying to the daemon
 ```
+
+CI runs all of these but `dev` on every push. The phone app builds with
+Gradle on its own (`apps/android/README.md`).
 
 Demos that prove the passes on real images: `cargo run --release -p tessera-ai
 --features clip --example tag_demo -- photo.jpg`, and likewise `clip_demo`,
