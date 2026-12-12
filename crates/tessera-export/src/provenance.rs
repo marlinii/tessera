@@ -1,7 +1,7 @@
 //! C2PA manifests on what the library makes (spec §14.1, Design Law 8).
 //!
-//! Every image Tessera produces — a caption drawn on a photo, a restored
-//! scan, a generated picture — is written with a signed C2PA manifest
+//! Every image Tessera produces (a caption drawn on a photo, a restored
+//! scan, a generated picture) is written with a signed C2PA manifest
 //! inside the file: what was done, by what, from which original, and
 //! whether a trained model generated any of it. Other software that reads
 //! Content Credentials reads it; so does Tessera, on any file it is shown.
@@ -10,11 +10,11 @@
 //! certificate, so the library makes its own: a root made once for this
 //! library, and under it a certificate whose public key *is* the hub key.
 //! No authority issued it, so other software will say "signed, by a signer
-//! it does not know" — which is the truth. To a hub that has paired with
+//! it does not know", which is the truth. To a hub that has paired with
 //! this one the signer is known exactly: it is the key they paired with.
 //!
-//! **What it never does.** Nothing here touches the network — no
-//! timestamp authority, no trust list, no revocation lookup — and nothing
+//! **What it never does.** Nothing here touches the network (no
+//! timestamp authority, no trust list, no revocation lookup), and nothing
 //! of the source photo is embedded but its content hash: no thumbnail, no
 //! file name, no path.
 
@@ -72,7 +72,7 @@ fn c2pa_err(e: c2pa::Error) -> Error {
 impl Credentials {
     /// Make the library's certificates: a root of its own, and under it a
     /// certificate for the hub key. The root's key is used once, here, and
-    /// dropped — nothing else is ever issued under it.
+    /// dropped: nothing else is ever issued under it.
     pub fn make(hub_secret: &[u8; 32]) -> Result<Self> {
         let root_key = KeyPair::generate_for(&PKCS_ED25519).map_err(cert)?;
         let mut root = CertificateParams::new(Vec::<String>::new()).map_err(cert)?;
@@ -104,8 +104,8 @@ impl Credentials {
     }
 
     /// The identity again, from a chain [`Credentials::make`] made before
-    /// and the library kept. `None` if the chain is not for this hub key —
-    /// then a new one is made.
+    /// and the library kept. `None` if the chain is not for this hub key,
+    /// in which case a new one is made.
     pub fn from_chain(hub_secret: &[u8; 32], chain_pem: &str) -> Option<Self> {
         let key = Self::key(hub_secret).ok()?;
         let ours = to_hex(key.public_key_raw());
@@ -222,7 +222,7 @@ pub struct Provenance {
     /// it was signed over. `false`: the file was changed after signing, or
     /// the manifest was.
     pub intact: bool,
-    /// The key that signed, as hex, when it is an Ed25519 key — a Tessera
+    /// The key that signed, as hex, when it is an Ed25519 key: a Tessera
     /// library's hub key. `None` for other software's signatures.
     pub signer: Option<String>,
     /// Who the certificate says signed.
@@ -235,7 +235,7 @@ pub struct Provenance {
     pub actions: Vec<String>,
 }
 
-/// Read the manifest inside an image, if it has one. `None`: no manifest —
+/// Read the manifest inside an image, if it has one. `None`: no manifest,
 /// which says nothing either way about where the picture came from.
 pub fn read(format: &str, image: &[u8]) -> Option<Provenance> {
     let reader = Reader::from_context(Context::new())

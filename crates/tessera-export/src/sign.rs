@@ -4,7 +4,7 @@
 use ed25519_dalek::{Signature, Signer as _, SigningKey, Verifier as _, VerifyingKey};
 use tessera_core::{ContentHash, Receipt, Timestamp};
 
-/// The hub's key, for signing. Ed25519 — the same key peers know the hub
+/// The hub's key, for signing. Ed25519: the same key peers know the hub
 /// by, so what it signs can be checked by anyone it has paired with.
 pub struct Signer(SigningKey);
 
@@ -14,7 +14,7 @@ impl Signer {
         Self(SigningKey::from_bytes(secret))
     }
 
-    /// The public half, as hex — what a signature is checked against.
+    /// The public half, as hex: what a signature is checked against.
     pub fn public_hex(&self) -> String {
         to_hex(&self.0.verifying_key().to_bytes())
     }
@@ -55,7 +55,7 @@ pub fn verify_receipt(receipt: &Receipt) -> bool {
     verify(&receipt.hub, &receipt.message(), &receipt.signature)
 }
 
-/// One hash standing for every receipt given, in the order given — a
+/// One hash standing for every receipt given, in the order given: a
 /// Merkle root (BLAKE3; leaves and inner nodes hashed apart, an odd node
 /// carried up). Publishing it anywhere fixes all of them in time without
 /// saying a word about any photo. `None` for no receipts.

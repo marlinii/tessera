@@ -2,9 +2,9 @@
 //!
 //! Two things the library can put its name to (master spec §13.2, §14.1):
 //!
-//! - **Receipts** — for every original, the hub's signed word that a file
+//! - **Receipts**: for every original, the hub's signed word that a file
 //!   with this content was taken in at this time ([`sign`]).
-//! - **Exports** — what the library knows, written out as datasets the
+//! - **Exports**: what the library knows, written out as datasets the
 //!   owner can train on or load elsewhere, under a signed manifest
 //!   ([`export`]).
 //!
