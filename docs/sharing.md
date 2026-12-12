@@ -6,12 +6,14 @@ owner's grants decide what is allowed over it. The code is in
 
 ## Identity
 
-A hub is identified by a key. `hub.key` in the data directory holds an
-Ed25519 secret key, created on first start and readable only by the owner.
-Its public key is the hub's identity to every peer, and iroh authenticates
-every connection with it during the handshake. Nothing above the transport
-trusts a peer's claim about who it is: the key that connected is the key
-that made the request.
+A hub is identified by an Ed25519 key, created when sharing first starts
+and stored in the library database, so it is encrypted with the rest of the
+library and restored with it from a backup. Older libraries kept it in a
+`hub.key` file, which is moved into the database and then overwritten and
+removed. The public key is the hub's identity to every peer, and iroh
+authenticates every connection with it during the handshake. Nothing above
+the transport trusts a peer's claim about who it is: the key that connected
+is the key that made the request.
 
 ### Pairing
 
@@ -673,7 +675,7 @@ original photos are never base64-encoded into JSON. Headers are limited to
 ## In the daemon
 
 The daemon joins the network at startup as the library's hub, with its key in
-`hub.key` next to the database and received photos in `received/`. Peers see
+the library database and received photos in `received/`. Peers see
 it as `TESSERA_HUB_NAME`, or the machine's host name.
 `TESSERA_NETWORK=loopback` keeps it on the local machine (no relays and no
 lookups), for tests and for running two hubs on one machine. If the network
