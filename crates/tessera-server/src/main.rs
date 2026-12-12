@@ -234,6 +234,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(()) => {
             if let Some(hub) = state.hub.get() {
                 eprintln!("sharing as “{}” ({}…)", hub.name(), &hub.id()[..16]);
+                // A firewall that drops what it did not ask for keeps the
+                // owner's phones out, on the very network they share.
+                let found = tessera_server::phones::firewall().zip(hub.port());
+                if let Some((firewall, port)) = found {
+                    let how = tessera_server::phones::let_in(firewall, port)
+                        .map(|c| format!(" ({c})"))
+                        .unwrap_or_default();
+                    eprintln!(
+                        "  this computer's firewall ({firewall}) is on: if a phone cannot pair, \
+                         or a peer cannot reach this library, let UDP port {port} in{how}"
+                    );
+                }
             }
             if network == tessera_share::Network::Internet {
                 // Nobody's server in the middle (docs/sharing.md, "No one in

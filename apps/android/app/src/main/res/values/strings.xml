@@ -3,6 +3,7 @@
     <string name="app_name">Tessera</string>
     <string name="lead">Sends the photos you take to your Tessera library — only the new ones, the originals byte for byte. Nothing goes anywhere else.</string>
     <string name="not_paired">Not paired with a library yet.</string>
+    <string name="pairing">Pairing with the library…</string>
     <string name="pair_how">On your computer, open Tessera, go to Phones, and choose “Show a pairing code”. Then scan it here.</string>
     <string name="scan">Scan the pairing code</string>
     <string name="paste">Paste the code instead</string>
@@ -23,6 +24,8 @@
     <string name="allow">Allow</string>
     <string name="scan_hint">Point the camera at the code on the Phones screen.</string>
     <string name="scan_peer">That code pairs two people’s libraries, not a phone. On your computer, open Phones and show a pairing code there.</string>
+    <string name="pair_offline">Could not reach the library. Is this phone on the same network as the computer, and is Tessera running there? If the computer has a firewall, the Phones screen in Tessera says which port to let in. (%1$s)</string>
+    <string name="camera_unavailable">This device’s camera could not be started, so the code cannot be scanned here. Paste it instead.</string>
     <string name="camera_needed">The camera is needed to scan the code. You can paste it instead.</string>
     <string name="notification_channel">Sending photos</string>
     <string name="notification_title">Sending photos to your library</string>

@@ -1698,14 +1698,60 @@ invite round trips with every kind of address and a pin, a dozen
 addresses under 260 characters; a code read from a 1280×960 frame turned a
 quarter, in greys on a textured background.
 
+### 77. The app had not met real hardware — done
+
+Run on a Samsung Galaxy Tab S2 (SM-T813, LineageOS 22.2, Android 15) over
+home Wi-Fi, against a throwaway library on the owner's Linux computer, with
+synthetic test photos only. Pairing by pasting took 0.1–1.2 s; the first
+send — three photos, 7.4 MB, one of 5.5 MB — took about 24 s, hashing
+included, and every photo arrived byte for byte with its GPS; "Select
+photos" access sent only the photos chosen; unpairing, a fresh install and
+pairing again sent nothing twice; the new-photo trigger ran a minute after a
+photo appeared, as set. Found, and fixed:
+- **The computer's firewall kept the phone out.** ufw, on by default on
+  many Linux desktops, dropped the phone's first packet to the library's
+  port: a phone dials, so nothing on the computer had asked for it (a peer
+  dialling the library is kept out the same way). The emulator never
+  showed it: its traffic reaches the computer from itself. The Phones
+  screen and the startup log now give the UDP port and, when ufw is on, the
+  command that lets it in; the app's "could not reach" says to look there.
+- **Scanning crashed the app** on a build with no working camera (the
+  system listed none): CameraX failed to start, and nothing caught it. The
+  scanner now tries the front camera when there is no back one, and falls
+  back to pasting.
+- **The photos question never came** after pairing: notifications and
+  photos were asked for at once, and Android asks one thing at a time.
+  Photos are asked for once notifications are answered.
+- **Pairing showed nothing** while it ran — up to 20 s when the library
+  cannot be reached — and the app logged no reason when it failed. It now
+  says "Pairing with the library…" and logs each outcome (tag `Tessera`).
+- "Last send just now" stayed "just now" while the screen was open.
+
+Seen, not changed:
+- **Twice, with the firewall open, pairing failed and nothing said why.**
+  The library had run overnight; the app had started just after the tablet
+  rebooted. After the library was restarted and the app reinstalled it
+  paired at the first try, and every time after. Which of the two mattered
+  is not known: the app logged nothing then; it does now. Watch for it.
+- **Plugged into a computer at 100 %, the tablet never counted as charging**
+  for Android's job scheduler ("Power connected: false" while the battery
+  service said USB powered), so sends waiting for charging did not start.
+  The app could say what a send is waiting for.
+- **Changing a send setting drops a new-photo trigger already fired** (the
+  waiting job is replaced): a photo taken just before waits for the
+  six-hourly send.
+- **That ROM's photo picker dropped every injected touch** ("untrusted
+  touch due to occlusion" by a dim layer), and was driven by keyboard; a
+  finger may fare the same. A ROM matter, not the app's.
+
 ## Next, from this round
 
-- **A physical phone.** Everything above ran on the emulator. Not yet seen
-  on real hardware: mDNS on real Wi-Fi (the emulator's network carries no
-  multicast), the camera reading a code off a laptop screen, Doze. On the
-  emulator a freshly started app's first large send took about 75 s, against
-  3 s for the same core run on the computer: the emulator's user-mode NAT,
-  most likely, while the endpoint joins the DHT.
+- **The rest of a physical phone.** Not yet seen on real hardware: mDNS on
+  real Wi-Fi (the computer's firewall let in only the library's port), the
+  camera reading a code off a laptop screen (the tablet's build has no
+  working camera), Doze. On the emulator a freshly started app's first large
+  send took about 75 s, against 3 s for the same core run on the computer;
+  on the tablet the first send took about 24 s.
 - **A phone publishes itself to the DHT for nothing.** It dials; it is never
   dialled. Its endpoint could skip publishing (`no_publish`).
 - **The DHT carries relay URLs only — kept, and the docs corrected.**

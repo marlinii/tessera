@@ -3,9 +3,12 @@ package app.tessera.phone
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.format.DateUtils
+import android.util.Log
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
@@ -20,9 +23,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import uniffi.tessera_mobile.PhoneException
@@ -36,6 +42,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var permissionNote: TextView
     private lateinit var allow: Button
     private lateinit var unpaired: LinearLayout
+    private lateinit var pairing: LinearLayout
+    private lateinit var scanButton: Button
+    private lateinit var pasteButton: Button
     private lateinit var paired: LinearLayout
     private lateinit var library: TextView
     private lateinit var status: TextView
@@ -48,11 +57,24 @@ class MainActivity : ComponentActivity() {
             refresh()
             if (Access.photos(this) && app.core.library() != null) Schedule.now(this)
         }
+    // Android asks one thing at a time: after pairing, photos are asked for
+    // once the question about notifications is answered.
+    private var photosNext = false
     private val askNotifications =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            if (photosNext) {
+                photosNext = false
+                photosThenSend()
+            }
+        }
     private val scan =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            result.data?.getStringExtra(ScanActivity.INVITE)?.let(::pair)
+            if (result.resultCode == ScanActivity.RESULT_NO_CAMERA) {
+                Toast.makeText(this, R.string.camera_unavailable, Toast.LENGTH_LONG).show()
+                pasteDialog()
+            } else {
+                result.data?.getStringExtra(ScanActivity.INVITE)?.let(::pair)
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +92,9 @@ class MainActivity : ComponentActivity() {
         permissionNote = findViewById(R.id.permissionNote)
         allow = findViewById(R.id.allow)
         unpaired = findViewById(R.id.unpaired)
+        pairing = findViewById(R.id.pairing)
+        scanButton = findViewById(R.id.scan)
+        pasteButton = findViewById(R.id.paste)
         paired = findViewById(R.id.paired)
         library = findViewById(R.id.library)
         status = findViewById(R.id.status)
@@ -78,10 +103,10 @@ class MainActivity : ComponentActivity() {
         phoneName = findViewById(R.id.deviceName)
 
         allow.setOnClickListener { askPhotos.launch(Access.photoPermissions()) }
-        findViewById<Button>(R.id.scan).setOnClickListener {
+        scanButton.setOnClickListener {
             scan.launch(Intent(this, ScanActivity::class.java))
         }
-        findViewById<Button>(R.id.paste).setOnClickListener { pasteDialog() }
+        pasteButton.setOnClickListener { pasteDialog() }
         syncNow.setOnClickListener { Schedule.now(this) }
         findViewById<Button>(R.id.forget).setOnClickListener { forgetDialog() }
 
@@ -106,6 +131,15 @@ class MainActivity : ComponentActivity() {
         phoneName.setOnFocusChangeListener { _, focused -> if (!focused) keepName() }
 
         watchSends()
+        // "Last send just now" grows old while the screen is open.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    delay(DateUtils.MINUTE_IN_MILLIS)
+                    if (progress.visibility != View.VISIBLE) refresh()
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -230,28 +264,55 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, why, Toast.LENGTH_LONG).show()
             return
         }
+        showPairing(true)
         lifecycleScope.launch {
+            val started = SystemClock.elapsedRealtime()
+            fun took() = "${SystemClock.elapsedRealtime() - started} ms"
             try {
                 val lib = app.core.pair(code)
+                Log.i(TAG, "paired with ${lib.name} in ${took()}")
                 Toast.makeText(this@MainActivity, "Paired with ${lib.name}", Toast.LENGTH_SHORT).show()
                 Schedule.apply(this@MainActivity)
-                if (Build.VERSION.SDK_INT >= 33) {
+                val notifications = Build.VERSION.SDK_INT < 33 ||
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (notifications) {
+                    photosThenSend()
+                } else {
+                    photosNext = true
                     askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
-                if (Access.photos(this@MainActivity)) {
-                    Schedule.now(this@MainActivity)
-                } else {
-                    askPhotos.launch(Access.photoPermissions())
-                }
             } catch (e: PhoneException) {
+                Log.w(TAG, "pairing failed after ${took()}: ${e::class.simpleName}: ${e.why}")
                 val why = when (e) {
-                    is PhoneException.Offline ->
-                        "Could not reach the library. Is this phone on the same network as the computer, and is Tessera running there? (${e.why})"
+                    is PhoneException.Offline -> getString(R.string.pair_offline, e.why)
                     else -> e.why
                 }
                 Toast.makeText(this@MainActivity, why, Toast.LENGTH_LONG).show()
+            } finally {
+                showPairing(false)
             }
             refresh()
         }
+    }
+
+    /** Send now if the photos can be seen; ask to see them if not. */
+    private fun photosThenSend() {
+        if (Access.photos(this)) {
+            Schedule.now(this)
+        } else {
+            askPhotos.launch(Access.photoPermissions())
+        }
+    }
+
+    /** While a pairing is under way: say so, and take no other code. */
+    private fun showPairing(on: Boolean) {
+        pairing.visibility = if (on) View.VISIBLE else View.GONE
+        scanButton.isEnabled = !on
+        pasteButton.isEnabled = !on
+    }
+
+    private companion object {
+        const val TAG = "Tessera"
     }
 }

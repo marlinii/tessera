@@ -8,8 +8,11 @@
 //! like a photo from a watched folder: hashed, filed, thumbnailed, looked
 //! at by whatever brains the owner added.
 //!
-//! - `GET /api/phones` — the paired phones, and whether the library can be
-//!   reached by them at all (sharing running).
+//! - `GET /api/phones` — the paired phones, whether the library can be
+//!   reached by them at all (sharing running), the UDP port they reach it
+//!   on, and the firewall known to be on here, if any — one that drops
+//!   what it was not asked for keeps phones on the local network out
+//!   until that port is let in.
 //! - `POST /api/phones/invite` — a one-time invite, and its QR code.
 //! - `DELETE /api/phones/:id` — unpair: it sends no more; what it sent stays.
 
@@ -91,6 +94,38 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/phones/:id", delete(unpair))
 }
 
+/// The firewall on this computer known to drop what it did not ask for,
+/// if one is on: a phone on the local network reaches the library only once
+/// the hub's port is let in. Only ufw is told apart, by its setting, which
+/// anyone can read; macOS and Windows ask the owner themselves the first
+/// time the library listens.
+pub fn firewall() -> Option<&'static str> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let conf = std::fs::read_to_string("/etc/ufw/ufw.conf").ok()?;
+    // Its policy for what comes in: drop, unless set to accept.
+    let policy = std::fs::read_to_string("/etc/default/ufw").unwrap_or_default();
+    let accepts = setting(&policy, "DEFAULT_INPUT_POLICY").is_some_and(|v| v == "ACCEPT");
+    (setting(&conf, "ENABLED") == Some("yes") && !accepts).then_some("ufw")
+}
+
+/// `name`'s value in a shell-style settings file, unquoted.
+fn setting<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    // The last one counts, as in the shell.
+    text.lines()
+        .rev()
+        .map(str::trim)
+        .filter(|l| !l.starts_with('#'))
+        .find_map(|l| l.strip_prefix(name)?.strip_prefix('='))
+        .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\''))
+}
+
+/// What to run to let phones in through `firewall` on `port`.
+pub fn let_in(firewall: &str, port: u16) -> Option<String> {
+    (firewall == "ufw").then(|| format!("sudo ufw allow {port}/udp comment Tessera"))
+}
+
 fn phone_json(p: &Phone) -> Value {
     json!({
         "id": p.id.0,
@@ -107,9 +142,15 @@ async fn list(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
     let phones = blocking(move || store.phones()).await?;
     let reachable = st.phones.get().is_some() && st.hub.get().is_some();
+    let port = st.hub.get().and_then(|h| h.port());
+    let firewall = firewall();
+    let let_in = firewall.zip(port).and_then(|(f, p)| let_in(f, p));
     Ok(Json(json!({
         "phones": phones.iter().map(phone_json).collect::<Vec<_>>(),
         "reachable": reachable,
+        "port": port,
+        "firewall": firewall,
+        "let_in": let_in,
     })))
 }
 
@@ -144,4 +185,30 @@ async fn unpair(State(st): State<AppState>, UrlPath(id): UrlPath<i64>) -> ApiRes
         return Err(ShareApiError::NotFound("no such phone".into()));
     }
     Ok(Json(json!({ "unpaired": id })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ufw_settings_are_read() {
+        let on = |t| setting(t, "ENABLED") == Some("yes");
+        assert!(on("# ufw.conf\nENABLED=yes\nLOGLEVEL=low\n"));
+        assert!(on("ENABLED=\"yes\"\n"));
+        assert!(!on("ENABLED=no\n"));
+        assert!(!on("#ENABLED=yes\n"));
+        assert!(!on(""));
+        assert!(!on("ENABLED_FOR=yes\n"));
+        assert!(on("ENABLED=no\nENABLED=yes\n"));
+        assert_eq!(
+            setting("DEFAULT_INPUT_POLICY=\"DROP\"\n", "DEFAULT_INPUT_POLICY"),
+            Some("DROP")
+        );
+        assert_eq!(
+            let_in("ufw", 57229).as_deref(),
+            Some("sudo ufw allow 57229/udp comment Tessera")
+        );
+        assert_eq!(let_in("other", 57229), None);
+    }
 }
