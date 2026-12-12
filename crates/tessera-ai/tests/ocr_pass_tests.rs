@@ -87,11 +87,11 @@ fn user_chosen_tiers_are_never_overridden() {
         store.get_photo(chosen).unwrap().unwrap().sensitivity_tier,
         SensitivityTier::PublicIsh
     );
-    // The text itself is still indexed — tiering and indexing are separate.
+    // The text itself is still indexed: tiering and indexing are separate.
     assert_eq!(store.search("BANK", 10).unwrap(), vec![chosen]);
 }
 
-/// The owner said a passport scan is not sensitive — set back to the
+/// The owner said a passport scan is not sensitive: set back to the
 /// default tier, which is the one tier passes promote. Their word is on the
 /// record, so a re-read of the photo (a new text reader, a new decoder)
 /// leaves it as they said.
@@ -137,7 +137,7 @@ fn the_owners_not_sensitive_holds_against_a_reread() {
 /// A reader that returns one real frame's recognised text, verbatim.
 ///
 /// The lines and their boxes are what `ocrs` actually produced for a pole
-/// photograph in Gallatin County, Illinois — including the stray "M" between
+/// photograph in Gallatin County, Illinois, including the stray "M" between
 /// the town and the county, and the bar from the map inset that sits closer
 /// to the county line in reading order than the town does.
 struct StampedFrame;
@@ -177,7 +177,7 @@ impl tessera_ai::ocr::OcrReader for StampedFrame {
 /// The place comes off the face of the photo, and says so.
 ///
 /// The bundled geocoder knows cities of 15,000 and up and will not name a
-/// place more than 50 km away, so for a village like this it names nothing —
+/// place more than 50 km away, so for a village like this it names nothing,
 /// while the photo has been carrying the address in the corner all along.
 #[test]
 fn the_pass_takes_the_place_from_the_address_burnt_into_the_frame() {
@@ -252,7 +252,7 @@ fn read_off(store: &SqliteStore, photo: PhotoId, town: &str, county: &str, lon: 
         .unwrap();
 }
 
-/// A misread town is outvoted by the photos taken around it — and only by
+/// A misread town is outvoted by the photos taken around it, and only by
 /// them: the reading is kept, a vaulted photo neither votes nor is re-filed,
 /// and running it again changes nothing.
 #[test]

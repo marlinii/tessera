@@ -1,7 +1,7 @@
 //! Search by meaning without a picture model: over what the library
 //! already knows of each photo, in words.
 //!
-//! A service brain cannot put pictures and words in one space — no
+//! A service brain cannot put pictures and words in one space: no
 //! provider's API does. What nearly all of them do offer is an embedding
 //! for *text*. So for an owner whose brains are services, search by
 //! meaning works on each photo's **portrait in words**: its description,
@@ -10,7 +10,7 @@
 //!
 //! It is only as good as the words: a photo nothing has described is found
 //! by its place and date alone. And what is sent to the service is those
-//! words — not the picture — which the owner is told before it is.
+//! words (not the picture), which the owner is told before it is.
 
 use tessera_core::{
     CaptionStore, Error, OcrStore, Photo, PhotoId, PhotoStore, Result, TagStore, VectorStore,
@@ -19,7 +19,7 @@ use tessera_core::{
 use crate::semantic::EmbedReport;
 use crate::service::Service;
 
-/// Turns text into a vector. Its id starts with `text:` — that prefix is
+/// Turns text into a vector. Its id starts with `text:`: that prefix is
 /// how the store knows a vector was made from words, and drops it when a
 /// photo's words change.
 pub trait TextEmbedder: Send + Sync {
@@ -177,13 +177,13 @@ where
     }
 
     /// Call `before` with each photo just before its words are handed to
-    /// the embedder — for a brain off this computer, the moment they leave.
+    /// the embedder: for a brain off this computer, the moment they leave.
     pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
         self.before = Some(before);
         self
     }
 
-    /// Embed up to `batch` photos whose words have no vector yet — new
+    /// Embed up to `batch` photos whose words have no vector yet: new
     /// photos, and photos whose words changed since.
     pub fn index_pending_report(&self, batch: usize) -> Result<EmbedReport> {
         let model = self.embedder.model_id();

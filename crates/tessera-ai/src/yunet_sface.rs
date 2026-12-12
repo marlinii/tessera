@@ -1,15 +1,15 @@
-//! The real face pass (spec §6 Pass 2, Design Law 7 — **on by default**,
+//! The real face pass (spec §6 Pass 2, Design Law 7: **on by default**,
 //! until the owner turns faces off): YuNet finds faces, SFace turns each into
 //! an identity vector.
 //!
-//! Both come from the OpenCV model zoo and are licensed for any use — YuNet
-//! (2023mar) under MIT, SFace (2021dec) under Apache-2.0 — which is why they
+//! Both come from the OpenCV model zoo and are licensed for any use: YuNet
+//! (2023mar) under MIT, SFace (2021dec) under Apache-2.0, which is why they
 //! were chosen over the InsightFace models, whose weights are for
 //! non-commercial use only. They run as ONNX on the pure-Rust rten runtime,
 //! CPU-only, with no system libraries.
 //!
 //! The files (~39 MB) download on first use from the zoo, are checked against
-//! pinned SHA-256 digests — a different file is refused, not used — and are
+//! pinned SHA-256 digests (a different file is refused, not used), and are
 //! cached in `$XDG_CACHE_HOME/tessera/models` (or `~/.cache/…`).
 //! `TESSERA_MODEL_DIR` points at a folder that already holds them, for a
 //! machine that should never fetch anything.
@@ -58,13 +58,13 @@ const NMS_IOU: f32 = 0.3;
 /// Faces narrower than this many pixels in the photo are skipped: too few
 /// pixels make a vector that matches everyone a little.
 const MIN_FACE_PX: f32 = 36.0;
-/// At most this many faces a photo — a crowd is not a set of people.
+/// At most this many faces a photo: a crowd is not a set of people.
 const MAX_FACES: usize = 40;
 /// When a face joins a person. SFace's own pair threshold is 0.363, but it
 /// was measured on strangers, and a family library is full of relatives:
 /// on public-domain White House photos the highest scores between two
 /// different people were 0.43 (mother and daughter) and 0.42 (sisters),
-/// while one man across six photos scored 0.69–0.83 — and turned three
+/// while one man across six photos scored 0.69–0.83, and turned three
 /// quarters away, 0.36–0.43. Set above the relatives, an angled shot may
 /// start a second cluster of someone, which naming both alike settles;
 /// set below them, a daughter is filed as her mother, which nothing
@@ -175,7 +175,7 @@ fn suppress(mut found: Vec<Detection>) -> Vec<Detection> {
 }
 
 /// The similarity transform (scale, rotation, shift) that best carries the
-/// five landmarks onto the template, by least squares — returned as its
+/// five landmarks onto the template, by least squares, returned as its
 /// inverse, from crop pixels back to photo pixels, which is what sampling
 /// needs: `photo = [a b; -b a] · (crop − crop_mean) + photo_mean`.
 fn crop_to_photo(landmarks: &[[f32; 2]; 5]) -> ([f32; 2], [f32; 2], f32, f32) {
@@ -249,7 +249,7 @@ impl std::fmt::Debug for YunetSfaceDetector {
 }
 
 impl YunetSfaceDetector {
-    /// Whether both models are already on this computer — on disk only.
+    /// Whether both models are already on this computer: on disk only.
     pub fn present() -> bool {
         let Ok(dir) = cache_dir() else {
             return false;
@@ -257,7 +257,7 @@ impl YunetSfaceDetector {
         [&YUNET, &SFACE].iter().all(|m| dir.join(m.name).exists())
     }
 
-    /// Load both models — downloading and verifying them on first use.
+    /// Load both models: downloading and verifying them on first use.
     pub fn load() -> Result<Self> {
         let yunet = Model::load(model_bytes(&YUNET)?).map_err(model_error)?;
         let sface_raw = model_bytes(&SFACE)?;
@@ -280,7 +280,7 @@ impl YunetSfaceDetector {
             ((h as f32 * scale).round() as u32).clamp(1, FRAME as u32),
         );
         let small = image::imageops::resize(rgb, sw, sh, image::imageops::FilterType::Triangle);
-        // NCHW, BGR, raw 0–255 — what OpenCV's blobFromImage hands YuNet.
+        // NCHW, BGR, raw 0–255: what OpenCV's blobFromImage hands YuNet.
         let mut input = NdTensor::<f32, 4>::zeros([1, 3, FRAME, FRAME]);
         for (x, y, Rgb(p)) in small.enumerate_pixels() {
             let (x, y) = (x as usize, y as usize);
@@ -352,7 +352,7 @@ impl YunetSfaceDetector {
     /// A face's identity vector: align it onto SFace's template, then embed.
     fn embed(&self, rgb: &RgbImage, face: &Detection) -> Result<Vec<f32>> {
         let (md, ms, a, b) = crop_to_photo(&face.landmarks);
-        // NCHW, RGB, raw 0–255 — FaceRecognizerSF swaps BGR to RGB itself.
+        // NCHW, RGB, raw 0–255: FaceRecognizerSF swaps BGR to RGB itself.
         let mut input = NdTensor::<f32, 4>::zeros([1, 3, 112, 112]);
         for y in 0..112 {
             for x in 0..112 {
@@ -430,7 +430,7 @@ mod tests {
     #[test]
     fn a_face_twice_the_size_and_shifted_samples_back_to_it() {
         // Landmarks at 2× the template, moved by (100, 50): crop pixel
-        // (56, 72) — the nose — lands on the photo's nose.
+        // (56, 72), the nose, lands on the photo's nose.
         let mut pts = TEMPLATE;
         for p in &mut pts {
             p[0] = p[0] * 2.0 + 100.0;

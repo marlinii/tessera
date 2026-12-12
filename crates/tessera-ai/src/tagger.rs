@@ -1,11 +1,11 @@
 //! Real object tagging over the embedder Tessera already ships (spec §6
-//! Pass 2 — "object & scene detection").
+//! Pass 2: "object & scene detection").
 //!
 //! The spec names a YOLO-class detector, and the [`ObjectDetector`] seam
 //! still takes one. This is the provider that makes the pass *real today*:
 //! a CLIP-class embedder can already put an image and a phrase in the same
 //! space, so "is there a ladder in this photo" is a comparison against a
-//! phrase rather than a model we don't have. It costs no extra weights — the
+//! phrase rather than a model we don't have. It costs no extra weights: the
 //! same embedder that powers semantic search does the work.
 //!
 //! What it is not: a detector. There are no boxes and no counts, and a photo
@@ -15,9 +15,9 @@
 //!
 //! **Zero-shot ranking always has a winner**, which is the trap here: asked
 //! to choose from a list, the model picks the closest label even for a photo
-//! of nothing in particular. Two floors keep that in check — a label must win
+//! of nothing in particular. Two floors keep that in check (a label must win
 //! a meaningful share of the probability mass *and* clear an absolute
-//! similarity bar — because a library full of confidently wrong tags is worse
+//! similarity bar), because a library full of confidently wrong tags is worse
 //! than one with fewer tags (precision over delight).
 
 use std::path::Path;
@@ -37,13 +37,13 @@ const PROMPT: &str = "a photo of";
 ///
 /// Calibrated against real photographs rather than guessed: at 6% a
 /// still-water shot correctly tagged "lake" and "ocean" also picked up
-/// "boat" — with no boat in it — and an illustrated landscape correctly
+/// "boat" (with no boat in it), and an illustrated landscape correctly
 /// tagged "farmland" also picked up "desert". Both of those fall away here,
 /// and nothing correct did.
 const MIN_PROBABILITY: f32 = 0.10;
 
-/// Absolute cosine floor. Softmax is relative — it will happily hand 90% to
-/// the least-bad option — so a label also has to actually resemble the frame.
+/// Absolute cosine floor. Softmax is relative (it will happily hand 90% to
+/// the least-bad option), so a label also has to actually resemble the frame.
 const MIN_SIMILARITY: f32 = 0.20;
 
 /// CLIP's trained logit scale; the temperature its probabilities assume.
@@ -53,7 +53,7 @@ const LOGIT_SCALE: f32 = 100.0;
 const MAX_LABELS: usize = 5;
 
 /// The default vocabulary: everyday subjects, plus the field-work terms the
-/// launch vertical lives on (spec §17 — Pure-Link job-site photos).
+/// launch vertical lives on (spec §17: Pure-Link job-site photos).
 ///
 /// Closed by design. An open-ended tagger invents vocabulary the owner never
 /// searches for; this list is what a person would actually type.
@@ -75,7 +75,7 @@ pub const DEFAULT_VOCABULARY: &[&str] = &[
     "a rabbit",
     "a squirrel",
     "a small wild animal",
-    // Utility and field work — the Pure-Link dogfood
+    // Utility and field work: the Pure-Link dogfood
     "a utility pole",
     "power lines",
     "an electrical transformer",

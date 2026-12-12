@@ -30,7 +30,7 @@ impl Lib {
         }
     }
 
-    /// A photo filed under a particular name — the crew's, not the camera's.
+    /// A photo filed under a particular name: the crew's, not the camera's.
     fn add_named(&mut self, taken: Option<i64>, place: Option<&str>, name: &str) -> PhotoId {
         let seed = self.next_seed;
         self.next_seed += 1;
@@ -339,7 +339,7 @@ fn corrections_rename_places_and_retitle_events_across_rebuilds() {
 
 #[test]
 fn a_placeholder_captioner_does_not_get_to_describe_someones_life() {
-    // Without a real VLM loaded, captions are stand-ins — the mock one names
+    // Without a real VLM loaded, captions are stand-ins: the mock one names
     // the dominant colour. Summarising a month as "often in frame: solid,
     // gray" dresses a placeholder up as an observation, which is exactly what
     // a real library produced before this rule existed.
@@ -442,7 +442,7 @@ fn a_pole_photographed_on_three_visits_is_one_asset() {
     let labels: Vec<&str> = assets.iter().map(|e| e.label.as_str()).collect();
     assert_eq!(labels, vec!["index 118", "index 4471"]);
 
-    // Three visits, one asset, three photos — however it was spelled.
+    // Three visits, one asset, three photos: however it was spelled.
     let pole = assets.iter().find(|e| e.label == "index 4471").unwrap();
     assert_eq!(lib.store.entity_photos(pole.id).unwrap().len(), 3);
     let other = assets.iter().find(|e| e.label == "index 118").unwrap();
@@ -555,7 +555,7 @@ fn renaming_an_asset_pours_it_into_the_one_it_should_have_been() {
         2
     );
 
-    // One sentence — "that one is 4471 too" — is a rename and a merge at once.
+    // One sentence ("that one is 4471 too") is a rename and a merge at once.
     lib.store
         .record_correction(
             "asset:index 4477",
@@ -596,7 +596,7 @@ fn a_library_with_no_identifiers_grows_no_assets() {
 #[test]
 fn the_two_halves_of_a_job_find_each_other_through_the_file_name() {
     // A crew photographs a pole before the work and after it, and files both
-    // under the ticket. Nothing in the pixels says they are the same job —
+    // under the ticket. Nothing in the pixels says they are the same job:
     // the capture app burns in an index number, and on a real library the two
     // frames came back with different ones, or with none.
     use tessera_core::{NewOcrRegion, OcrStore};

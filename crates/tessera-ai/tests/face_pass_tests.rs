@@ -116,7 +116,7 @@ fn a_new_detector_finds_the_same_people_again() {
     while pass.index_pending(1).unwrap().taken > 0 {}
 
     // Al is still Al: the same cluster, key and photos, and the face the
-    // owner confirmed is still confirmed — the same row as before.
+    // owner confirmed is still confirmed, the same row as before.
     let named = store.named_people().unwrap();
     assert_eq!(named.len(), 1);
     assert_eq!(

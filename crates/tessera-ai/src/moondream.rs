@@ -1,4 +1,4 @@
-//! A real VLM captioner — quantized Moondream 2 via pure-Rust `candle`.
+//! A real VLM captioner: quantized Moondream 2 via pure-Rust `candle`.
 //!
 //! Moondream is the spec's CPU-capable floor for the VLM pass (§6 Pass 3): a
 //! SigLIP-class vision encoder feeding a Phi-2 text decoder, here in q4_0 GGUF
@@ -45,7 +45,7 @@ pub struct MoondreamCaptioner {
     model: Mutex<Model>,
     tokenizer: Tokenizer,
     device: Device,
-    /// `<|endoftext|>` — used both as the BOS marker and the stop token.
+    /// `<|endoftext|>`: used both as the BOS marker and the stop token.
     special_token: u32,
 }
 
@@ -61,7 +61,7 @@ impl MoondreamCaptioner {
     /// Download (cached) the quantized weights + tokenizer from Hugging Face.
     ///
     /// Each file checked against its fingerprint.
-    /// Whether the model is already on this computer — on disk only.
+    /// Whether the model is already on this computer: on disk only.
     pub fn present() -> bool {
         let repo = hf_hub::Cache::from_env().model(HF_REPO.to_string());
         repo.get("model-q4_0.gguf").is_some() && repo.get("tokenizer.json").is_some()
@@ -69,7 +69,7 @@ impl MoondreamCaptioner {
 
     pub fn load() -> Result<Self> {
         let api = hf_hub::api::sync::Api::new().map_err(vlm_err)?;
-        // The cached copy when there is one — so a library starts offline —
+        // The cached copy when there is one (so a library starts offline),
         // and either way only the pinned files: a changed upstream file is
         // refused, never run.
         let repo = api.model(HF_REPO.to_string());

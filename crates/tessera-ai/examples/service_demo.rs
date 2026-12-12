@@ -5,7 +5,7 @@
 //! An API key, if the service needs one, is read from `TESSERA_SERVICE_KEY`.
 //!
 //! A service that runs off this computer is only asked anything with
-//! `--send-off-this-computer` — the same rule the library keeps.
+//! `--send-off-this-computer`: the same rule the library keeps.
 
 use std::path::Path;
 use std::sync::Arc;

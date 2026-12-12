@@ -53,18 +53,18 @@ impl std::fmt::Debug for ClipEmbedder {
 }
 
 impl ClipEmbedder {
-    /// Whether the model is already on this computer — looked for on disk
+    /// Whether the model is already on this computer: looked for on disk
     /// only, never fetched.
     pub fn present() -> bool {
         let repo = hf_hub::Cache::from_env().model(HF_REPO.to_string());
         repo.get("pytorch_model.bin").is_some() && repo.get("tokenizer.json").is_some()
     }
 
-    /// Download (cached) the weights + tokenizer from Hugging Face — each
-    /// file checked against its fingerprint — and load them.
+    /// Download (cached) the weights + tokenizer from Hugging Face (each
+    /// file checked against its fingerprint), and load them.
     pub fn load() -> Result<Self> {
         let api = hf_hub::api::sync::Api::new().map_err(clip_err)?;
-        // The cached copy when there is one — so a library starts offline —
+        // The cached copy when there is one (so a library starts offline),
         // and either way only the pinned files: a changed upstream file is
         // refused, never run.
         let repo = api.model(HF_REPO.to_string());

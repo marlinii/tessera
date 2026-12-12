@@ -1,18 +1,18 @@
-//! The appearance pass (spec §6 Pass 2 — deep scan): aesthetic scoring,
+//! The appearance pass (spec §6 Pass 2: deep scan): aesthetic scoring,
 //! dominant colors, and screenshot/document classification.
 //!
-//! Everything here is arithmetic over pixels — no model weights, no
-//! downloads — but it lives in `tessera-ai` because it is Pass 2 enrichment
+//! Everything here is arithmetic over pixels (no model weights, no
+//! downloads), but it lives in `tessera-ai` because it is Pass 2 enrichment
 //! (the Pro tier), keeping `core`/`index`/`store` free of it. The
 //! [`AppearanceAnalyzer`] seam is still a seam: a learned aesthetic scorer
 //! (NIMA-class) can replace [`PixelAnalyzer`] later and re-run the pass by
 //! bumping `pass_version`, with no re-ingest.
 //!
 //! Three things fall out of the pass:
-//! - **Highlights** — `aesthetic` ranks a photo the owner would actually show.
-//! - **Color search** — dominant colors are stored by name and folded into
+//! - **Highlights**: `aesthetic` ranks a photo the owner would actually show.
+//! - **Color search**: dominant colors are stored by name and folded into
 //!   FTS, so "the red truck" is a keyword query with zero AI in the path.
-//! - **Sensitivity auto-tiering** (spec §9.1) — documents, and screenshots
+//! - **Sensitivity auto-tiering** (spec §9.1): documents, and screenshots
 //!   dense enough to be conversations, are promoted `personal → sensitive`.
 
 use std::collections::HashMap;
@@ -47,8 +47,8 @@ const DOCUMENT_REGION_COUNT: usize = 8;
 /// …and this many characters with them.
 ///
 /// Region count alone is not density. Measured against a real field library,
-/// photos carrying a burnt-in overlay — address, timestamp, coordinates, and a
-/// map inset full of street labels — cleared eight regions easily, and a
+/// photos carrying a burnt-in overlay (address, timestamp, coordinates, and a
+/// map inset full of street labels) cleared eight regions easily, and a
 /// bright sky cleared the paper test, so ordinary outdoor photographs were
 /// being called documents and tiered `sensitive` for it.
 const DOCUMENT_CHARS: usize = 400;
@@ -61,7 +61,7 @@ const PAPER_FRACTION: f32 = 0.5;
 /// synthetic. Interface chrome is painted in exactly repeated fills, which
 /// puts a real capture near 1.0; measured against real photographs (including
 /// smooth skies and heavy JPEG smoothing) the worst offender reached 0.59, so
-/// this bar leaves photographs alone — the error that matters, since calling
+/// this bar leaves photographs alone: the error that matters, since calling
 /// a photograph a screenshot takes it out of the owner's highlights.
 const FLATNESS_SCREENSHOT: f32 = 0.9;
 
@@ -70,8 +70,8 @@ const FLATNESS_SCREENSHOT: f32 = 0.9;
 ///
 /// Two deliberate restrictions, both learned from real files:
 /// - Desktop resolutions are absent. `1920×1080`, `2560×1440` and `3840×2160`
-///   are the standard sizes photographs get exported and downloaded at — every
-///   wallpaper on this machine is one — so they say nothing about origin.
+///   are the standard sizes photographs get exported and downloaded at (every
+///   wallpaper on this machine is one), so they say nothing about origin.
 /// - Portrait only, because a landscape match is the same mistake wearing a
 ///   rotation: `1920×1080` is exactly `1080×1920` reversed. A landscape phone
 ///   screenshot has to earn the label on flatness instead.
@@ -99,7 +99,7 @@ const SCREEN_SIZES: &[(u32, u32)] = &[
 pub struct PhotoSignals {
     /// How many text regions the OCR pass found.
     pub ocr_regions: usize,
-    /// How many characters those regions hold — the difference between a page
+    /// How many characters those regions hold: the difference between a page
     /// of text and a photograph with a caption burnt into the corner.
     pub ocr_chars: usize,
     /// Whether EXIF carries camera fields (make, model, exposure, lens).
@@ -107,7 +107,7 @@ pub struct PhotoSignals {
     /// The original's size, when the pixels being analyzed are a reduced copy.
     ///
     /// Without this a thumbnail looks like a small image, and a 12-megapixel
-    /// photograph would be scored as if it were a saved web thumbnail — and a
+    /// photograph would be scored as if it were a saved web thumbnail, and a
     /// phone screenshot would stop matching the screen sizes that identify it.
     pub dimensions: Option<(u32, u32)>,
     /// Focus and exposure as measured at ingest, from the original pixels.
@@ -124,7 +124,7 @@ pub struct PhotoSignals {
 /// The default implementation is [`PixelAnalyzer`]; a learned scorer is the
 /// obvious swap (spec §12).
 pub trait AppearanceAnalyzer {
-    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
     /// Required, and deliberately not defaulted: the library redoes a pass
     /// whose provider changed, which only works if every provider says who it
@@ -238,7 +238,7 @@ fn classify(width: u32, height: u32, color: &ColorStats, signals: PhotoSignals) 
 ///
 /// Documents always: IDs, statements, prescriptions and forms are exactly
 /// the category the spec names. Screenshots only when they carry enough text
-/// to be a conversation — a screenshotted meme is not sensitive, and
+/// to be a conversation: a screenshotted meme is not sensitive, and
 /// over-promoting would train the owner to ignore the tier.
 pub fn looks_sensitive(kind: MediaKind, ocr_regions: usize) -> bool {
     match kind {
@@ -390,7 +390,7 @@ fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (f32, f32, f32) {
 }
 
 /// The color vocabulary: the word a person would use, which is also the word
-/// they would type into search. Deliberately small — "teal" is findable,
+/// they would type into search. Deliberately small: "teal" is findable,
 /// "medium aquamarine" is not.
 fn color_name(hue: f32, sat: f32, val: f32) -> &'static str {
     if val < 0.15 {
@@ -405,7 +405,7 @@ fn color_name(hue: f32, sat: f32, val: f32) -> &'static str {
             "black"
         };
     }
-    // Warm hues go muddy (brown) when dark, and pale (beige) when washed out —
+    // Warm hues go muddy (brown) when dark, and pale (beige) when washed out:
     // skin, sand, wood and walls all land here, and calling them "orange"
     // would make color search useless.
     if (15.0..60.0).contains(&hue) {
@@ -452,7 +452,7 @@ pub struct AppearanceReport {
     /// The scheduler needs this and nothing else to know whether there is
     /// work left: a run that took fewer than it asked for has emptied the
     /// queue. Counting the backlog instead cost 97 ms a time, twelve times a
-    /// batch, at fifty thousand photos — more than the work it was pacing.
+    /// batch, at fifty thousand photos: more than the work it was pacing.
     pub taken: u64,
     /// Photos analyzed.
     pub analyzed: u64,
@@ -501,7 +501,7 @@ where
     /// agrees on colourfulness within 0.015.
     ///
     /// What it buys, measured on 120 real 12-megapixel field photos: 17.0
-    /// seconds of work becomes 0.30 — 57× — because the decode was all of
+    /// seconds of work becomes 0.30 (57×), because the decode was all of
     /// it.
     pub fn with_thumbnails(mut self, cache: &'a tessera_index::ThumbnailCache) -> Self {
         self.thumbnails = Some(cache);
@@ -598,7 +598,7 @@ where
             on_photo(id, &appearance);
 
             // Auto-tiering only ever promotes the default tier; a tier the
-            // user chose (or a vault) is never touched — nor one they set
+            // user chose (or a vault) is never touched, nor one they set
             // back to the default themselves.
             if photo.sensitivity_tier == SensitivityTier::Personal
                 && looks_sensitive(appearance.kind, ocr_regions)
@@ -693,7 +693,7 @@ mod tests {
 
     #[test]
     fn photo_with_camera_exif_is_never_a_screenshot() {
-        // Flat pixels *and* phone-screen dimensions — but a camera took it.
+        // Flat pixels *and* phone-screen dimensions, but a camera took it.
         let flat = solid(1080, 1920, [90, 140, 200]);
         let with_camera = analyze(
             &flat,
@@ -727,7 +727,7 @@ mod tests {
     }
 
     /// Regression: a smooth, softly-lit photograph exported at a standard
-    /// desktop resolution — exactly what a wallpaper or a shared download
+    /// desktop resolution, exactly what a wallpaper or a shared download
     /// looks like. Real images of this shape were read as screenshots when
     /// desktop sizes counted as evidence and the flatness bar sat at 0.55.
     #[test]

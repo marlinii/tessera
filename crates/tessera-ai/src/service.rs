@@ -2,19 +2,19 @@
 //!
 //! Two dialects cover nearly every server there is:
 //!
-//! - **OpenAI-compatible** `POST {endpoint}/chat/completions` — OpenAI
+//! - **OpenAI-compatible** `POST {endpoint}/chat/completions`: OpenAI
 //!   itself, and llama.cpp's `llama-server`, LM Studio, Ollama, vLLM and
 //!   most hosted model APIs.
 //! - **Anthropic** `POST {endpoint}/v1/messages`.
 //!
 //! What is sent is a picture and a question, and nothing else: the photo is
 //! decoded, shrunk to [`LONG_SIDE`] and encoded again as a fresh JPEG, so
-//! no EXIF travels — no location, no time, no camera, no file name. What is
+//! no EXIF travels: no location, no time, no camera, no file name. What is
 //! *in* the picture travels; the owner was told so before any of this ran.
 //!
 //! Where a server really runs is found out, not assumed: see [`locate`].
 //!
-//! An **Ollama** server — on this computer, or ollama.com itself — is also
+//! An **Ollama** server (on this computer, or ollama.com itself) is also
 //! asked about its model ([`ollama_model`]): whether it sees pictures,
 //! makes embeddings or thinks, and whether Ollama has retired it. A model
 //! that cannot see is never handed a photo to describe, a thinking model is
@@ -45,12 +45,12 @@ use crate::ocr::OcrReader;
 pub const LONG_SIDE: u32 = 1568;
 /// A local model on a CPU can take minutes over one photo.
 const TIMEOUT: Duration = Duration::from_secs(600);
-/// After a failure — a wrong key, a server that is off — wait this long
+/// After a failure (a wrong key, a server that is off) wait this long
 /// before asking again, rather than asking every few seconds forever.
 const BACK_OFF: Duration = Duration::from_secs(60);
 /// A busy service (429, 503) is asked again this many times, waiting as
-/// long as it says — Ollama Cloud, for one, runs only so many requests at
-/// once on a plan — before the failure holds the service back.
+/// long as it says (Ollama Cloud, for one, runs only so many requests at
+/// once on a plan) before the failure holds the service back.
 const RETRIES: u32 = 3;
 /// The longest wait for a busy service before trying again.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -77,7 +77,7 @@ pub struct Service {
     app: Option<(crate::apps::App, std::path::PathBuf, std::path::PathBuf)>,
     id: String,
     trouble: Mutex<Option<(Instant, String)>>,
-    /// What an Ollama server said about the model, and when it was asked —
+    /// What an Ollama server said about the model, and when it was asked:
     /// asked again after [`BACK_OFF`] while there is no answer.
     ollama: Mutex<Option<(Instant, Option<OllamaModel>)>>,
 }
@@ -160,7 +160,7 @@ impl Service {
         }
     }
 
-    /// The name its results are recorded under — model and host, so that
+    /// The name its results are recorded under: model and host, so that
     /// changing either redoes the work.
     pub fn id(&self) -> &str {
         &self.id
@@ -175,7 +175,7 @@ impl Service {
             .map(|(_, why)| why.clone())
     }
 
-    /// Stop holding the last failure against the service — for trying it
+    /// Stop holding the last failure against the service: for trying it
     /// a second way straight after the first.
     pub fn forgive(&self) {
         *self.trouble.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -213,7 +213,7 @@ impl Service {
         result
     }
 
-    /// The vector a service's embedding model gives `text` — what search
+    /// The vector a service's embedding model gives `text`: what search
     /// by meaning runs on when the brain is a service (see `words`).
     pub fn embed(&self, text: &str) -> Result<Vec<f32>> {
         if let Some(why) = self.problem() {
@@ -258,7 +258,7 @@ impl Service {
     }
 
     /// Sign in: ask the service which models this key may use. Sends the
-    /// key and nothing else — no picture, nothing of the library.
+    /// key and nothing else: no picture, nothing of the library.
     ///
     /// Also says whether the key was really checked. Several providers
     /// show their list of models to anyone, so getting the list proves
@@ -359,7 +359,7 @@ impl Service {
         Ok(models)
     }
 
-    /// Check that the service answers and can see a picture — with a
+    /// Check that the service answers and can see a picture: with a
     /// picture Tessera draws, never one of the owner's.
     pub fn test(&self) -> Result<String> {
         let image = DynamicImage::ImageRgb8(test_card());
@@ -579,7 +579,7 @@ pub enum Answer {
 }
 
 /// The picture as sent: no larger than [`LONG_SIDE`], a new JPEG made from
-/// the pixels alone — nothing of the original file's metadata.
+/// the pixels alone, nothing of the original file's metadata.
 pub fn picture(image: &DynamicImage) -> Vec<u8> {
     let rgb = image.to_rgb8();
     let (w, h) = rgb.dimensions();
@@ -627,7 +627,7 @@ fn without_thinking(text: &str) -> String {
 ///
 /// The address says some of it: this computer, the owner's own network,
 /// or the internet. But an address on this computer is not proof the
-/// photos stay here — Ollama answers on `localhost` for its cloud models
+/// photos stay here: Ollama answers on `localhost` for its cloud models
 /// and runs them on its own servers. When the server on this computer is
 /// Ollama, it is asked which its model is, and a model it runs elsewhere
 /// is placed where it runs.
@@ -729,7 +729,7 @@ pub struct OllamaModel {
     pub embeds: bool,
     /// It thinks before it answers.
     pub thinks: bool,
-    /// Ollama has retired it — in Ollama's words, which name what to use
+    /// Ollama has retired it: in Ollama's words, which name what to use
     /// instead.
     pub retired: Option<String>,
 }
@@ -779,9 +779,9 @@ impl OllamaModel {
     }
 }
 
-/// The root of the Ollama API behind an OpenAI-compatible endpoint — when
-/// the endpoint could be Ollama: ollama.com, or a server on this computer
-/// or this network. Nobody else is asked Ollama's questions.
+/// The root of the Ollama API behind an OpenAI-compatible endpoint, if
+/// the endpoint could be Ollama (ollama.com, or a server on this computer
+/// or this network). Nobody else is asked Ollama's questions.
 fn ollama_root(endpoint: &str) -> Option<url::Url> {
     let mut url = url::Url::parse(endpoint.trim()).ok()?;
     let host = url.host_str()?.to_ascii_lowercase();
@@ -913,7 +913,7 @@ impl OcrReader for ServiceReader {
     }
 }
 
-/// Tags, from a service — chosen from the same vocabulary the local tagger
+/// Tags, from a service: chosen from the same vocabulary the local tagger
 /// uses, so a library tagged by either reads the same, and a job site is a
 /// job site whoever looked at it.
 pub struct ServiceTagger {

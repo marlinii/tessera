@@ -16,8 +16,8 @@
 //!   the node where it wanted the value. Node names are optional in ONNX and
 //!   carry no meaning at run time, so they are dropped.
 //!
-//! Only the three levels on the way to a node are decoded — model → graph →
-//! node — and every other field is copied through byte for byte.
+//! Only the three levels on the way to a node are decoded (model → graph →
+//! node), and every other field is copied through byte for byte.
 
 /// One protobuf field: its number, wire type, and the raw bytes of its value
 /// (for length-delimited fields, the payload without the length prefix).

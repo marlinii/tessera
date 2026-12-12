@@ -1,15 +1,15 @@
-//! Studio (spec §11): making a new picture from one the library holds —
-//! restoring it, restyling it, giving it more room.
+//! Studio (spec §11): making a new picture from one the library holds by
+//! restoring it, restyling it, or giving it more room.
 //!
 //! The seam is [`Studio`]: a source image and an [`StudioOp`] in, a new
-//! image out, with one fact attached that nothing downstream may lose —
+//! image out, with one fact attached that nothing downstream may lose:
 //! **whether a trained model generated any of the pixels** ([`Made::generated`]).
 //! That fact decides how the result is labelled for ever after (Design
 //! Law 8): in the library, on the tile, and in the signed manifest inside
 //! the file.
 //!
 //! [`PixelStudio`] is the provider every build has. It is ordinary image
-//! arithmetic — levels, filters, a blurred surround — with no model and no
+//! arithmetic (levels, filters, a blurred surround) with no model and no
 //! weights, so what it makes is *edited*, never *generated*, and it says
 //! so. A generative provider (diffusion, behind a feature) fills the same
 //! seam and says the opposite.
@@ -26,7 +26,7 @@ use tessera_core::{Error, Result};
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum StudioOp {
-    /// Repair: bring back faded tones, take out a colour cast, sharpen —
+    /// Repair: bring back faded tones, take out a colour cast, sharpen,
     /// and, asked to, enlarge.
     Restore {
         /// Double the size as well (small pictures only).
@@ -46,7 +46,7 @@ pub enum StudioOp {
     },
 }
 
-/// The op names Studio answers to — what tells a Studio request from an
+/// The op names Studio answers to: what tells a Studio request from an
 /// ordinary edit in the same list.
 pub const STUDIO_OPS: [&str; 3] = ["restore", "stylize", "expand"];
 
@@ -109,13 +109,13 @@ pub struct Made {
     /// The new picture.
     pub image: RgbImage,
     /// Whether a trained model generated any of it. Decided by the
-    /// provider, per result — never assumed by a caller.
+    /// provider, per result, never assumed by a caller.
     pub generated: bool,
 }
 
 /// Makes new pictures from old ones.
 pub trait Studio: Send + Sync {
-    /// The provider's name — recorded with everything it makes.
+    /// The provider's name: recorded with everything it makes.
     fn name(&self) -> &str;
 
     /// Whether this provider uses a trained model at all: what the owner is
@@ -132,7 +132,7 @@ pub trait Studio: Send + Sync {
 /// Studio without a model: levels, filters and a blurred surround.
 ///
 /// Everything here is arithmetic on the pixels that are there. It cannot
-/// invent a face, a sky, or a detail that was not photographed — so its
+/// invent a face, a sky, or a detail that was not photographed, so its
 /// results are edits, and are labelled as edits.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PixelStudio;
@@ -287,7 +287,7 @@ fn stylize(mut rgb: RgbImage, style: &str) -> Result<RgbImage> {
         }
         "ink" => {
             // The old darkroom trick: the picture divided by a blurred copy
-            // of itself keeps only where it changes — its lines. Smoothed
+            // of itself keeps only where it changes: its lines. Smoothed
             // first, so leaves and grain do not each become a line.
             let long = rgb.width().max(rgb.height()) as f32;
             let gray: GrayImage =

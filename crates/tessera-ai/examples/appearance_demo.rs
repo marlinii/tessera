@@ -4,7 +4,7 @@
 //! cargo run --example appearance_demo -- photo.jpg screenshot.png …
 //! ```
 //!
-//! No model weights and no downloads — this is the Pass 2 pixel analyzer
+//! No model weights and no downloads: this is the Pass 2 pixel analyzer
 //! exactly as the daemon runs it, minus the store. Useful for sanity-checking
 //! classification and the color vocabulary against real files.
 
@@ -31,7 +31,7 @@ fn main() {
             }
         };
         // Standing in for the store: no OCR facts, no camera EXIF, so this
-        // leans entirely on the pixels — the hardest case for the classifier.
+        // leans entirely on the pixels, the hardest case for the classifier.
         let out = analyzer
             .analyze(Path::new(path), &image, PhotoSignals::default())
             .expect("analysis is infallible for a decoded image");

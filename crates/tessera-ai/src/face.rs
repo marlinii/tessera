@@ -1,5 +1,5 @@
 //! The face-detection provider seam, a deterministic mock, and the face pass
-//! (spec §6 Pass 2, Design Law 7 — **on by default**, until the owner turns
+//! (spec §6 Pass 2, Design Law 7: **on by default**, until the owner turns
 //! faces off; see `docs/faces.md`).
 //!
 //! The pass detects faces, stores identity embeddings, and groups them into
@@ -22,7 +22,7 @@ const CLUSTER_THRESHOLD: f32 = 0.6;
 /// per spec §12. **Off by default**: the daemon only runs this pass when the
 /// owner opted in and supplied a detector.
 pub trait FaceDetector {
-    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
     /// Required, and deliberately not defaulted: the library redoes a pass
     /// whose provider changed, which only works if every provider says who it
@@ -54,10 +54,10 @@ pub trait FaceDetector {
 /// A deterministic, weight-free detector that "finds" a face for every
 /// `(face-NAME)` segment in the file name (e.g. `party (face-al) (face-bo).jpg`
 /// → two faces). The same NAME always produces the same embedding, and
-/// different NAMEs produce near-orthogonal ones — so clustering behaves like
+/// different NAMEs produce near-orthogonal ones, so clustering behaves like
 /// it would over real identity vectors.
 ///
-/// This is **not** a real face model — it exists so the detect → store →
+/// This is **not** a real face model: it exists so the detect → store →
 /// cluster → label pipeline can be verified end-to-end without model
 /// downloads or biometric data.
 #[derive(Clone, Debug, Default)]
@@ -74,7 +74,7 @@ impl MockFaceDetector {
 fn identity_embedding(token: &str) -> Vec<f32> {
     // FNV-1a per dimension + a murmur-style finalizer: short tokens only
     // perturb FNV's low bits, so without the final mix every token maps to
-    // nearly the same high bits — and the same vector.
+    // nearly the same high bits, and the same vector.
     let mut v: Vec<f32> = (0..16u64)
         .map(|dim| {
             let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ dim.wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -133,7 +133,7 @@ pub struct FaceReport {
     /// The scheduler needs this and nothing else to know whether there is
     /// work left: a run that took fewer than it asked for has emptied the
     /// queue. Counting the backlog instead cost 97 ms a time, twelve times a
-    /// batch, at fifty thousand photos — more than the work it was pacing.
+    /// batch, at fifty thousand photos: more than the work it was pacing.
     pub taken: u64,
     /// Photos scanned (including those with no faces).
     pub scanned: u64,
@@ -203,8 +203,8 @@ where
     /// Assign every unclustered face to the nearest cluster centroid, or to a
     /// fresh cluster when nothing is close enough. Existing assignments (and
     /// with them, the owner's labels) are never disturbed, and a fresh
-    /// cluster is numbered above every number held — by an earlier face
-    /// waiting to be found again, a name or a key — so a stranger never
+    /// cluster is numbered above every number held (by an earlier face
+    /// waiting to be found again, a name or a key), so a stranger never
     /// takes the number of someone whose faces are not back yet.
     fn cluster_unassigned(&self) -> Result<u64> {
         let all = self.store.all_face_embeddings()?;

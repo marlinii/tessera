@@ -1,19 +1,19 @@
-//! Asset identifiers read out of a photo (spec §6 — "serial numbers and
+//! Asset identifiers read out of a photo (spec §6: "serial numbers and
 //! equipment tags", and the entity resolution of Pass 4).
 //!
 //! A field photo usually carries the identity of the thing it is a photo *of*:
 //! a pole tag, an index number stencilled on by the crew, a serial plate, a
 //! span number. Once that is a fact rather than a line of loose text, "every
 //! photo of pole 4471" stops being a search over prose and becomes a thing the
-//! library knows — one asset, however many visits.
+//! library knows: one asset, however many visits.
 //!
-//! **Only labelled identifiers count.** A number introduced by a word — "index
-//! number 333", "POLE 12" — is something a person wrote down; a bare
+//! **Only labelled identifiers count.** A number introduced by a word ("index
+//! number 333", "POLE 12") is something a person wrote down; a bare
 //! letters-and-digits token is only a token. That distinction was measured,
 //! not assumed. Against 831 real field photos, checked against the index the
 //! capture app had written into each filename, the labelled rule was 95%
 //! correct (435 right, 24 wrong); the bare-token rule produced 238 assets that
-//! do not exist — `AAAU4`, `AFIG10850`, `ASSEMBLY7`, `ASWO7211049` — misread
+//! do not exist (`AAAU4`, `AFIG10850`, `ASSEMBLY7`, `ASWO7211049`), misread
 //! foliage and map labels given identities and photo counts.
 //!
 //! So a tag with no label is not read. A library with hundreds of invented
@@ -24,7 +24,7 @@
 //!
 //! Exactly as much as the recognition behind it. On that same library the
 //! parser read one identifier per photo and never two, so nothing here is
-//! ambiguous — but 6% of the numbers were misread by the recogniser (a 213
+//! ambiguous, but 6% of the numbers were misread by the recogniser (a 213
 //! seen as a 273), and an asset assembled from them carries that error: a
 //! pole's photo set can contain a frame belonging to another pole. That is a
 //! property of reading numbers off photographs, not of this parser, and it is
@@ -61,7 +61,7 @@ const MAX_DIGITS: usize = 7;
 pub struct AssetId {
     /// What kind of thing it names: `index`, `pole`, `serial`, `tag`…
     pub kind: String,
-    /// The identifier itself, normalized — `"4471"`, `"TX-4471"`.
+    /// The identifier itself, normalized: `"4471"`, `"TX-4471"`.
     pub value: String,
 }
 
@@ -71,7 +71,7 @@ impl AssetId {
         format!("{} {}", self.kind, self.value)
     }
 
-    /// Read a label back into an identifier — the inverse of [`label`].
+    /// Read a label back into an identifier: the inverse of [`label`].
     ///
     /// This is how the owner's word gets in. A correction names an asset the
     /// way the interface shows it ("pole 4471"), and a bare name with no kind
@@ -100,7 +100,7 @@ impl AssetId {
 /// Names a camera gives a file: a counter, not an identity.
 ///
 /// `TC_01412`, `IMG_9107`, `DSC_0042`. Every photo gets a different one, so
-/// reading them as identifiers would give every photo its own private asset —
+/// reading them as identifiers would give every photo its own private asset:
 /// 940 of them in the real library, none of which name anything.
 /// A single letter is not on this list: `P-12345` is far more likely to be
 /// somebody's scheme than a Panasonic counter.
@@ -130,25 +130,25 @@ const CAMERA_COUNTERS: &[&str] = &[
 /// A filename is a different kind of evidence from recognized text, and a
 /// better one: nobody misread it. A crew filing `NJUNS-7005116_Pre.jpg` and
 /// `NJUNS-7005116_Post.jpg` has said, in the only place the capture app let
-/// them, that these two photographs are the same job before and after — and
+/// them, that these two photographs are the same job before and after, and
 /// until this existed the library put them on two different poles, or on none.
 ///
 /// What is refused matters as much as what is read. Measured against the real
 /// library (1,899 photos):
 ///
-/// * **Camera counters** — 940 photos named `TC_01412` and the like. A
+/// * **Camera counters**: 940 photos named `TC_01412` and the like. A
 ///   counter is unique per photo, so reading it would invent 940 assets.
-/// * **The capture app's own names** — `MAW_243_20260628_132305`, where the
+/// * **The capture app's own names**: `MAW_243_20260628_132305`, where the
 ///   identity is the index number and the rest is a timestamp. The overlay
 ///   burnt into those photos already carries it, read properly.
-/// * **Names with no number in them at all** — `scan`, `photo`, `front`.
+/// * **Names with no number in them at all**: `scan`, `photo`, `front`.
 ///
-/// What is left — 670 photos across ticket and work-order schemes — is named
+/// What is left (670 photos across ticket and work-order schemes) is named
 /// deliberately, by a person or by the system that issued the work.
 pub fn from_filename(file_name: &str) -> Option<AssetId> {
     let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
-    // A copy Tessera made of a photo is named after it — "… (edited)",
-    // "… (edited 2)" — and is a picture of the same thing: the name
+    // A copy Tessera made of a photo is named after it ("… (edited)",
+    // "… (edited 2)"), and is a picture of the same thing: the name
     // underneath is the one to read. Left on, the suffix turned the capture
     // app's own counter into a ticket nobody issued.
     let stem = strip_edited(stem);
@@ -207,7 +207,7 @@ fn strip_suffix_ci<'a>(stem: &'a str, words: &[&str]) -> Option<&'a str> {
     None
 }
 
-/// Trim a trailing `.1`, `-2`, `_03` — the "third photo of" marker.
+/// Trim a trailing `.1`, `-2`, `_03`: the "third photo of" marker.
 fn strip_sequence(stem: &str) -> &str {
     let trimmed = stem.trim_end_matches(|c: char| c.is_ascii_digit());
     if trimmed.len() == stem.len() || stem.len() - trimmed.len() > 2 {
@@ -240,7 +240,7 @@ fn is_camera_counter(value: &str) -> bool {
     );
     let prefix = prefix.trim_end_matches(['_', '-', ' ', '(', '[', '#']);
     // Separators count as part of the counter: a Pixel writes the date and
-    // the time as PXL_20260628_132305, and a browser writes download (3) —
+    // the time as PXL_20260628_132305, and a browser writes download (3),
     // both are still just counters.
     rest.chars()
         .all(|c| c.is_ascii_digit() || matches!(c, '_' | '-' | ')' | ']' | ' '))
@@ -299,7 +299,7 @@ pub fn identifiers(lines: &[String]) -> Vec<AssetId> {
 
 /// The value at the start of `text`, if it begins with one.
 ///
-/// Alphanumeric values are accepted here — `4471`, `TX-4471`, `4A-77B` —
+/// Alphanumeric values are accepted here (`4471`, `TX-4471`, `4A-77B`),
 /// which would be far too loose on its own. It is only safe because a label
 /// preceded it: something in the photo said this was a serial, a pole, an
 /// index. That word is the whole difference between reading an identifier and
@@ -378,7 +378,7 @@ mod tests {
         // something says what it names.
         assert!(labels(&["TX-4471"]).is_empty());
         assert!(labels(&["AFIG10850", "ASSEMBLY7", "AAAU4"]).is_empty());
-        // Labelled, the same code is read — the word is what makes it safe.
+        // Labelled, the same code is read: the word is what makes it safe.
         assert_eq!(labels(&["tag TX-4471"]), vec!["tag TX-4471"]);
         assert_eq!(labels(&["Serial 4A-77B"]), vec!["serial 4A-77B"]);
     }
@@ -463,7 +463,7 @@ mod tests {
         // The capture app's own name: the index is in the overlay, read from
         // the pixels, and the rest of this is a timestamp.
         assert_eq!(from_filename("MAW_243_20260628_132305.jpg"), None);
-        // Nor is Tessera's own copy of one — and a copy of a ticket's photo
+        // Nor is Tessera's own copy of one, and a copy of a ticket's photo
         // is a photo of the same ticket.
         assert_eq!(from_filename("MAW_243_20260628_132305 (edited).jpg"), None);
         assert_eq!(

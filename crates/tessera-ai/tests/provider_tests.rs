@@ -4,7 +4,7 @@
 //! stand-in reads every photo, finds nothing, and marks them read. The owner
 //! rebuilds with `--features ocr` and restarts. Without a record of who did
 //! the work, every photo still counts as read, and the library stays
-//! permanently, silently textless — the markers say the work is done and
+//! permanently, silently textless: the markers say the work is done and
 //! nothing anywhere says by whom.
 
 use std::path::Path;
@@ -19,8 +19,8 @@ use tessera_core::{
 };
 use tessera_store::SqliteStore;
 
-/// A real reader, as far as this test is concerned: it finds text, and — like
-/// the actual ocrs reader did — it does not override `pass_version`.
+/// A real reader, as far as this test is concerned: it finds text, and (like
+/// the actual ocrs reader did) it does not override `pass_version`.
 struct RealReader;
 
 impl OcrReader for RealReader {
@@ -69,7 +69,7 @@ fn installing_a_real_reader_re_reads_what_the_stand_in_read() {
         .is_empty());
 
     // The owner rebuilds with --features ocr. The two readers report the same
-    // pass version — that is exactly the trap — so what re-opens the work is
+    // pass version (that is exactly the trap), so what re-opens the work is
     // the library noticing that somebody else did it.
     let real = RealReader;
     assert_eq!(real.pass_version(), mock.pass_version());
@@ -126,7 +126,7 @@ fn a_provider_change_never_touches_what_a_person_wrote() {
     let reopened = store
         .adopt_provider(Pass::Objects, "tagger/openai/clip-vit-base-patch32")
         .unwrap();
-    // One photo had been scanned, so one photo is re-opened — the count is
+    // One photo had been scanned, so one photo is re-opened: the count is
     // what the pass had actually finished, not the size of the library.
     assert_eq!(reopened, 1);
 
@@ -147,7 +147,7 @@ fn a_provider_change_never_touches_what_a_person_wrote() {
 fn a_library_that_never_said_who_read_it_is_read_again() {
     // An existing library, upgraded to a build that records this. Nothing
     // claims its facts, and facts of unknown origin are the whole reason this
-    // exists — so they are redone once rather than trusted forever.
+    // exists, so they are redone once rather than trusted forever.
     let dir = tempfile::tempdir().unwrap();
     let store = SqliteStore::open_in_memory().unwrap();
     library(dir.path(), &store, 4);

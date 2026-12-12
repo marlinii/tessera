@@ -1,4 +1,4 @@
-//! Pass 4 — cross-photo inference (spec §6): events from temporal + spatial
+//! Pass 4, cross-photo inference (spec §6). Events from temporal + spatial
 //! clustering, place entities from recurring locations, and Tier-1 rollups.
 //!
 //! Everything here is derived deterministically from facts earlier passes
@@ -175,13 +175,13 @@ where
     /// Skipped whether or not the vault is open, which is stronger than the
     /// views need and deliberately so: a rollup is *written down*. A digest
     /// generated while a vault happened to be unlocked would still be sitting
-    /// in the table, in prose, after it was sealed — the one place in the
+    /// in the table, in prose, after it was sealed: the one place in the
     /// library where locking again could not take something back.
     /// Vaulted photos never enter the brain (Design Law 6: rollups and graph
     /// reads must not leak what is hidden).
     ///
     /// Place names pass through `place:{name}` corrections here, at the
-    /// source — so entities, home detection, clustering, event titles, and
+    /// source, so entities, home detection, clustering, event titles, and
     /// rollups all see the corrected name (Design Law 10: the correction
     /// re-applies on every rebuild).
     fn collect_facts(&self) -> Result<Vec<Facts>> {
@@ -213,7 +213,7 @@ where
                 }
             }
             // What this photo is a photo *of*, when the thing wrote its name
-            // down: read from the text the OCR pass already stored — unless
+            // down: read from the text the OCR pass already stored, unless
             // the owner has said otherwise, in which case their word is the
             // fact and recognition does not get a second vote (Design Law 10).
             let assets = match asset_members.get(&photo.id) {
@@ -229,8 +229,8 @@ where
                     // The file's own name, when it is a name and not a
                     // camera's counter. A ticket number lives nowhere else:
                     // the capture app never burnt it into the pixels, so
-                    // without this the two halves of a job — the before and
-                    // the after — are two unrelated photographs.
+                    // without this the two halves of a job (the before and
+                    // the after) are two unrelated photographs.
                     let file_name = photo
                         .file_path
                         .rsplit(['/', '\\'])
@@ -304,7 +304,7 @@ where
     /// of, replacing what was read off it.
     ///
     /// The whole list, not a diff, because that is the sentence a person
-    /// actually says — "this is pole 213", or "this is not a pole at all" —
+    /// actually says ("this is pole 213", or "this is not a pole at all"),
     /// and because a list is idempotent across the rebuilds that follow.
     fn asset_members(&self) -> Result<HashMap<PhotoId, Vec<crate::assets::AssetId>>> {
         let mut map = HashMap::new();
@@ -391,7 +391,7 @@ where
     ///
     /// Unlike a place, a single sighting counts. A pole photographed once is
     /// still that pole, and "show me pole 4471" should find the one photo of
-    /// it — the identifier is evidence in a way that proximity to a city is
+    /// it: the identifier is evidence in a way that proximity to a city is
     /// not. What protects this from OCR noise is the parser (§`assets`), not a
     /// threshold here.
     fn resolve_asset_entities(&self, facts: &[Facts]) -> Result<usize> {
@@ -477,7 +477,7 @@ where
     }
 
     /// Month, year, and event rollups (Tier 1). Deterministic templates over
-    /// real stats — a later LLM pass can rewrite the prose without touching
+    /// real stats: a later LLM pass can rewrite the prose without touching
     /// the numbers.
     fn write_rollups(&self, facts: &[Facts], events: &[WrittenEvent]) -> Result<u64> {
         let mut written = 0u64;
@@ -596,7 +596,7 @@ struct WrittenEvent {
     words: Vec<String>,
 }
 
-/// The place seen on the most distinct days — the trip detector's "home" anchor.
+/// The place seen on the most distinct days: the trip detector's "home" anchor.
 fn home_place(facts: &[Facts]) -> Option<String> {
     let mut days_by_place: HashMap<&str, HashSet<(i32, u16)>> = HashMap::new();
     for f in facts {
@@ -612,7 +612,7 @@ fn home_place(facts: &[Facts]) -> Option<String> {
 
 /// Split dated photos into sessions on time gaps, then merge same-place
 /// *away* neighbors into multi-day clusters (how a trip's daily bursts
-/// reconnect). Home sessions never merge — a party at home the day after
+/// reconnect). Home sessions never merge: a party at home the day after
 /// ordinary home photos must stay its own cluster.
 fn cluster_events<'a>(facts: &'a [Facts], home: Option<&str>) -> Vec<Cluster<'a>> {
     let dated: Vec<&Facts> = facts.iter().filter(|f| f.taken.is_some()).collect();
@@ -675,7 +675,7 @@ fn classify(cluster: &Cluster<'_>, home: Option<&str>) -> Option<EventKind> {
 
     // What the photos are of decides what the day was. A cluster full of
     // poles, transformers and bucket trucks is work, whether it ran for an
-    // afternoon or a week — calling it a "gathering" describes the owner's
+    // afternoon or a week: calling it a "gathering" describes the owner's
     // job as a social occasion.
     let working = cluster.photos.iter().filter(|f| f.fieldwork).count();
     if !cluster.photos.is_empty()
@@ -776,7 +776,7 @@ pub(crate) fn datetime(ms: i64) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(ms.div_euclid(1000)).unwrap_or(OffsetDateTime::UNIX_EPOCH)
 }
 
-/// `(year, ordinal-day)` — a calendar-day identity.
+/// `(year, ordinal-day)`: a calendar-day identity.
 pub(crate) fn day_key(ms: i64) -> (i32, u16) {
     let dt = datetime(ms);
     (dt.year(), dt.ordinal())
