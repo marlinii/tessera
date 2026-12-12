@@ -14,13 +14,13 @@
 //!
 //! - **What made it is recorded, and written into the file.** Every kept
 //!   draft gets a signed C2PA manifest (spec §14.1): what was done, by
-//!   what, from which original — and, for a Studio draft, whether a
+//!   what, from which original, and, for a Studio draft, whether a
 //!   trained model generated any of it (Design Law 8). The same fact goes
 //!   into the library's own record, which is what badges the photo.
 //!
 //! And what never travels: the original itself. It is read, never written.
 //! Committed files land in the library's own `tessera-edits` directory, not
-//! in the folders the owner pointed Tessera at — Tessera does not rearrange
+//! in the folders the owner pointed Tessera at: Tessera does not rearrange
 //! someone else's photo library.
 
 use std::path::PathBuf;
@@ -40,7 +40,7 @@ use tessera_store::SqliteStore;
 pub struct Workshop {
     store: Arc<SqliteStore>,
     shop: EditWorkshop,
-    /// Where committed edits are written — inside the library's own storage.
+    /// Where committed edits are written: inside the library's own storage.
     edits_dir: PathBuf,
     thumbs: ThumbnailCache,
     /// What makes Studio drafts (spec §11): pixel arithmetic, unless the
@@ -96,7 +96,7 @@ impl Workshop {
 
     /// The library's C2PA identity: its certificate chain over the hub
     /// key, made once and kept in the library. `None` until the hub has a
-    /// key — then what is kept is recorded but carries no manifest.
+    /// key; until then, what is kept is recorded but carries no manifest.
     pub fn credentials(&self) -> Option<Credentials> {
         let mut held = self.credentials.lock().unwrap_or_else(|e| e.into_inner());
         if held.is_none() {
@@ -158,7 +158,7 @@ impl Workshop {
 
     /// Have Studio make a draft from `photo`.
     ///
-    /// The provider is handed decoded pixels — the right way up — and its
+    /// The provider is handed decoded pixels (the right way up), and its
     /// result is written as a draft like any other. What it said about
     /// whether a model generated the picture goes into the draft's note,
     /// and from there into everything said about the photo it may become.
@@ -238,7 +238,7 @@ impl Workshop {
 
     /// Accept a draft into the library as a new photo derived from its source.
     ///
-    /// `by` is recorded as the author — an agent's name, or `"owner"` when the
+    /// `by` is recorded as the author: an agent's name, or `"owner"` when the
     /// confirmation came from the GUI.
     pub fn keep(&self, token: &str, by: &str) -> Result<Committed> {
         let (source, ops_json) = self.source_of(token)?;
@@ -304,7 +304,7 @@ impl Workshop {
 
     /// Write a signed C2PA manifest into a file about to be kept. Returns
     /// whether it could: a library with no key yet, or a format C2PA does
-    /// not carry, keeps the file without one — and the record says so.
+    /// not carry, keeps the file without one, and the record says so.
     fn credential(
         &self,
         landed: &std::path::Path,
@@ -349,7 +349,7 @@ impl Workshop {
         }
     }
 
-    /// Whether a draft's source is a generated picture — so that even a
+    /// Whether a draft's source is a generated picture, so that even a
     /// caption drawn on one is offered as what it is.
     pub fn draft_from_generated(&self, token: &str) -> bool {
         self.source_of(token)
@@ -375,7 +375,7 @@ impl Workshop {
     /// Which photo a draft was composed from, and what was applied.
     ///
     /// Read from the draft's own note rather than taken from the caller, so a
-    /// token can only ever commit the edit it actually names — and only of a
+    /// token can only ever commit the edit it actually names, and only of a
     /// photo the library still holds and still shows.
     fn source_of(&self, token: &str) -> Result<(tessera_core::Photo, String)> {
         if self.shop.draft_path(token).is_none() {

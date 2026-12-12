@@ -1,6 +1,7 @@
 //! MCP over streamable HTTP (spec §8): the same protocol the stdio binary
-//! serves, driven through the daemon's router — handshake, sessions, agent
-//! identity, batches, and the origin guard that keeps the open web out.
+//! serves, driven through the daemon's router. Covers the handshake,
+//! sessions, agent identity, batches, and the origin guard that keeps the
+//! open web out.
 
 use std::sync::Arc;
 
@@ -137,7 +138,7 @@ async fn handshake_mints_a_session_then_tools_work() {
     assert_eq!(payload["photos"], 1);
     assert_eq!(j["result"]["isError"], false);
 
-    // The owner can see who is connected (spec §8.7) — agents, not ids.
+    // The owner can see who is connected (spec §8.7): agents, not ids.
     let resp = router
         .clone()
         .oneshot(

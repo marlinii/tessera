@@ -26,7 +26,7 @@ fn quality_survives_the_round_trip() {
     assert!((stored.sharpness - 0.8).abs() < 1e-6);
     assert!((stored.score - measured.score).abs() < 1e-6);
 
-    // A photo that could not be decoded simply has no quality — not a zero,
+    // A photo that could not be decoded simply has no quality, not a zero,
     // which would rank it below every real frame as if it were terrible.
     let undecodable = store.insert_photo(&frame(2, "b", None)).unwrap();
     assert!(store

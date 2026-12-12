@@ -99,7 +99,7 @@ function ago(ms: number): string {
 
 /**
  * A peer's audit as the owner reads it: a run of the same request is one
- * line — opening an album fetches every preview, and a hub retrying asks
+ * line, opening an album fetches every preview, and a hub retrying asks
  * the same thing over and over. Fetches through one share run together
  * whichever photo they were for, and say what was sent; anything else runs
  * together only when the answer was the same too. The log keeps every
@@ -255,7 +255,7 @@ function OfflineNote({ peer, reached }: { peer: Peer; reached: Reached }) {
 
 /**
  * The relay this library leaves its shares on, so peers can look through
- * them — and add to them — while this computer is off.
+ * them (and add to them), while this computer is off.
  */
 function RelayCard({
   addr,
@@ -339,8 +339,8 @@ function RelayCard({
  *
  * The invite is the whole pairing ceremony: it goes to the other person by
  * whatever channel the owner trusts, and the first hub to redeem it is pinned.
- * So this shows it plainly — as text, as a QR code to point a camera at, and
- * as four words to read aloud, all the same invite — says how long it lasts,
+ * So this shows it plainly (as text, as a QR code to point a camera at, and
+ * as four words to read aloud, all the same invite), says how long it lasts,
  * and says when it was used.
  */
 function Invite({ peersBefore, onPaired }: { peersBefore: number; onPaired: () => void }) {
@@ -636,7 +636,7 @@ function monthName(ms: number): string {
   });
 }
 
-/** One selection in words, for the owner — who may see what it leaves out. */
+/** One selection in words, for the owner: who may see what it leaves out. */
 function describeSelection(
   sel: Selection,
   albums: Album[],
@@ -676,7 +676,7 @@ function describeScope(scope: Scope, albums: Album[], vaults: Vault[], people: N
   return `${taken}, except ${scope.exclude.map((s) => describeSelection(s, albums, vaults, people)).join(', ')}${chosen}`;
 }
 
-/** Everyone the owner has named — who a scope can choose photos by. */
+/** Everyone the owner has named: who a scope can choose photos by. */
 function useNamedPeople(): NamedPerson[] {
   const [people, setPeople] = useState<NamedPerson[]>([]);
   useEffect(() => {
@@ -1003,8 +1003,8 @@ function useScopeSuggestions(): { places: string[]; tags: string[]; folders: str
 }
 
 /**
- * Give a peer a scope of photos — albums, places, months, tags, folders,
- * less anything left out — on the three dials of spec §9.2. Says how many
+ * Give a peer a scope of photos (albums, places, months, tags, folders,
+ * less anything left out) on the three dials of spec §9.2. Says how many
  * photos that is before anything is shared; the peer sees only the name.
  */
 function NewShare({
@@ -1345,7 +1345,7 @@ function NewShare({
 
 /**
  * One of a peer's shares, opened: their photos, and adding ours. Says when
- * the photos came from the relay — unless the list of shares above it
+ * the photos came from the relay, unless the list of shares above it
  * already said so.
  */
 function RemoteAlbum({
@@ -2325,7 +2325,7 @@ function PeerCard({
  * Sharing between hubs (spec §9.2–§9.3).
  *
  * Nothing leaves this library unless it is shared here, with one named peer,
- * on three dials the owner sets — and what is in a vault never leaves through
+ * on three dials the owner sets, and what is in a vault never leaves through
  * a share that does not name it, nor what is marked sensitive unless chosen,
  * one by one, for a share.
  */

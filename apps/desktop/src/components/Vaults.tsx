@@ -8,8 +8,8 @@ import type { Vault, VaultContents } from '../types';
  * What to do with a vault's photos when the vault goes.
  *
  * Deliberately a question with no pre-selected answer. "Delete this vault"
- * reads two opposite ways — put these back in the timeline, or drop them out
- * of the library — and a default would be the software deciding which one the
+ * reads two opposite ways (put these back in the timeline, or drop them out
+ * of the library), and a default would be the software deciding which one the
  * owner meant.
  */
 function DeleteVault({
@@ -234,7 +234,7 @@ function VaultRow({
  * The parts of the library the owner has put away.
  *
  * A vault is a container: made here, named here, opened and sealed here. The
- * lock is the only thing that decides what the rest of the app can see — a
+ * lock is the only thing that decides what the rest of the app can see: a
  * sealed vault's photos are not in the timeline, in what search answers, in
  * any count, or reachable by any agent; an open one's are ordinary photos.
  */

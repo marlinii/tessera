@@ -1,4 +1,4 @@
-//! SQLite implementation of [`SuggestStore`] — what surfacing reads beyond
+//! SQLite implementation of [`SuggestStore`]: what surfacing reads beyond
 //! the face layer and the brain (spec §10.4).
 
 use std::collections::HashSet;

@@ -5,7 +5,7 @@
 //! ```
 //!
 //! Writes the draft next to a temporary workshop directory and prints where
-//! it landed. The source file is never written to — that is the point.
+//! it landed. The source file is never written to: that is the point.
 
 use std::path::{Path, PathBuf};
 

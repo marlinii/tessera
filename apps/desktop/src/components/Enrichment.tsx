@@ -41,7 +41,7 @@ export function Enrichment({
   // pending: "nothing left to do" and "nothing here can do it" look the same
   // from the outside, and only one of them is finished.
   const standIns = PASSES.filter((p) => status.providers?.[p.key]?.stand_in);
-  // Off: no brain does these. Not finished — nothing here can do them.
+  // Off: no brain does these. Not finished: nothing here can do them.
   const off = PASSES.filter((p) => p.key !== 'appearance' && status.providers?.[p.key] === null);
   const rows = PASSES.filter(
     (p) =>

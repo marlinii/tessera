@@ -1,5 +1,5 @@
 //! Surfacing (spec §10.4): what the library offers to gather, and what an
-//! answer does — against the real store.
+//! answer does, against the real store.
 
 use tessera_core::suggest::{answer, suggestions, undo, Answered, ANSWER};
 use tessera_core::{
@@ -67,7 +67,7 @@ fn library() -> Lib {
     for i in 0..5 {
         l.photo(at(0.2 + i as f64 * 0.1), &[1]);
     }
-    // Mom and the kid (3): seven old photos together, and one this year —
+    // Mom and the kid (3): seven old photos together, and one this year,
     // a life going on, not a tie to bring back.
     for i in 0..7 {
         l.photo(at(9.0 - i as f64 * 0.3), &[1, 3]);
@@ -218,7 +218,7 @@ fn yes_makes_the_album_no_puts_it_away_and_both_undo() {
     };
     assert_eq!(s.get_album(album).unwrap().unwrap().name, "Mom & Grandpa");
     assert_eq!(s.album_photos(album).unwrap(), first.photos);
-    // Answered: not offered again — and its photos are gathered now.
+    // Answered: not offered again, and its photos are gathered now.
     assert!(!suggestions(s, NOW, true, 10)
         .unwrap()
         .iter()

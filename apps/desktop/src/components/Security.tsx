@@ -41,7 +41,7 @@ export function WordsReminder() {
 
 /**
  * Security: the library encrypted under a key the keychain keeps, and its
- * recovery words — shown here, to the owner, and confirmed written down by
+ * recovery words, shown here, to the owner, and confirmed written down by
  * typing three of them back.
  */
 export function Security() {
@@ -165,8 +165,8 @@ export function Security() {
 }
 
 /**
- * A library whose key is not here — restored from a backup, moved from
- * another computer, or a keychain that lost it — opens with its words.
+ * A library whose key is not here (restored from a backup, moved from
+ * another computer, or a keychain that lost it) opens with its words.
  */
 export function Unlock({ why }: { why: string | null }) {
   const [words, setWords] = useState('');

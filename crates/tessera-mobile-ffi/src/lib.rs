@@ -1,5 +1,5 @@
-//! The Tessera phone app's core (spec §5.3): what the Kotlin shell — and,
-//! later, a Swift one — calls through UniFFI.
+//! The Tessera phone app's core (spec §5.3): what the Kotlin shell (and,
+//! later, a Swift one) calls through UniFFI.
 //!
 //! The app is a thin shell. It finds the photos (Android's MediaStore),
 //! opens them when asked, asks the system to run a sync on charge and Wi-Fi,
@@ -147,7 +147,7 @@ pub struct SyncReport {
 pub trait PhotoSource: Send + Sync {
     /// A file descriptor for the photo `key`, detached for the core to read
     /// and close (`ParcelFileDescriptor.detachFd()`), or -1 when it cannot
-    /// be opened — deleted since it was listed, say.
+    /// be opened: deleted since it was listed, say.
     fn open(&self, key: String) -> i32;
 }
 
@@ -228,7 +228,7 @@ fn adopt(fd: i32) -> std::io::Result<std::fs::File> {
     }
     // SAFETY: the app hands over a descriptor it detached for us
     // (`ParcelFileDescriptor.detachFd()`, or `into_raw_fd` in tests): it is
-    // open, and ours alone to read and close — which dropping the File does.
+    // open, and ours alone to read and close, which dropping the File does.
     #[allow(unsafe_code)]
     Ok(unsafe { std::fs::File::from_raw_fd(fd) })
 }
@@ -242,7 +242,7 @@ fn adopt(_fd: i32) -> std::io::Result<std::fs::File> {
 }
 
 impl PhoneCore {
-    /// [`PhoneCore::new`] on a network of the caller's choosing — the
+    /// [`PhoneCore::new`] on a network of the caller's choosing: the
     /// loopback one, in tests.
     pub fn open_on(
         data_dir: &Path,
@@ -593,7 +593,7 @@ pub fn read_qr(luma: Vec<u8>, width: u32, height: u32) -> Option<String> {
         .find_map(|grid| grid.decode().ok().map(|(_, text)| text))
 }
 
-/// Whether `text` is an invite for a phone — what to say when the owner
+/// Whether `text` is an invite for a phone: what to say when the owner
 /// scans a peer's invite, or anything else, by mistake.
 #[uniffi::export]
 pub fn is_phone_invite(text: String) -> bool {

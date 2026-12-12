@@ -2,14 +2,14 @@
 //!
 //! These are the primitives, and they live in the free core for two reasons.
 //! A standalone indexer with no models loaded should still be able to tell a
-//! crisp frame from a blurred one — that is what makes "keep the best of this
+//! crisp frame from a blurred one: that is what makes "keep the best of this
 //! burst" work without paying for anything. And the Pro appearance pass
 //! (§6 Pass 2) needs exactly these numbers to build its aesthetic judgement
 //! on, so having one implementation means the free tier and the paid tier can
 //! never disagree about whether a photo is sharp.
 //!
 //! Measured at ingest, where the image is already decoded for its perceptual
-//! hash and thumbnail — so this costs one more pass over pixels, not another
+//! hash and thumbnail, so this costs one more pass over pixels, not another
 //! decode.
 
 use image::imageops::FilterType;
@@ -110,7 +110,7 @@ pub fn exposure(mean: f32, clipped: f32) -> f32 {
 }
 
 /// Resolution as a fraction of ample, floored so a small photo is penalized
-/// but never discarded — a small frame of the right moment still beats a
+/// but never discarded: a small frame of the right moment still beats a
 /// large one of nothing.
 pub fn resolution(width: u32, height: u32) -> f32 {
     ((width as f32 * height as f32) / AMPLE_PIXELS)
@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(resolution(2000, 1000), 1.0);
         assert!(resolution(640, 480) < 0.5);
         // The floor in the score means a small sharp frame still beats a large
-        // blurred one — the moment matters more than the megapixels.
+        // blurred one: the moment matters more than the megapixels.
         let small_sharp = Quality::new(0.9, 0.9, resolution(640, 480));
         let big_blurred = Quality::new(0.1, 0.9, 1.0);
         assert!(small_sharp.score > big_blurred.score);

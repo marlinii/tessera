@@ -45,7 +45,7 @@ function Where({ brain }: { brain: BrainInfo }) {
 /**
  * The warning, before any photo leaves this computer. The owner may send
  * photos anywhere they choose; this is where they are told, plainly, what
- * that means — and where sensitive photos and vaults are separate choices.
+ * that means, and where sensitive photos and vaults are separate choices.
  */
 function CloudWarning({
   brain,
@@ -261,7 +261,7 @@ function byUse(models: string[], about: Record<string, OllamaModel>): string[] {
 /**
  * Sign in to a provider and pick one of its models. Signing in sends the
  * key to the provider to be checked, and nothing else; no photo goes
- * anywhere until the brain is given something to do — and, off this
+ * anywhere until the brain is given something to do, and, off this
  * computer, not until the warning is accepted.
  */
 function AddService({
@@ -532,8 +532,8 @@ function LocalModel({ family, onChanged }: { family: BrainFamily; onChanged: () 
 }
 
 /**
- * Brains: Tessera ships with no AI. Each thing it can do — describe, read,
- * tag, search by meaning, find faces, paint — is off until the owner adds a
+ * Brains: Tessera ships with no AI. Each thing it can do (describe, read,
+ * tag, search by meaning, find faces, paint) is off until the owner adds a
  * brain for it: a model on this computer, or a service they connect.
  */
 export function Brains({ onChanged }: { onChanged: () => void }) {

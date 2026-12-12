@@ -1,6 +1,6 @@
 //! Photos the library keeps itself are sealed like the rest of it
 //! (`tessera_server::held`): drafts and committed edits as they are made,
-//! and whatever was kept from before at the next start — while the owner's
+//! and whatever was kept from before at the next start, while the owner's
 //! own photos are never touched.
 
 use std::path::Path;

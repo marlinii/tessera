@@ -1,10 +1,10 @@
 //! The OCR provider seam, a deterministic mock, the sensitivity heuristic,
-//! and the OCR pass (spec §6 Pass 2 — deep scan).
+//! and the OCR pass (spec §6 Pass 2: deep scan).
 //!
 //! Recognized text flows into `ocr_text` (and from there into FTS), so signs,
 //! documents, and equipment tags become keyword-searchable. The pass also
 //! applies **sensitivity auto-tiering** (spec §9.1): photos whose text looks
-//! like a document or ID are promoted from `personal` to `sensitive` — never
+//! like a document or ID are promoted from `personal` to `sensitive`, never
 //! the other way, and never over a tier the user already chose.
 
 use std::path::Path;
@@ -17,7 +17,7 @@ use tessera_core::{
 /// Reads text out of an image. The production implementation is an OCR model
 /// (ocrs-class, pure Rust on CPU); providers are swappable per spec §12.
 pub trait OcrReader {
-    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
     /// Required, and deliberately not defaulted: the library redoes a pass
     /// whose provider changed, which only works if every provider says who it
@@ -27,7 +27,7 @@ pub trait OcrReader {
     fn provider(&self) -> &str;
 
     /// The OCR-pass revision. Bumping it marks previous scans stale, so a
-    /// stronger model — or a stricter filter on what counts as text — re-reads
+    /// stronger model (or a stricter filter on what counts as text) re-reads
     /// the whole library with no re-ingest.
     ///
     /// v2: implausibly short fragments are no longer stored, and a photo is
@@ -46,7 +46,7 @@ pub trait OcrReader {
 /// A deterministic, weight-free reader that "recognizes" any `[BRACKETED]`
 /// segments in the file name (e.g. `pole [TX-4471].jpg` → `TX-4471`).
 ///
-/// This is **not** a real OCR model — it exists so the OCR → store → FTS →
+/// This is **not** a real OCR model: it exists so the OCR → store → FTS →
 /// tiering pipeline can be verified end-to-end without model downloads. Swap
 /// in an ocrs-class reader for real recognition.
 #[derive(Clone, Debug, Default)]
@@ -104,8 +104,8 @@ const SENSITIVE_MARKERS: &[&str] = &[
 /// A page of text is a page of text: many lines *and* a lot of characters.
 ///
 /// Both numbers are measured, not guessed. Run against a real library of 831
-/// outdoor field photos — each carrying a burnt-in overlay of address, date
-/// and coordinates — the densest photo held 30 lines and 328 characters. The
+/// outdoor field photos (each carrying a burnt-in overlay of address, date
+/// and coordinates), the densest photo held 30 lines and 328 characters. The
 /// old rule (12 regions, counted before any filtering) marked **every single
 /// photo sensitive**, which does not protect anything; it teaches the owner
 /// that the tier means nothing.
@@ -135,7 +135,7 @@ pub fn plausible(text: &str) -> bool {
 /// Whether recognized text marks the photo as `sensitive` (spec §9.1):
 /// an ID/document keyword, or a genuine page of text.
 ///
-/// Conservative on purpose — false negatives are recoverable (the owner can
+/// Conservative on purpose: false negatives are recoverable (the owner can
 /// tier manually); marking a whole library sensitive is not, because a tier
 /// that applies to everything protects nothing.
 pub fn looks_sensitive(regions: &[NewOcrRegion]) -> bool {
@@ -160,7 +160,7 @@ pub struct OcrReport {
     /// The scheduler needs this and nothing else to know whether there is
     /// work left: a run that took fewer than it asked for has emptied the
     /// queue. Counting the backlog instead cost 97 ms a time, twelve times a
-    /// batch, at fifty thousand photos — more than the work it was pacing.
+    /// batch, at fifty thousand photos: more than the work it was pacing.
     pub taken: u64,
     /// Photos scanned (including those with no text).
     pub scanned: u64,
@@ -197,7 +197,7 @@ where
     }
 
     /// Call `before` with each photo just before it is handed to the
-    /// provider — which, for a brain off this computer, is the moment it
+    /// provider, which, for a brain off this computer, is the moment it
     /// leaves. The daemon records it there (spec §12: every photo sent is
     /// logged).
     pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
@@ -260,7 +260,7 @@ where
             }
             on_text(id, &regions);
             // Auto-tiering only ever promotes the default tier; a tier the
-            // user set (or a vault) is never touched — nor one they set back
+            // user set (or a vault) is never touched, nor one they set back
             // to the default themselves.
             if photo.sensitivity_tier == SensitivityTier::Personal
                 && looks_sensitive(&regions)
@@ -276,7 +276,7 @@ where
     /// Take the place from the address the capture app burnt into the frame.
     ///
     /// The bundled geocoder knows cities of 15,000 and up and will not name a
-    /// place more than 50 km away, which is right — a wrong name is worse than
+    /// place more than 50 km away, which is right: a wrong name is worse than
     /// none. It also means that on rural work it names nothing, while the
     /// photo itself is carrying the town, the county and the state in the
     /// corner. Measured on the field library: the geocoder named no place at
@@ -288,7 +288,7 @@ where
     /// and the library's own is a 34,000-city list. Which source spoke is
     /// stored either way, so the owner can weigh the name rather than take it.
     ///
-    /// Coordinates are never taken from the stamp — the recogniser drops
+    /// Coordinates are never taken from the stamp: the recogniser drops
     /// decimal points and turns 3 into 8. The EXIF remains where the photo was
     /// taken; this only ever supplies its name.
     fn read_place_off_the_photo(&self, id: PhotoId, regions: &[NewOcrRegion]) -> Result<bool> {
@@ -319,7 +319,7 @@ where
     /// Re-spell every place read off a photo by the photos taken around it.
     ///
     /// The recogniser gets about one address in five wrong, and never the
-    /// same way twice, so a misreading is outvoted by its neighbours — see
+    /// same way twice, so a misreading is outvoted by its neighbours: see
     /// [`tessera_index::overlay::corroborate`] for the rules and what they
     /// were measured on. Always works from what was read, never from an
     /// earlier correction, so running it again changes nothing and a photo

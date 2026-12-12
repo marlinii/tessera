@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { Gem } from '../types';
 
-/** Today as the viewer's calendar has it — not the daemon's UTC date. */
+/** Today as the viewer's calendar has it, not the daemon's UTC date. */
 function today(): string {
   const d = new Date();
   const pad = (n: number): string => String(n).padStart(2, '0');

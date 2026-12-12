@@ -3,7 +3,7 @@
 //! `cargo run --release -p tessera-ai --features faces --example face_demo -- a.jpg b.jpg …`
 //!
 //! Prints each face's box, then the cosine similarity of every pair of faces
-//! across all the photos — the numbers the clustering threshold is set from.
+//! across all the photos: the numbers the clustering threshold is set from.
 use std::path::Path;
 use std::time::Instant;
 

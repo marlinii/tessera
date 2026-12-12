@@ -7,19 +7,19 @@
 //!
 //! - **The same user account.** On Linux every connection is traced, at
 //!   accept, to the account that opened it (`/proc/net/tcp`); one from any
-//!   other account is refused before a byte of the library is read — the
+//!   other account is refused before a byte of the library is read: the
 //!   same line the operating system draws around the owner's files.
 //! - **A login.** A random token, kept in `api.token` beside the database
 //!   and readable only by the owner, signs a request in: as `Authorization:
 //!   Bearer …` from an agent harness or a script, or as a cookie the browser
-//!   was given at sign-in. Signing in takes a **one-time code** — the
+//!   was given at sign-in. Signing in takes a **one-time code**: the
 //!   launcher (`tessera open`) reads it from `login.code` and opens the
-//!   browser at `/login#<code>`; used once, it is replaced — so the token
+//!   browser at `/login#<code>`; used once, it is replaced, so the token
 //!   itself never appears on a command line, where other accounts can read
 //!   it. The cookie is `HttpOnly` (no script reads it) and `SameSite=Strict`
 //!   (no other site's page sends it).
 //!
-//! The app itself — its HTML, script and styles — is served without either
+//! The app itself (its HTML, script and styles) is served without either
 //! lock: it is the same for every library and holds nothing of this one.
 //! `/api/health` says only that the daemon is up; `/api/login` and
 //! `/api/logout` sign in and out.
@@ -97,7 +97,7 @@ fn same(a: &str, b: &str) -> bool {
 
 impl Login {
     /// The login of the library in `dir`, for a daemon on `port`: the token
-    /// is read from `api.token` — made, owner-only, on first start — and a
+    /// is read from `api.token` (made, owner-only, on first start), and a
     /// fresh one-time code written to `login.code`.
     pub fn open(dir: &Path, port: u16) -> std::io::Result<Login> {
         let path = dir.join("api.token");
@@ -234,7 +234,7 @@ impl Login {
             .retain(|_, a| a != agent);
     }
 
-    /// Who a request is signed in as, by header or cookie — if anyone.
+    /// Who a request is signed in as, by header or cookie, if anyone.
     pub fn who(&self, headers: &HeaderMap) -> Option<Who> {
         let token = self.0.token.as_str();
         let bearer = headers
@@ -390,7 +390,7 @@ pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> 
     next.run(req).await
 }
 
-/// Let `req` through `login`'s lock — `None` — or say why not.
+/// Let `req` through `login`'s lock (`None`), or say why not.
 pub(crate) fn admit(login: &Login, req: &mut Request) -> Option<Response> {
     if login.same_user() {
         let peer = req.extensions().get::<ConnectInfo<Peer>>().map(|c| c.0);

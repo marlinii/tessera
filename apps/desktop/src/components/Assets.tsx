@@ -22,7 +22,7 @@ const UNKNOWN_DAY = 'Date unknown';
 /**
  * The day something was last photographed.
  *
- * A heading names a visit, so it carries the weekday — a day of field work is
+ * A heading names a visit, so it carries the weekday: a day of field work is
  * remembered as "that Thursday". In a row it is a supporting fact beside the
  * label, and the label is what the owner is reading, so it stays short.
  */
@@ -71,7 +71,7 @@ function group(entities: Entity[], by: Grouping): Group[] {
 }
 
 /**
- * Everything the library has learned it has photos of — the poles, the
+ * Everything the library has learned it has photos of: the poles, the
  * places, the equipment.
  *
  * This is the one view that says what recognition actually produced. It is
@@ -80,7 +80,7 @@ function group(entities: Entity[], by: Grouping): Group[] {
  * have joined.
  *
  * Four hundred and sixty of those, listed as "index 232 · 1 photo" four
- * hundred times over, is not a list anyone reads — and a filter box only
+ * hundred times over, is not a list anyone reads, and a filter box only
  * helps someone who already knows the number they want. Where a thing was
  * last seen and when is what turns the list into a town's worth of poles, or
  * a day's work.

@@ -9,7 +9,7 @@ import { Link } from './Link';
  * What the library thinks is worth gathering (spec §10.4): two people you
  * named, in photos together you have never opened; someone not
  * photographed for years; a trip never looked at. A few at a time, each one
- * tap to make into an album or to put away for good — both undone from
+ * tap to make into an album or to put away for good: both undone from
  * Corrections. An agent you let in may offer the same ones. Says nothing
  * when there is nothing.
  */

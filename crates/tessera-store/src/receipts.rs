@@ -1,4 +1,4 @@
-//! SQLite implementation of [`ReceiptStore`] — content receipts (spec §14.1).
+//! SQLite implementation of [`ReceiptStore`]: content receipts (spec §14.1).
 
 use rusqlite::{params, OptionalExtension};
 use tessera_core::receipt::{Receipt, ReceiptStore, Unreceipted};

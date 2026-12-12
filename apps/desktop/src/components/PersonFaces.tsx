@@ -11,7 +11,7 @@ const SHOWN = 48;
  * A share by person sends only the photos confirmed to show them, so this
  * is where a share of "Mom" is decided: each face the library matched to
  * her, cut out so the right face in a crowd is the one being judged, and
- * two answers — her, not her. "Not her" takes the face out of her entirely;
+ * two answers, her, not her. "Not her" takes the face out of her entirely;
  * both can be taken back from the Corrections screen.
  */
 export function PersonFaces({
@@ -66,7 +66,7 @@ export function PersonFaces({
   }
   const waiting = faces.filter((f) => !f.confirmed);
   const confirmed = faces.length - waiting.length;
-  // "Yes to all" means all the owner can see — never faces off the screen.
+  // "Yes to all" means all the owner can see, never faces off the screen.
   const shown = all ? waiting : waiting.slice(0, SHOWN);
   const act = (p: Promise<unknown>): void => {
     setBusy(true);

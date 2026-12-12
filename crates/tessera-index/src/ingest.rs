@@ -23,7 +23,7 @@ pub enum Outcome {
     /// These bytes were already in the library, under a path that no longer
     /// exists: the file moved, and the photo followed it.
     Moved(PhotoId),
-    /// Imported, but its pixels could not be read by this build — a HEIC, a
+    /// Imported, but its pixels could not be read by this build: a HEIC, a
     /// RAW without a preview, a half-copied file. It keeps its place in the
     /// library and will be picked up when the decoder can read it.
     Unreadable(PhotoId),
@@ -48,7 +48,7 @@ impl ScanStats {
     /// Fold one file's outcome into the tally.
     fn record(&mut self, progress: &Progress) {
         match progress {
-            // An unreadable file is imported — the owner has it — and counted
+            // An unreadable file is imported (the owner has it), and counted
             // again as unreadable, so the two numbers answer two questions.
             Progress::Unreadable { .. } => {
                 self.imported += 1;
@@ -175,7 +175,7 @@ where
     }
 
     /// Process pending ingest jobs until the queue is empty. Safe to call after a
-    /// crash or restart — persisted jobs resume from where they stopped.
+    /// crash or restart: persisted jobs resume from where they stopped.
     pub fn drain(&self) -> Result<ScanStats>
     where
         S: Sync,
@@ -185,9 +185,9 @@ where
 
     /// Like [`Indexer::drain`], reporting per-file [`Progress`] to `on_progress`.
     ///
-    /// Imports run on several threads. Importing is decode-bound — 179 ms a
+    /// Imports run on several threads. Importing is decode-bound (179 ms a
     /// photo, measured, nearly all of it turning twelve megapixels of JPEG
-    /// into pixels — so a machine with twelve cores was doing this eleven
+    /// into pixels), so a machine with twelve cores was doing this eleven
     /// times slower than it had to: 50,000 photos took four hours.
     ///
     /// The queue does the coordination. `claim_next` hands each photo to one
@@ -302,7 +302,7 @@ where
         let content_hash = content_hash_file(path)?;
         if let Some(existing) = self.store.find_by_content_hash(&content_hash)? {
             // Same bytes, and the path we knew them by is gone: this is the
-            // same photo, moved. Following it keeps one photo one row —
+            // same photo, moved. Following it keeps one photo one row:
             // re-importing would leave the owner with a ghost and a twin.
             if existing.file_path != path.to_string_lossy()
                 && !Path::new(&existing.file_path).exists()
@@ -348,7 +348,7 @@ where
             }
         };
         if let Err(why) = &decoded {
-            // The file is in the library — the owner has it, and saying
+            // The file is in the library: the owner has it, and saying
             // otherwise would be a lie. What it is not is *work*: recording the
             // failure takes it out of every pass's queue until a decoder that
             // can read it arrives (spec §5.1).

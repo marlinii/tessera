@@ -1,4 +1,4 @@
-//! Core domain model — the INDEX layer entities of the master spec (§7.1).
+//! Core domain model: the INDEX layer entities of the master spec (§7.1).
 
 use serde::{Deserialize, Serialize};
 
@@ -28,7 +28,7 @@ impl Timestamp {
     /// times are the camera's wall clock stored as if UTC, so for a photo
     /// this is the date where it was taken.
     pub fn civil(self) -> (i64, u32, u32) {
-        // Civil from days (Howard Hinnant) — no date library needed.
+        // Civil from days (Howard Hinnant): no date library needed.
         let z = self.0.div_euclid(86_400_000) + 719_468;
         let era = z.div_euclid(146_097);
         let doe = z - era * 146_097;
@@ -121,9 +121,9 @@ pub enum SensitivityTier {
     /// Default tier for ordinary photos.
     #[default]
     Personal,
-    /// Documents, IDs, medical, conversation screenshots — never shared by default.
+    /// Documents, IDs, medical, conversation screenshots. Never shared by default.
     Sensitive,
-    /// Manually vaulted — excluded from everything.
+    /// Manually vaulted: excluded from everything.
     Vaulted,
 }
 
@@ -241,7 +241,7 @@ impl ExifEntry {
     }
 }
 
-/// A photo's reverse-geocoded location (offline; no network — spec §5.1).
+/// A photo's reverse-geocoded location (offline; no network: spec §5.1).
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Location {
     /// Latitude in decimal degrees.
@@ -267,7 +267,7 @@ pub struct Location {
 /// The two sources are good in different situations, so which one answered is
 /// worth keeping: the bundled dataset knows cities of 15,000 and up and will
 /// not guess beyond 50 km, while a capture app's stamp names the village it
-/// was standing in — and got it from a device that had the real thing.
+/// was standing in, and got it from a device that had the real thing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceSource {
@@ -328,7 +328,7 @@ pub struct Photo {
     /// Being in a vault is not the same as being hidden: a vault the owner
     /// has unlocked shows its photos like any others. See
     /// [`crate::VaultStore::can_see`], which is where that question is
-    /// answered — and should be the only place it is.
+    /// answered, and should be the only place it is.
     pub vault: Option<VaultId>,
     /// Lifecycle status.
     pub status: PhotoStatus,
@@ -349,8 +349,8 @@ impl Photo {
     /// Where this photo sits on the timeline.
     ///
     /// When it was taken, if that is known; otherwise when it arrived. A photo
-    /// whose EXIF was stripped — a scan, a screenshot, a download, anything
-    /// that came through a chat app — is still the owner's photo, and a
+    /// whose EXIF was stripped (a scan, a screenshot, a download, anything
+    /// that came through a chat app) is still the owner's photo, and a
     /// timeline that quietly omits it is lying about what the library holds.
     pub fn sort_key(&self) -> Timestamp {
         self.taken_at.unwrap_or(self.imported_at)
@@ -443,7 +443,7 @@ impl NewAlbum {
     }
 }
 
-/// A trusted device (this hub or a paired phone) — spec §7.1.
+/// A trusted device (this hub or a paired phone): spec §7.1.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Device {
     /// Stable identity.

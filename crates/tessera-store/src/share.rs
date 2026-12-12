@@ -1,5 +1,5 @@
 //! SQLite implementation of [`ShareStore`]: peers, invites, shares,
-//! contributions and the per-peer audit log (spec §9.2–§9.3) — and of
+//! contributions and the per-peer audit log (spec §9.2–§9.3), and of
 //! [`RelayStore`], the owner's record of what it keeps on a relay.
 
 use rusqlite::{params, OptionalExtension, Row};
@@ -81,12 +81,12 @@ fn map_space(r: &Row<'_>) -> rusqlite::Result<Space> {
 
 /// One selection as SQL over `photo p`: every condition it names, ANDed,
 /// with its parameters appended to `args`. `taking_in` decides which tags
-/// count — the owner's own to take a photo in, any to leave one out.
+/// count: the owner's own to take a photo in, any to leave one out.
 ///
 /// Each lookup is a correlated `EXISTS` on a key, never `IN (subquery)`:
 /// `one` narrows the whole thing to a single photo, and then asking about
 /// it costs a few index probes rather than building the album's or the
-/// tag's whole set — which is what every fetch of a photo asks.
+/// tag's whole set, which is what every fetch of a photo asks.
 fn selection_sql(
     sel: &Selection,
     taking_in: bool,
@@ -164,8 +164,8 @@ fn selection_sql(
         // The one condition read from the face layer (Design Law 7), and
         // read here only: which photos match, never what is in a face.
         //
-        // Written as membership in one set — this person's photos, found
-        // from their key once — not as a per-photo EXISTS: correlated, the
+        // Written as membership in one set (this person's photos, found
+        // from their key once), not as a per-photo EXISTS: correlated, the
         // planner walked from the key to every one of their faces for every
         // photo in the library, 23 s at fifty thousand photos.
         let matches = |confirmed_only: bool| {
@@ -189,10 +189,10 @@ fn selection_sql(
         } else {
             // Fails closed: any match, confirmed or not; every photo the face
             // pass has not looked at yet, since it may show them; every
-            // photo with a face found but not yet told apart — the pass
+            // photo with a face found but not yet told apart, the pass
             // stores a batch's faces before it groups them, and until then
             // a face of theirs belongs to nobody; and, when the key is gone
-            // — faces turned off — everything, because nothing can say who
+            // (faces turned off) everything, because nothing can say who
             // is in what any more.
             args.push(Value::Text(key.clone()));
             args.push(Value::Text(key.clone()));
@@ -355,8 +355,8 @@ impl ShareStore for SqliteStore {
             params![id.0, Timestamp::now().0],
         )
         .map_err(Error::storage)?;
-        // The row stays while anything points at it — shares, contributions,
-        // audit — so the history still says who; the key is what goes, and
+        // The row stays while anything points at it (shares, contributions,
+        // audit), so the history still says who; the key is what goes, and
         // with it every way that peer had of being recognised.
         let gone = tx
             .execute(

@@ -1,4 +1,4 @@
-//! SQLite implementation of [`RescueStore`] — the photographs inside
+//! SQLite implementation of [`RescueStore`]: the photographs inside
 //! screenshots, and what the owner made of them (spec §10.4).
 
 use rusqlite::{params, OptionalExtension};

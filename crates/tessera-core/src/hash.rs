@@ -1,4 +1,4 @@
-//! Content and perceptual hashes — the identity and near-duplicate primitives.
+//! Content and perceptual hashes: the identity and near-duplicate primitives.
 
 use std::fmt::{self, Write as _};
 

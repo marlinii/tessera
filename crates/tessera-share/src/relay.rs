@@ -2,16 +2,15 @@
 //! how a peer collects it (spec §9.3).
 //!
 //! **The owner decides first, then seals.** Everything left on the relay is
-//! what a live request would have been answered with at that moment —
-//! [`policy`](crate::policy)'s own filtering, the same dials, the same
-//! absences — sealed so the relay can read none of it:
+//! what a live request would have been answered with at that moment (the
+//! same filtering by [`policy`](crate::policy), the same dials, the same
+//! absences), sealed so the relay can read none of it:
 //!
 //! - a **manifest** per share, sealed to that peer alone and signed by the
 //!   owner: the share's name, its photos, and what this peer may know about
-//!   each —
-//!   plus the collection keys this peer may hold;
-//! - each photo **once** per collection — the photos of one scope, however
-//!   many shares hold it — in the collection's queue, sealed under its key
+//!   each, plus the collection keys this peer may hold;
+//! - each photo **once** per collection (the photos of one scope, however
+//!   many shares hold it) in the collection's queue, sealed under its key
 //!   for that rendition and named by a keyed hash, so the relay never sees a
 //!   content hash it could look up;
 //! - an **inbox** where contributing peers leave photos, and space members
@@ -23,7 +22,7 @@
 //! finds. When a peer loses a share, or drops from originals to previews,
 //! the collection starts a new epoch with new keys, handed only to whoever is
 //! still entitled; the relay is also told to stop serving them. What they
-//! already collected stays with them — that is cryptographic reality, and
+//! already collected stays with them: that is cryptographic reality, and
 //! the documentation says so.
 //!
 //! **The peer trusts the owner's signature, not the relay.** A manifest that
@@ -138,7 +137,7 @@ pub struct EpochKeys {
     pub epoch: i64,
     /// Opens previews, hex.
     pub preview: Option<String>,
-    /// Opens originals, hex — only for a peer whose share carries them.
+    /// Opens originals, hex: only for a peer whose share carries them.
     pub original: Option<String>,
 }
 
@@ -191,7 +190,7 @@ impl Manifest {
 /// What a publish did.
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct PublishReport {
-    /// Collections kept on the relay — one per distinct scope shared.
+    /// Collections kept on the relay: one per distinct scope shared.
     pub collections: usize,
     /// Collections that started a new epoch because someone lost access.
     pub rotated: usize,
@@ -272,8 +271,8 @@ struct CollectionPlan {
     stale: Vec<String>,
 }
 
-/// Decide one collection's state on the relay — the photos of one scope,
-/// however many shares hold it: its keys (rotating when a holder is losing
+/// Decide one collection's state on the relay (the photos of one scope,
+/// however many shares hold it): its keys (rotating when a holder is losing
 /// access), who may read it, and which photos must go up or come down.
 /// Store only; no network.
 fn plan_collection<S: ShareLibrary>(
@@ -384,9 +383,9 @@ fn plan_collection<S: ShareLibrary>(
 }
 
 /// The collection a share's photos go up in: one per scope, so every
-/// share of the same photos shares their keys — and apart for originals
-/// that keep where they were taken, since a peer holding a collection's
-/// keys can read all of it.
+/// share of the same photos shares their keys, with a separate one for
+/// originals that keep where they were taken, since a peer holding a
+/// collection's keys can read all of it.
 fn collection_key<S: ShareLibrary>(store: &S, share: &Share) -> Result<(String, bool), ShareError> {
     let key = share.scope.key();
     let located = share.content >= ContentLevel::Full && store.keeps_location(share.id)?;
@@ -751,7 +750,7 @@ struct RemovalRequest {
 
 /// Import what contributors left in the inbox, and take out what members
 /// asked to have taken out, each decided by the same rules as a live
-/// request, and audited — in the order they were left. Returns how many
+/// request, and audited: in the order they were left. Returns how many
 /// were done.
 async fn drain_inbox<S: ShareLibrary + Send + Sync + 'static>(
     store: Arc<S>,
@@ -984,7 +983,7 @@ impl Mirror {
 
     /// Whether this share's originals are kept here ahead (spec §9.2,
     /// "cached or stream-only"): collected at every sync, not only when one
-    /// is opened — so the share can be looked through in full with its
+    /// is opened, so the share can be looked through in full with its
     /// owner away and the relay out of reach.
     pub fn keeps_originals(&self, peer: &Peer, share: i64) -> bool {
         self.offline_path(peer, share).exists()
@@ -1044,7 +1043,7 @@ impl Mirror {
         Ok(kept)
     }
 
-    /// When this peer's shares were last collected, ms — `None` if never.
+    /// When this peer's shares were last collected, ms: `None` if never.
     pub fn synced_at(&self, peer: &Peer) -> Option<i64> {
         let text = std::fs::read_to_string(self.dir(peer).join("synced-at")).ok()?;
         text.trim().parse().ok()
@@ -1099,7 +1098,7 @@ async fn collect(
 
 /// Collect what `owner` left for us on its relay: every share's manifest,
 /// and every preview not yet here. Shares that were withdrawn are removed
-/// from the mirror too — revocation is the owner's call, and a share that
+/// from the mirror too: revocation is the owner's call, and a share that
 /// ended is not left looking live on this side.
 pub async fn sync(
     key: &SecretKey,

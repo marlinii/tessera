@@ -52,7 +52,7 @@ fn scan_imports_dedups_and_is_resumable() {
     assert!(photo.phash.is_some());
     assert_eq!(photo.mime, "image/png");
 
-    // Re-scanning imports nothing new — every file is now a known duplicate.
+    // Re-scanning imports nothing new: every file is now a known duplicate.
     let again = Indexer::new(&store).scan(root).unwrap();
     assert_eq!(again.imported, 0);
     assert_eq!(again.skipped, 4);

@@ -1,4 +1,4 @@
-//! Exports and receipts (spec §13.2, §14.1), over HTTP — the owner's.
+//! Exports and receipts (spec §13.2, §14.1), over HTTP: the owner's.
 //!
 //! An export is written beside the library and nowhere else: this daemon
 //! never sends one anywhere, and takes no destination to write to. The
@@ -32,7 +32,7 @@ fn signer(st: &AppState) -> ApiResult<tessera_export::Signer> {
     })
 }
 
-/// An export's folder name is a time and nothing else — so a name from a
+/// An export's folder name is a time and nothing else, so a name from a
 /// request can only ever be a folder directly inside the exports folder.
 fn named(st: &AppState, name: &str) -> ApiResult<std::path::PathBuf> {
     let plain = !name.is_empty()

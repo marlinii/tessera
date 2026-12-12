@@ -1,4 +1,4 @@
-//! Agent policy — per-agent tool grants and the audit log (spec §8, §9).
+//! Agent policy: per-agent tool grants and the audit log (spec §8, §9).
 //!
 //! Every MCP tool is independently grantable **per connected agent**, and
 //! every call is audited. This is trust infrastructure, not AI: it lives in
@@ -61,8 +61,8 @@ pub struct AgentSummary {
 ///
 /// Vaulted photos are hidden from every agent by default; the owner can grant
 /// one named agent visibility into one vault. It is stored as a grant like
-/// any tool's — the same table, the same audit, the same "clear everything
-/// for this agent" — under a name no tool can have. Absent means denied, and
+/// any tool's (the same table, the same audit, the same "clear everything
+/// for this agent") under a name no tool can have. Absent means denied, and
 /// it only ever reaches photos while their vault is unlocked: the lock
 /// decides for agents as it does for the owner.
 pub fn vault_grant(vault: crate::model::VaultId) -> String {

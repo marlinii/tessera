@@ -9,15 +9,15 @@
 //!
 //! **The relay is trusted with availability and nothing else.** Everything a
 //! hub leaves here is sealed before it arrives (`tessera-share::seal`): the
-//! relay sees keys, sizes and timings — never a photo, a name, a place or a
+//! relay sees keys, sizes and timings, never a photo, a name, a place or a
 //! content hash. It does enforce who may read and write each queue, but only
 //! as a courtesy and to keep its own disk honest; a hub never relies on the
 //! relay to keep a secret, because the relay could be anyone's machine.
 //!
-//! - [`Relay`] — the service: one iroh endpoint and one SQLite file.
-//! - [`Mailbox`] — a hub's handle on a relay.
-//! - [`frame`] — how a request and its reply are framed on a stream.
-//! - [`Request`] — everything a hub can ask.
+//! - [`Relay`]: the service, with one iroh endpoint and one SQLite file.
+//! - [`Mailbox`]: a hub's handle on a relay.
+//! - [`frame`]: how a request and its reply are framed on a stream.
+//! - [`Request`]: everything a hub can ask.
 #![forbid(unsafe_code)]
 
 pub mod forward;
@@ -71,8 +71,8 @@ impl RelayError {
 pub enum Network {
     /// The internet, with nobody's server in the middle. A hub is dialled at
     /// the addresses it gave (in an invite), found on the same local network
-    /// by mDNS, and found by its key through the BitTorrent Mainline DHT —
-    /// millions of nodes, run by no one — whose record names only its relay,
+    /// by mDNS, and found by its key through the BitTorrent Mainline DHT
+    /// (millions of nodes, run by no one) whose record names only its relay,
     /// never its own IP addresses (so by key alone only a hub with a relay
     /// is found). Connections are direct where they can be, the router
     /// opening a port where it will (UPnP, NAT-PMP, PCP). A relay that
@@ -112,9 +112,9 @@ pub async fn bind_with(
     bind_as(key, network, pins, true).await
 }
 
-/// [`bind_with`], for an endpoint that only dials and is never dialled — a
-/// phone, or a hub's one exchange under a key of its own: it looks others up
-/// in the DHT and by mDNS, and leaves no word of itself in either.
+/// [`bind_with`], for an endpoint that only dials and is never dialled (a
+/// phone, or a hub's one exchange under a key of its own). It looks others
+/// up in the DHT and by mDNS, and leaves no word of itself in either.
 pub async fn bind_dialler(
     key: SecretKey,
     network: Network,
@@ -205,7 +205,7 @@ async fn internet(
             .bind_addr(std::net::SocketAddr::from(([0, 0, 0, 0], port)))
             .map_err(RelayError::transport)?;
     }
-    // Relays are always spoken, so a peer's own relay can be dialled — a
+    // Relays are always spoken, so a peer's own relay can be dialled: a
     // hub uses the ones it is given (its own relay's, learned from it; any
     // the owner names), never a default list.
     let relays = nat_relays()?.unwrap_or_else(iroh::RelayMap::empty);
@@ -223,7 +223,7 @@ pub fn ipv4_port(endpoint: &Endpoint) -> Option<u16> {
 }
 
 /// The relays the owner named to carry connections routers will not let
-/// through (`TESSERA_NAT_RELAYS`: iroh relay URLs, separated by commas) —
+/// through (`TESSERA_NAT_RELAYS`: iroh relay URLs, separated by commas):
 /// none unless they did.
 pub fn nat_relays() -> Result<Option<iroh::RelayMap>, RelayError> {
     let Some(list) = std::env::var("TESSERA_NAT_RELAYS")
@@ -251,7 +251,7 @@ fn parse_relays(list: &str) -> Result<iroh::RelayMap, RelayError> {
 /// A secret key from `path`, made on first use and written owner-read-only.
 ///
 /// Losing it is losing the identity: whoever paired with it must pair again,
-/// which is the right failure — the alternative is a key that can be
+/// which is the right failure; the alternative is a key that can be
 /// recovered by someone else.
 pub fn load_or_create_key(path: &Path) -> std::io::Result<SecretKey> {
     if let Ok(bytes) = std::fs::read(path) {
@@ -290,7 +290,7 @@ pub fn parse_addr(text: &str) -> Result<EndpointAddr, RelayError> {
 }
 
 /// The fingerprint a relay's address carries after `#`: the certificate its
-/// live relay serves, as `tessera relay` prints it — so the hub the owner
+/// live relay serves, as `tessera relay` prints it, so the hub the owner
 /// gives it to trusts that relay from the start, even when the relay can be
 /// reached only through its live relay.
 pub fn relay_fingerprint(text: &str) -> Option<String> {
@@ -395,7 +395,7 @@ pub enum Request {
     Live,
     /// An owner is inviting someone new: on a relay kept for named owners,
     /// carry newcomers' live connections too for this many minutes (at most
-    /// an hour) — so they can pair through it — after which only owners
+    /// an hour) so they can pair through it, after which only owners
     /// and the hubs they let in are carried again.
     Expect {
         /// How long the invite is good for.
@@ -409,17 +409,17 @@ pub struct RelayConfig {
     /// The most one hub may keep here, counting what others leave in its
     /// queues.
     pub quota_bytes: u64,
-    /// The only hubs that may own queues. `None` lets any hub — fine for a
+    /// The only hubs that may own queues. `None` lets any hub: fine for a
     /// relay only your family knows the address of, and bounded by the quota
     /// either way. Anyone an owner allows may read or write its queues.
     pub owners: Option<HashSet<String>>,
     /// Which network to join.
     pub network: Network,
-    /// Carry live connections too, on this TCP port — `None` to keep only
+    /// Carry live connections too, on this TCP port: `None` to keep only
     /// the mailbox. On a this-machine-only network, any free port.
     pub live_port: Option<u16>,
     /// The name or address hubs reach this machine by, when its own
-    /// addresses are not it — behind a router that forwards the port, say.
+    /// addresses are not it: behind a router that forwards the port, say.
     pub host: Option<String>,
     /// Ask a home router to forward the live port (UPnP) when this machine
     /// has no public address of its own and no `host` was given.
@@ -431,7 +431,7 @@ pub struct RelayConfig {
     pub discovery_port: Option<u16>,
 }
 
-/// The UDP port address discovery is answered on unless told otherwise —
+/// The UDP port address discovery is answered on unless told otherwise:
 /// iroh's own.
 pub const DISCOVERY_PORT: u16 = 7842;
 
@@ -652,7 +652,7 @@ impl Service {
     }
 
     /// Whether `endpoint` may have its live connections carried here: on a
-    /// relay any hub may use, anyone — capped per connection; on one kept
+    /// relay any hub may use, anyone (capped per connection); on one kept
     /// for named owners, those owners and the hubs they let in.
     fn admits(&self, endpoint: &str) -> bool {
         if endpoint == self.me {
@@ -703,8 +703,8 @@ impl iroh_relay::server::AccessControl for Door {
 const LIVE_BYTES_PER_SECOND: u32 = 16 * 1024 * 1024;
 
 /// The address this machine's live relay is reached at: the owner's word
-/// for it, else the endpoint's own — a public address first, then one on
-/// the local network — and on a this-machine-only network, loopback.
+/// for it, else the endpoint's own (a public address first, then one on
+/// the local network), and on a this-machine-only network, loopback.
 async fn live_host(endpoint: &Endpoint, config: &RelayConfig) -> String {
     if let Some(host) = config.host.as_deref().filter(|h| !h.is_empty()) {
         return host.to_string();
@@ -946,7 +946,7 @@ impl Relay {
     }
 
     /// How many times hubs have asked "where do you see me?", and how many
-    /// of them were answered — a hub that does not trust this relay's
+    /// of them were answered: a hub that does not trust this relay's
     /// certificate breaks off before it is.
     pub fn discovery_counts(&self) -> (u64, u64) {
         self.live.as_ref().map_or((0, 0), |server| {
@@ -1021,7 +1021,7 @@ impl Mailbox {
         }
     }
 
-    /// Record what the relay vouches for in `pins` — the endpoint's own.
+    /// Record what the relay vouches for in `pins`: the endpoint's own.
     pub fn with_pins(mut self, pins: tls::Pins) -> Self {
         self.pins = pins;
         self
@@ -1213,9 +1213,9 @@ impl Mailbox {
         }
     }
 
-    /// Where the relay carries live connections, if it does — and, the
-    /// answer coming over a connection to the relay's own key, its
-    /// certificate's fingerprint is vouched for here and now (see `tls`).
+    /// Where the relay carries live connections, if it does, and its
+    /// certificate's fingerprint, which is vouched for here and now because
+    /// the answer comes over a connection to the relay's own key (see `tls`).
     /// A relay from before that, which does not know the question, answers
     /// `None`.
     pub async fn live(&self) -> Result<Option<LiveRelay>, RelayError> {

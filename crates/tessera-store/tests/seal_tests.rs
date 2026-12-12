@@ -76,7 +76,7 @@ fn sealed_templates_are_ciphertext_on_disk_and_need_their_key() {
     // …and the file holds none of it.
     assert!(!has(&on_disk(&db), &bytes_of(&t)[..64]));
 
-    // No key loaded: nothing written, nothing read — never in the clear.
+    // No key loaded: nothing written, nothing read, never in the clear.
     store.drop_face_key();
     assert!(store.all_face_embeddings().is_err());
     let other = photo(&store, 2);

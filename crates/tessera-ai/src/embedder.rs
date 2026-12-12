@@ -24,7 +24,7 @@ pub trait Embedder {
 /// A deterministic, dependency-free embedder over a tiny colour vocabulary
 /// (`[red, green, blue, brightness]`).
 ///
-/// This is **not** a real semantic model — it exists so the embed → store →
+/// This is **not** a real semantic model: it exists so the embed → store →
 /// search pipeline can be verified end-to-end without model weights. It does
 /// capture a little real structure (a "red" query lands near a red image), which
 /// makes it useful in tests and demos. Swap in a CLIP embedder for real semantics.

@@ -5,7 +5,7 @@
 //! bundled reverse geocoder for the places this library is actually used: the
 //! dataset knows cities of 15,000 and up, and
 //! [`crate::geocode::ReverseGeocoder::enrich`] rightly refuses to name a place
-//! more than 50 km away — so on rural work the library has no name for a photo
+//! more than 50 km away, so on rural work the library has no name for a photo
 //! at all, while the photo itself is carrying "Shawneetown, Gallatin County,
 //! Illinois" in the corner.
 //!
@@ -13,14 +13,14 @@
 //!
 //! The recogniser returns every scrap of text it can see, and these photos are
 //! busy: street signs, a map inset with business names on it, equipment
-//! labels. Picking the address out by reading order does not work — measured
+//! labels. Picking the address out by reading order does not work: measured
 //! on real frames, the line directly above "Gallatin County" was "M", and the
 //! next one up was a bar on the map inset.
 //!
 //! What does work is geometry. The stamp is a panel of lines sharing an edge,
 //! and nothing else on the frame shares it: on the field library every overlay
 //! line ends within 1% of the frame's width of every other, while the map
-//! labels sit hundreds of pixels away. So the address is read as a *column* —
+//! labels sit hundreds of pixels away. So the address is read as a *column*:
 //! anchor on the one line whose shape is unmistakable (the coordinate pair),
 //! then take the lines below it that line up with it.
 //!
@@ -28,14 +28,14 @@
 //!
 //! Consistently, and in ways worth naming:
 //!
-//! * `Illinois` comes back as `lllinois` — a capital I read as a lower-case L.
+//! * `Illinois` comes back as `lllinois`: a capital I read as a lower-case L.
 //!   States are matched by folding the characters that look alike (`l`/`1`→`i`,
 //!   `0`→`o`, `5`→`s`, `v`→`y`) before comparing, and the canonical spelling
 //!   from the table is what gets stored, so a misread state is corrected
 //!   rather than recorded.
 //! * `County` comes back as `Countv`, and the line picks up a leading quote or
 //!   a stray letter (`"St Clair County`, `wSt Clair Countv`).
-//! * Digits in the coordinate are unreliable — `37.73` read as `87.73`, a
+//! * Digits in the coordinate are unreliable: `37.73` read as `87.73`, a
 //!   decimal point dropped entirely. The coordinate is therefore used only as
 //!   an anchor, never as a fact: its *shape* says "this is the stamp", and the
 //!   GPS in the EXIF remains the source of where the photo was taken.
@@ -69,7 +69,7 @@ impl<'a> Line<'a> {
 /// A postal address read off the face of a photo.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct OverlayPlace {
-    /// The town or village — the name the geocoder could not supply.
+    /// The town or village: the name the geocoder could not supply.
     pub town: String,
     /// The county, when the stamp carries one.
     pub county: Option<String>,
@@ -202,14 +202,14 @@ fn distance(a: &str, b: &str, max: usize) -> usize {
 /// The canonical state this line names, if it names one.
 ///
 /// Folding alone is not enough. Measured on real frames, `Illinois` comes
-/// back as `lllinois`, as `1 linois` and as `Mlinois` — the last two are
+/// back as `lllinois`, as `1 linois` and as `Mlinois`: the last two are
 /// missing a letter outright, so no amount of character-mapping will make
 /// them equal. What does work is nearness, with one guard: the best match has
 /// to be *clearly* the best. A line that is equally near two states names
 /// neither.
 ///
 /// The guard is not a guarantee. `Arkansas` is two edits from `Kansas`, so a
-/// badly enough mangled one can read as the other — the states are simply
+/// badly enough mangled one can read as the other: the states are simply
 /// that close, and no amount of care here separates them. Anything relying on
 /// this should treat the state as the weakest part of the address; the town
 /// and the county are what the geocoder could not supply anyway.
@@ -218,7 +218,7 @@ fn state_of(text: &str) -> Option<&'static str> {
     if folded.len() < 4 {
         return None;
     }
-    // One edit in a short name, two in a long one — measured against the
+    // One edit in a short name, two in a long one: measured against the
     // *state's* length, not the misreading's, because a dropped letter makes
     // the misreading shorter than the thing it is a misreading of.
     let mut best: Option<(usize, &'static str)> = None;
@@ -253,7 +253,7 @@ fn state_of(text: &str) -> Option<&'static str> {
 /// `Countv`, `Count` with its last letter lost, `St. Clair-County` with a
 /// hyphen for a space, `St. ClairCounty` with no space at all. Measured on
 /// the field library, each of the last three turned up, and each time the
-/// line was then taken for the *town* — "St. Clair-County, Illinois" — because
+/// line was then taken for the *town* ("St. Clair-County, Illinois"), because
 /// a line that is not a county is a candidate for the name above one.
 fn county_of(text: &str) -> Option<String> {
     let cleaned = text.trim_matches(|c: char| !c.is_ascii_alphanumeric());
@@ -262,7 +262,7 @@ fn county_of(text: &str) -> Option<String> {
     if !matches!(&lower[at + "count".len()..], "" | "y" | "v") {
         return None;
     }
-    // Glued to the name, it has to be a capital — `ClairCounty` — or every
+    // Glued to the name, it has to be a capital (`ClairCounty`), or every
     // word ending in "count" is a county.
     let glued = cleaned[..at]
         .chars()
@@ -272,7 +272,7 @@ fn county_of(text: &str) -> Option<String> {
         return None;
     }
     let name = cleaned[..at].trim_end_matches(|c: char| c.is_whitespace() || c == '-');
-    // A stray lower-case letter glued to the front of the name — `wSt Clair`.
+    // A stray lower-case letter glued to the front of the name: `wSt Clair`.
     let name = match name.chars().next() {
         Some(first)
             if first.is_ascii_lowercase()
@@ -311,7 +311,7 @@ fn plausible_town(text: &str) -> bool {
 ///
 /// Both sides are folded: `fold` turns `v` into `y`, so comparing a folded
 /// word against the plain list never matched `avenue`, `drive` or `lane`. The
-/// longer words are also matched within one edit — the tail of `"500 Illinois
+/// longer words are also matched within one edit: the tail of `"500 Illinois
 /// Avenue"` came back on its own line as `AvenLe`, and was taken for the town.
 fn is_street(text: &str) -> bool {
     let last = fold(text.rsplit(char::is_whitespace).next().unwrap_or(text));
@@ -343,7 +343,7 @@ fn looks_like_coordinates(text: &str) -> bool {
 
 /// The address a capture app stamped on this frame, if it stamped one.
 ///
-/// `lines` are the recognised regions of the **upright** frame — the decode
+/// `lines` are the recognised regions of the **upright** frame: the decode
 /// seam applies EXIF orientation, so a photo from a phone held upright is
 /// already the right way up by the time it reaches here.
 pub fn read_place(lines: &[Line<'_>]) -> Option<OverlayPlace> {
@@ -365,7 +365,7 @@ pub fn read_place(lines: &[Line<'_>]) -> Option<OverlayPlace> {
 
     let state = column.iter().find_map(|l| state_of(l.text))?;
     // The town sits directly above the county, or above the state when the
-    // stamp carries no county — with whatever the recogniser hallucinated in
+    // stamp carries no county: with whatever the recogniser hallucinated in
     // between skipped over.
     let below = column
         .iter()
@@ -396,7 +396,7 @@ pub struct Sighting<'a> {
     pub county: Option<&'a str>,
     /// The state, already canonical.
     pub state: &'a str,
-    /// `(lat, lon)` from the photo's EXIF — never from the stamp.
+    /// `(lat, lon)` from the photo's EXIF, never from the stamp.
     pub at: Option<(f64, f64)>,
 }
 
@@ -419,7 +419,7 @@ enum Part {
 /// How big a patch of ground counts as "nearby", in degrees.
 ///
 /// A sighting is weighed against those in its own cell and the eight around
-/// it, so the neighbourhood is three cells across — about 50 km north to
+/// it, so the neighbourhood is three cells across: about 50 km north to
 /// south. That is wide enough to take in a whole job, and narrow enough that
 /// two real towns a letter apart are unlikely to fall inside it together.
 const CELL_DEG: f64 = 0.15;
@@ -429,8 +429,8 @@ const MIN_AGREEING: usize = 2;
 
 /// Correct each sighting's town and county by the photos taken around it.
 ///
-/// A village name is exactly what nothing else can check — that is why the
-/// geocoder could not supply it — but the same stamp is on every photo of a
+/// A village name is exactly what nothing else can check (that is why the
+/// geocoder could not supply it), but the same stamp is on every photo of a
 /// job, and the recogniser does not make the same mistake twice. Measured on
 /// a third of the field library, 188 addresses read: every misreading was a
 /// one-off (`East St. Loiis`, `Nashington Court House`, `JDayton`), sitting
@@ -444,7 +444,7 @@ const MIN_AGREEING: usize = 2;
 /// reading nothing nearby can speak to is kept as it was read: one photo in a
 /// village is still that village's only witness.
 ///
-/// The state is never touched — it is already matched against the fifty — and
+/// The state is never touched (it is already matched against the fifty), and
 /// neither is a sighting with no coordinates, which has no neighbours.
 pub fn corroborate(sightings: &[Sighting<'_>]) -> Vec<Agreed> {
     let mut towns = Tally::new();
@@ -552,16 +552,16 @@ fn agree(read: &str, votes: &HashMap<&str, usize>, part: Part) -> String {
 ///
 /// Three shapes, each measured on the field library:
 ///
-/// * **A letter or two wrong** — `Nashington Court House`, `East St. Loiis`,
+/// * **A letter or two wrong**: `Nashington Court House`, `East St. Loiis`,
 ///   `Davton`. Compared folded, so spacing and punctuation (`East St.Louis`,
 ///   `St  Clair`) cost nothing, within one edit for a name of five letters or
 ///   more and two for one of ten. Short names get none: `Troy` and `Tory` are
 ///   both towns.
-/// * **Something glued to the front** — `JDayton`, `anMontgomery`,
+/// * **Something glued to the front**: `JDayton`, `anMontgomery`,
 ///   `4Montgomery`: the known name follows a letter or digit with no space,
 ///   starting with its own capital. Or it follows a gap two spaces wide,
 ///   which is two regions run together: `ARA  Sauget`.
-/// * **For a county, a whole word in front** — `Gatewa St. Clair`, `y
+/// * **For a county, a whole word in front**: `Gatewa St. Clair`, `y
 ///   Fayette`: a map label on the same line. Not for a town, where the word
 ///   in front is as likely to be real: `East Alton` is not `Alton`.
 fn same_name(read: &str, known: &str, part: Part) -> bool {
@@ -612,7 +612,7 @@ mod tests {
             .collect()
     }
 
-    /// Recognised output from a real frame, verbatim — including the stray
+    /// Recognised output from a real frame, verbatim, including the stray
     /// "M" the recogniser put between the town and the county, and the bar on
     /// the map inset that reading order would have picked instead.
     const SHAWNEETOWN: &[Row<'static>] = &[
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn a_coordinate_the_recogniser_mangled_is_still_an_anchor() {
         // `37.79925491` came back without its leading 3 and without the space
-        // before the longitude. It is never used as a number — only its shape
+        // before the longitude. It is never used as a number: only its shape
         // says "the stamp starts here".
         let rows = lines(&[
             ("Index number: 156", (1960, 3053, 1018, 97)),
@@ -695,8 +695,8 @@ mod tests {
             ("Lincoln Street", (62, 3864, 310, 39)),
         ]);
         assert_eq!(read_place(&rows), None);
-        // A stamp with a coordinate but no address — measured on real frames,
-        // about one in four — is not half an answer.
+        // A stamp with a coordinate but no address (measured on real frames,
+        // about one in four) is not half an answer.
         let rows = lines(&[
             ("Index number: 152", (1963, 3023, 1019, 104)),
             ("37.73547143 88.26560335", (1455, 3325, 1519, 101)),
@@ -713,11 +713,11 @@ mod tests {
         assert_eq!(state_of("Mlssouri"), Some("Missouri"));
         assert_eq!(state_of("Kentuckv"), Some("Kentucky"));
         assert_eq!(state_of("Shawneetown"), None);
-        // Read badly enough to be missing a letter — both measured.
+        // Read badly enough to be missing a letter: both measured.
         assert_eq!(state_of("1 linois"), Some("Illinois"));
         assert_eq!(state_of("Mlinois"), Some("Illinois"));
 
-        // No two states may fold to the same word — that would make them
+        // No two states may fold to the same word: that would make them
         // indistinguishable however carefully they were read.
         for (i, a) in STATES.iter().enumerate() {
             for b in &STATES[i + 1..] {
@@ -727,7 +727,7 @@ mod tests {
 
         // Some states are genuinely near neighbours: `Arkansas` is two edits
         // from `Kansas`. Nearness cannot tell those apart, so the guarantee
-        // is narrower and is what is asserted here — each still reads as
+        // is narrower and is what is asserted here: each still reads as
         // itself, and a word that sits equally near two states names neither.
         assert_eq!(state_of("Arkansas"), Some("Arkansas"));
         assert_eq!(state_of("Kansas"), Some("Kansas"));

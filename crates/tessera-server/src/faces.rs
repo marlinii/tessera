@@ -8,15 +8,15 @@
 //! transaction, stops the pass at once, and is remembered: they stay off
 //! until the owner turns them on again.
 //!
-//! What does leave — photos chosen by who is in them, and what an agent is
-//! told about people — waits for the owner's agreement to
+//! What does leave (photos chosen by who is in them, and what an agent is
+//! told about people) waits for the owner's agreement to
 //! `docs/faces-consent.md`, given once and kept until faces are turned off.
 //! A restart or a change to the wording never asks again.
 //!
 //! Templates are sealed under a key kept in the system keychain (see
 //! `keychain` and `tessera_store::FaceKey`): made when faces are turned on,
 //! loaded at every start, and destroyed first when they are turned off.
-//! Without it the face pass does not run — faces are paused — and nothing
+//! Without it the face pass does not run (faces are paused), and nothing
 //! is ever written in the clear instead.
 
 use axum::extract::Path;
@@ -40,8 +40,8 @@ use crate::state::AppState;
 const KEY_TO_DESTROY: &str = "faces_key_to_destroy";
 
 /// Load this library's face key from the keychain, making it the first
-/// time, and give it to the store. A key the keychain no longer has — or
-/// one that does not open the templates — means the templates cannot be
+/// time, and give it to the store. A key the keychain no longer has (or
+/// one that does not open the templates) means the templates cannot be
 /// read again: they are let go (what the owner made of the faces stays,
 /// waiting to be found again) and a new key is made. Returns a sentence for
 /// the log when that happened.
@@ -81,8 +81,8 @@ fn unseal(st: &AppState) -> Result<Option<String>, String> {
     Ok(note.map(|n| format!("{n}: templates will be found again; names and choices are kept")))
 }
 
-/// A key that could not be destroyed when faces were turned off — the
-/// keychain was locked — is destroyed now.
+/// A key that could not be destroyed when faces were turned off (the
+/// keychain was locked) is destroyed now.
 fn destroy_leftover_key(st: &AppState) {
     let (Some(keys), Ok(Some(id))) = (st.face_keys.as_ref(), st.store.meta(KEY_TO_DESTROY)) else {
         return;
@@ -102,7 +102,7 @@ fn destroy_leftover_key(st: &AppState) {
     }
 }
 
-/// Load the detector and then the face key, and set the pass going —
+/// Load the detector and then the face key, and set the pass going,
 /// unless faces were turned off meanwhile, when it returns `Ok(false)` and
 /// leaves everything as turning off left it.
 fn start(st: &AppState) -> Result<bool, String> {
@@ -112,7 +112,7 @@ fn start(st: &AppState) -> Result<bool, String> {
     if st.face_keys.is_none() {
         return Err("this Tessera has nowhere to keep the face key".into());
     }
-    // The slow part — the first time, a download — outside the lock.
+    // The slow part (the first time, a download) outside the lock.
     let detector = loader().map_err(|e| format!("the face detector did not load ({e})"))?;
     // Under the pass lock, which turning off holds while it deletes: either
     // this lands first and turning off undoes it, or turning off landed
@@ -155,8 +155,8 @@ fn started(st: &AppState) {
 }
 
 /// At start: unless the owner turned faces off, load the detector and the
-/// face key — in the background, since the first time downloads the
-/// models — and start the pass. A failure leaves faces paused and says
+/// face key (in the background, since the first time downloads the
+/// models), and start the pass. A failure leaves faces paused and says
 /// why; the library opens either way.
 pub fn resume(st: &AppState) {
     destroy_leftover_key(st);
@@ -224,7 +224,7 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
     let detector = st.face_detector();
     // Live shares that choose photos by person: turning faces off stops
     // the ones that take someone in, and empties the ones that leave
-    // someone out — the owner is told before, not after.
+    // someone out, the owner is told before, not after.
     let mut taking_in = 0;
     let mut leaving_out = 0;
     for share in st.store.list_shares()? {
@@ -240,7 +240,7 @@ fn describe(st: &AppState) -> tessera_core::Result<Value> {
     let faces = st.store.face_count()?;
     let people = st.store.list_people()?.len();
     let off = st.store.faces_turned_off()?;
-    // On, but not running — and why. The owner can always turn faces off
+    // On, but not running, and why. The owner can always turn faces off
     // and delete what is kept, whatever stopped the detector.
     let waits = faces_wait_for(st.store.as_ref())?;
     let paused = if detector.is_some() || off.is_some() {
@@ -304,7 +304,7 @@ async fn status(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     Ok(Json(blocking(move || describe(&s)).await?))
 }
 
-/// Turn faces on — after the owner turned them off, or to try again when
+/// Turn faces on: after the owner turned them off, or to try again when
 /// the detector did not load.
 async fn turn_on(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     if st.face_loader().is_none() {
@@ -357,7 +357,7 @@ async fn turn_on(State(st): State<AppState>) -> ApiResult<Json<Value>> {
 
 #[derive(Deserialize)]
 struct Agree {
-    /// The version of the text the owner was shown — so agreeing to a page
+    /// The version of the text the owner was shown, so agreeing to a page
     /// that was stale when they pressed the button agrees to nothing.
     version: String,
 }
@@ -391,8 +391,8 @@ async fn agree(State(st): State<AppState>, Json(req): Json<Agree>) -> ApiResult<
 async fn turn_off(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     let s = st.clone();
     let out = blocking(move || {
-        // Stopped first, then wait out any batch already running — it holds
-        // the pass lock — so nothing writes a face back after the delete.
+        // Stopped first, then wait out any batch already running (it holds
+        // the pass lock), so nothing writes a face back after the delete.
         s.set_face_detector(None);
         let (gone, key_destroyed) = {
             let _no_batch = s.face_pass.lock().unwrap_or_else(|e| e.into_inner());
@@ -433,7 +433,7 @@ struct Region {
     region: String,
 }
 
-/// Where the owner lives — asked once, changeable. Faces start once it is
+/// Where the owner lives: asked once, changeable. Faces start once it is
 /// known, unless the law there needs the owner to take on the consent of
 /// the people in their photos first; a move there stops them until then.
 async fn set_region(State(st): State<AppState>, Json(req): Json<Region>) -> ApiResult<Json<Value>> {
@@ -471,7 +471,7 @@ struct Responsible {
 }
 
 /// In Illinois: the owner confirms that getting the consent of the people in
-/// their photos is theirs to do — and faces start.
+/// their photos is theirs to do, and faces start.
 async fn responsible(
     State(st): State<AppState>,
     Json(req): Json<Responsible>,
@@ -560,7 +560,7 @@ pub fn keep_schedule(st: &AppState) {
     });
 }
 
-/// Forget one person completely, at the owner's word — someone asked to
+/// Forget one person completely, at the owner's word: someone asked to
 /// be, or the owner chose to.
 async fn forget_person(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let s = st.clone();

@@ -1,13 +1,13 @@
 //! The enrichment passes (spec §6), each as **one bounded batch**.
 //!
-//! Nothing here decides how much work to do, or when — that is the
+//! Nothing here decides how much work to do, or when: that is the
 //! scheduler's job ([`crate::enrich`]). These functions take a batch size, do
 //! at most that much, and report what they did.
 //!
 //! The split is the point. A pass that drains the whole library in one call
 //! cannot be paced, cannot let a photo that just arrived cut ahead of a week
-//! of captioning, and cannot be stopped. Every pass is incremental — each
-//! keeps its own per-photo completion marker, versioned by pass — so a batch
+//! of captioning, and cannot be stopped. Every pass is incremental (each
+//! keeps its own per-photo completion marker, versioned by pass), so a batch
 //! resumes exactly where the last one stopped, including for photos that
 //! arrived in between.
 
@@ -23,7 +23,7 @@ use crate::state::AppState;
 
 /// What to do with each photo just before it is handed to `capability`'s
 /// brain: when that brain is off this computer, record that the photo is
-/// leaving (spec §12 — every photo sent is logged).
+/// leaving (spec §12: every photo sent is logged).
 fn recorder(st: &AppState, capability: Capability) -> impl Fn(PhotoId) + '_ {
     let away = st.brains.sending(capability);
     move |id| {
@@ -43,13 +43,13 @@ pub(crate) const CHEAP_BATCH: usize = 64;
 /// between photos.
 pub(crate) const VLM_BATCH: usize = 1;
 
-/// A pass's backlog, or zero if the store cannot be asked right now — a
+/// A pass's backlog, or zero if the store cannot be asked right now: a
 /// progress number is not worth failing a request over.
 fn count(pending: tessera_core::Result<u64>) -> u64 {
     pending.unwrap_or(0)
 }
 
-/// Semantic embeddings (spec §6 Pass 1) — first, because semantic search is
+/// Semantic embeddings (spec §6 Pass 1): first, because semantic search is
 /// the first thing anyone tries on a fresh library.
 pub(crate) fn embed(st: &AppState, batch: usize) -> tessera_ai::EmbedReport {
     let Some(embedder) = st.embedder.get() else {
@@ -174,7 +174,7 @@ pub(crate) fn objects_pending(st: &AppState) -> u64 {
     count(ObjectIndex::new(detector.as_ref(), st.store.as_ref()).pending_count())
 }
 
-/// Faces — only when the owner opted in (Design Law 7). With no detector
+/// Faces: only when the owner opted in (Design Law 7). With no detector
 /// attached this pass does not exist.
 pub(crate) fn faces(st: &AppState, batch: usize) -> FaceReport {
     let _running = st.face_pass.lock().unwrap_or_else(|e| e.into_inner());
@@ -197,7 +197,7 @@ pub(crate) fn faces_pending(st: &AppState) -> u64 {
     }
 }
 
-/// The VLM narrative — minutes per photo, so it goes last and goes slowly.
+/// The VLM narrative: minutes per photo, so it goes last and goes slowly.
 pub(crate) fn captions(st: &AppState, batch: usize) -> u64 {
     let Some(captioner) = st.captioner.get() else {
         return 0;

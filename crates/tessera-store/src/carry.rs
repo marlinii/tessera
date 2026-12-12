@@ -6,15 +6,15 @@
 //! redone; what the **owner** made of the faces is not a guess, and is
 //! carried onto the face found at the same place in the same photo:
 //!
-//! - the people they named — or once named, since a share may still name
-//!   them by key — keep their faces, their cluster number and their keys,
+//! - the people they named (or once named, since a share may still name
+//!   them by key) keep their faces, their cluster number and their keys,
 //!   so every share by person goes on holding the same photos;
 //! - a face they confirmed stays confirmed;
 //! - a face they took out of someone ("not them") stays out.
 //!
 //! Such a face keeps its row, and so its id: the corrections that shaped it
-//! still undo. When the detection is redone its template goes at once —
-//! templates from two detectors mean nothing to each other — and it waits,
+//! still undo. When the detection is redone its template goes at once
+//! (templates from two detectors mean nothing to each other), and it waits,
 //! still in its cluster, as an *earlier* face, until the new detector
 //! reaches its photo. Matched, it takes the new box and template; not
 //! matched, it stays earlier, for the owner to judge on the person's page.
@@ -37,7 +37,7 @@ pub(crate) const SHAPED: &str = "(f.confirmed = 1
 ///
 /// Scans are made stale, not deleted, so a share that leaves someone out
 /// goes on holding back, through the re-detection, exactly what it held
-/// back before — what the earlier detector saw stands until the new one has
+/// back before: what the earlier detector saw stands until the new one has
 /// looked.
 pub(crate) fn faces_again() -> [String; 3] {
     [
@@ -62,14 +62,14 @@ pub(crate) const FACES_WIPED: &[&str] = &[
 /// What turning faces off deletes besides the faces and names themselves:
 /// everything the face layer made or was told that could say who is who.
 ///
-/// - the scan markers and every sharing key — a share that named someone
+/// - the scan markers and every sharing key: a share that named someone
 ///   now fails closed;
 /// - the corrections that named people, confirmed faces, took faces out of
 ///   someone, or answered a suggestion about people (whose record keeps the
-///   suggestion's title — their names);
+///   suggestion's title: their names);
 /// - what agents asked the face tools, as the audit log kept it: the call
-///   stays on the record, its arguments — a name given, a person asked
-///   about — do not.
+///   stays on the record, its arguments (a name given, a person asked
+///   about) do not.
 pub(crate) const FORGOTTEN: &[&str] = &[
     "DELETE FROM face_scan",
     "DELETE FROM person_key",
@@ -104,7 +104,7 @@ pub(crate) const FORGOTTEN: &[&str] = &[
 /// Set while a withdrawal's rewrite of the database is still owed.
 pub(crate) const SCRUB_PENDING: &str = "faces_scrub_pending";
 
-/// Whether a provider is a stand-in — the same test as `tessera-ai`'s
+/// Whether a provider is a stand-in: the same test as `tessera-ai`'s
 /// `is_stand_in`, which this crate cannot depend on.
 pub(crate) fn is_stand_in(provider: &str) -> bool {
     provider.starts_with("mock")
@@ -179,7 +179,7 @@ impl Bounds {
 }
 
 /// Below this, two boxes are not the same face. Detectors draw a face's box
-/// differently — one to the chin, another to the hairline — and one 1.6
+/// differently (one to the chin, another to the hairline), and one 1.6
 /// times the other's side, holding it, still overlaps it by 0.39; two faces
 /// side by side in a crowd barely overlap at all.
 const SAME_FACE: f64 = 0.3;
@@ -230,8 +230,8 @@ pub(crate) fn pair_up(
 }
 
 /// An earlier box the new scan did not find, moved into the new frame when
-/// it is the same picture at another size — so its crop still shows the
-/// face — and left as it was when it is not.
+/// it is the same picture at another size (so its crop still shows the
+/// face), and left as it was when it is not.
 pub(crate) fn into_frame(
     b: Bounds,
     earlier_frame: Option<(f64, f64)>,
@@ -298,7 +298,7 @@ mod tests {
             Some((1000.0, 750.0)),
         );
         assert_eq!(pairs, vec![(0, 0)]);
-        // And a box not found again moves with the frame — when the frame
+        // And a box not found again moves with the frame: when the frame
         // is the same picture, not when it turned.
         let moved = into_frame(earlier[0], Some((2000.0, 1500.0)), Some((1000.0, 750.0)));
         assert_eq!(moved, new[0]);

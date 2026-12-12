@@ -1,5 +1,5 @@
 //! Say whether this network's router would forward the relay's live port:
-//! which of UPnP, NAT-PMP and PCP it answers. Asks only — forwards nothing.
+//! which of UPnP, NAT-PMP and PCP it answers. Asks only: forwards nothing.
 //!
 //! `cargo run -p tessera-relay --example router`
 

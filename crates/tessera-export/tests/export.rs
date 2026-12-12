@@ -83,7 +83,7 @@ fn lines(dir: &Path, file: &str) -> Vec<Value> {
         .collect()
 }
 
-/// Every byte the export wrote, as one string — for saying what is not in it.
+/// Every byte the export wrote, as one string: for saying what is not in it.
 fn everything(dir: &Path) -> String {
     let mut all = String::new();
     for entry in fs::read_dir(dir).unwrap() {
@@ -277,7 +277,7 @@ fn the_vault_never_leaves_and_sensitive_only_when_told() {
         .unwrap();
     let vault = l.store.create_vault("Private").unwrap();
     l.store.put_in_vault(vaulted, Some(vault)).unwrap();
-    // Open on the owner's screen — and still not exported.
+    // Open on the owner's screen, and still not exported.
     l.store.unlock_vault(vault).unwrap();
 
     let place = l.store.put_entity(EntityKind::Place, "St. Louis").unwrap();
@@ -332,7 +332,7 @@ fn the_vault_never_leaves_and_sensitive_only_when_told() {
     }
     assert_eq!(lines(&dir, "captions.jsonl").len(), 1);
     assert_eq!(lines(&dir, "receipts.jsonl").len(), 1);
-    // The event is still there — the open photo was in it — without the
+    // The event is still there (the open photo was in it) without the
     // summary written over the sensitive one.
     let graph: Value =
         serde_json::from_slice(&fs::read(dir.join("graph.jsonld")).unwrap()).unwrap();
@@ -346,7 +346,7 @@ fn the_vault_never_leaves_and_sensitive_only_when_told() {
     assert!(ev.get("description").is_none());
     assert!(verify(&dir).unwrap().ok());
 
-    // Told to, the sensitive photo goes — the vaulted one still does not.
+    // Told to, the sensitive photo goes: the vaulted one still does not.
     let dir = l.out("told");
     let report = export(
         &l.store,
@@ -413,7 +413,7 @@ fn a_stand_in_caption_is_not_exported_and_a_changed_file_is_not_copied() {
     assert!(verify(&dir).unwrap().ok());
 
     // A picture a model generated from the described photo has a
-    // description too — and is not exported as a photo of anything.
+    // description too, and is not exported as a photo of anything.
     let generated = l.photo(
         "made.jpg",
         MARCH_22 + 5,

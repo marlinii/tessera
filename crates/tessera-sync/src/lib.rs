@@ -1,6 +1,6 @@
 //! The owner's phones sending their photos to the library (spec §5.3).
 //!
-//! A phone is another iroh node with a key of its own, like a hub — but not
+//! A phone is another iroh node with a key of its own, like a hub, but not
 //! a peer. It is paired once, with a one-time invite the library shows as a
 //! QR code, and known by its key after that. It sees nothing of the
 //! library; it only asks what the library lacks, and sends it.
@@ -9,7 +9,7 @@
 //!   library's own content hash) and asks "have you these?" a batch at a
 //!   time; only what the library lacks travels. Photos the library had and
 //!   the owner deleted are remembered, and not sent again.
-//! - **Byte for byte.** The original file is what is kept — HEIC as HEIC —
+//! - **Byte for byte.** The original file is what is kept (HEIC as HEIC)
 //!   checked against its hash before the library takes it in. Previews are
 //!   the hub's business.
 //! - **Resumable.** A photo goes in chunks, each written before it is
@@ -18,7 +18,7 @@
 //! - **The same roads.** The phone dials the hub's key like any peer does:
 //!   directly at home (at the addresses its invite carried, or by mDNS), and
 //!   away through the owner's relay, which the DHT names under the hub's
-//!   key — the DHT never carries the hub's own address. No server of
+//!   key, the DHT never carries the hub's own address. No server of
 //!   anyone's is asked anything.
 //!
 //! [`desk`] is the library's side; [`phone`] is the phone's.

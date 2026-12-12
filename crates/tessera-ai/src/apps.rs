@@ -5,11 +5,11 @@
 //! providers do not let another program sign in as them: Anthropic blocks
 //! plan sign-ins outside its own apps, OpenAI's "Sign in with ChatGPT" is
 //! for partners it admits, and Google suspends accounts whose Gemini sign-in
-//! is used by other software (which is why there is no Gemini here — a
+//! is used by other software (which is why there is no Gemini here: a
 //! Gemini API key is the way).
 //!
 //! What they do provide is their own command-line app. So that is what
-//! Tessera uses — on three terms of its own:
+//! Tessera uses, on three terms of its own:
 //!
 //! 1. **The sign-in is Tessera's alone.** The app is run with a private
 //!    home inside the library's own folder (`CODEX_HOME`,
@@ -109,7 +109,7 @@ impl App {
         }
     }
 
-    /// The app, about to be run with Tessera's private home for it — the
+    /// The app, about to be run with Tessera's private home for it: the
     /// only sign-in it will see or change.
     pub fn command(self, program: &Path, home: &Path) -> Command {
         let mut command = Command::new(program);
@@ -168,7 +168,7 @@ impl App {
         dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
     }
 
-    /// Whether the app at `program` is signed in, and how — asked of the
+    /// Whether the app at `program` is signed in, and how: asked of the
     /// app itself, which answers without sending anything.
     pub fn signed_in(self, program: &Path, home: &Path) -> Result<String> {
         let (args, timeout): (&[&str], _) = match self {
@@ -198,7 +198,7 @@ impl App {
                     return Err(not());
                 }
                 // Codex says this for as long as a sign-in file exists, even
-                // one long expired — so it is reported as what it is.
+                // one long expired, so it is reported as what it is.
                 Ok(if said.contains("ChatGPT") {
                     "a ChatGPT plan (Codex does not say whether it still works; an expired \
                      sign-in shows at the first question)"
@@ -351,7 +351,7 @@ pub fn sandbox() -> Option<PathBuf> {
 /// programs, the app's installation, its private `home`, and `dir`.
 ///
 /// Not the owner's home. Not their photos. Not the library. The app can
-/// reach the network — it has to, to ask its provider — and nothing else.
+/// reach the network (it has to, to ask its provider), and nothing else.
 /// `None` when this system has no sandbox to offer.
 pub fn confined(
     program: &Path,
@@ -363,7 +363,7 @@ pub fn confined(
     let real = program.canonicalize().ok()?;
     // What the app is made of: a Node installation (its `bin` and `lib`),
     // or the folder its own binary sits in.
-    // A Node installation only if the program is really inside one — and
+    // A Node installation only if the program is really inside one, and
     // never the system's root, which a system-wide Node would otherwise
     // make "the installation", opening everything.
     let install = real
@@ -434,8 +434,8 @@ pub fn confined(
 /// said plainly, else its last line marked as an error, else its first.
 ///
 /// Codex reports itself "logged in" for as long as its sign-in file
-/// exists — a sign-in six months stale passed that check on the machine
-/// this was written on — so an expired one is only found out here, and
+/// exists (a sign-in six months stale passed that check on the machine
+/// this was written on), so an expired one is only found out here, and
 /// the owner should be told that, not shown the app's first line of noise.
 fn why(a: &str, b: &str) -> String {
     let all = format!("{a}\n{b}");

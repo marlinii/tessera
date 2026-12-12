@@ -6,120 +6,120 @@ use tessera_core::{Error, Result};
 /// Ordered schema migrations. The resulting `user_version` is the migration's
 /// index + 1, so appending a new entry is the only step needed to add a migration.
 const MIGRATIONS: &[&str] = &[
-    // v1 — INDEX layer (spec §7.1): the zero-AI free core schema.
+    // v1: INDEX layer (spec §7.1). The zero-AI free core schema.
     include_str!("sql/0001_index_layer.sql"),
-    // v2 — job queue (spec §7.1 `job`): resumable background work.
+    // v2: job queue (spec §7.1 `job`). Resumable background work.
     include_str!("sql/0002_job_queue.sql"),
-    // v3 — re-key the FTS index by rowid so re-index deletes are O(1) (was O(n),
+    // v3: re-key the FTS index by rowid so re-index deletes are O(1) (was O(n),
     //      making bulk ingest O(n^2)).
     include_str!("sql/0003_fts_rowid.sql"),
-    // v4 — embedding vectors (spec §6.1): per-photo, per-model f32 blobs.
+    // v4: embedding vectors (spec §6.1). Per-photo, per-model f32 blobs.
     include_str!("sql/0004_embeddings.sql"),
-    // v5 — VLM captions (spec §6 Pass 3): per-photo, per-model narrative text,
+    // v5: VLM captions (spec §6 Pass 3). Per-photo, per-model narrative text,
     //      re-runnable by pass_version and folded into FTS.
     include_str!("sql/0005_captions.sql"),
-    // v6 — BRAIN layer (spec §7.1, Pass 4): entities, events, rollups, and the
+    // v6: BRAIN layer (spec §7.1, Pass 4). Entities, events, rollups, and the
     //      schema for relationships/corrections.
     include_str!("sql/0006_brain.sql"),
-    // v7 — OCR (spec §6 Pass 2): recognized text regions + per-photo scan
+    // v7: OCR (spec §6 Pass 2). Recognized text regions + per-photo scan
     //      markers, re-runnable by pass_version and folded into FTS.
     include_str!("sql/0007_ocr.sql"),
-    // v8 — agent policy (spec §8): per-agent MCP tool grants + audit log.
+    // v8: agent policy (spec §8). Per-agent MCP tool grants + audit log.
     include_str!("sql/0008_mcp_policy.sql"),
-    // v9 — faces (spec §6 Pass 2, Design Law 7): local-only
+    // v9: faces (spec §6 Pass 2, Design Law 7). Local-only
     //      detections + embeddings, anonymous clusters, person labels.
     include_str!("sql/0009_faces.sql"),
-    // v10 — tags (spec §7.1): AI object labels + user keywords, folded into
+    // v10: tags (spec §7.1). AI object labels + user keywords, folded into
     //       FTS; object scans re-runnable by pass_version.
     include_str!("sql/0010_tags.sql"),
-    // v11 — appearance (spec §6 Pass 2): aesthetic/quality scores, dominant
+    // v11: appearance (spec §6 Pass 2). Aesthetic/quality scores, dominant
     //       colors, and screenshot/document classification. Colors and the
     //       non-photo kinds fold into FTS.
     include_str!("sql/0011_appearance.sql"),
-    // v12 — derivation (spec §8.3): which photos were made from which, and
+    // v12: derivation (spec §8.3). Which photos were made from which, and
     //       by whom. Originals are never edited in place, so this is the
     //       thread back to the untouched frame.
     include_str!("sql/0012_derivation.sql"),
-    // v13 — watched folders (spec §5.1): the places the daemon keeps an eye
+    // v13: watched folders (spec §5.1). The places the daemon keeps an eye
     //       on so the library stays current on its own.
     include_str!("sql/0013_sources.sql"),
-    // v14 — the timeline index (spec §16 Phase 1: browsing 50k smoothly):
-    //       keyset paging over capture-or-import time, newest first.
+    // v14: the timeline index (spec §16 Phase 1: browsing 50k smoothly).
+    //       Keyset paging over capture-or-import time, newest first.
     include_str!("sql/0014_timeline_index.sql"),
-    // v15 — files we could not read (spec §5.1): recorded with the decoder
+    // v15: files we could not read (spec §5.1). Recorded with the decoder
     //       version that failed, so a better decoder picks them all up again.
     include_str!("sql/0015_decode_failures.sql"),
-    // v16 — library-level facts, starting with the decoder build that made
+    // v16: library-level facts, starting with the decoder build that made
     //       the pixel-derived layers (spec §5.1).
     include_str!("sql/0016_library_meta.sql"),
-    // v17 — the burst index: a timeline page asks which frames are in each
+    // v17: the burst index. A timeline page asks which frames are in each
     //       burst it shows, and that was a full scan per question.
     include_str!("sql/0017_group_index.sql"),
-    // v18 — vaults (spec §9.1): named containers the owner creates, locks and
+    // v18: vaults (spec §9.1). Named containers the owner creates, locks and
     //       shares, replacing the single `photo.vaulted` boolean.
     include_str!("sql/0018_vaults.sql"),
-    // v19 — where a place name came from: the bundled geocoder, or the
+    // v19: where a place name came from. The bundled geocoder, or the
     //       address the capture app burnt into the frame.
     include_str!("sql/0019_place_source.sql"),
-    // v20 — the address as read off the photo, kept apart from the name it
+    // v20: the address as read off the photo, kept apart from the name it
     //       is filed under, so its neighbours can correct the one without
     //       losing the other.
     include_str!("sql/0020_place_reading.sql"),
-    // v21 — sharing between hubs: pinned peers, one-time invites, album
+    // v21: sharing between hubs. Pinned peers, one-time invites, album
     //       shares with their role/content/memory dials, contributions, and
     //       the per-peer audit log (spec §9.2–§9.3).
     include_str!("sql/0021_sharing.sql"),
-    // v22 — sharing through a relay while one side is offline: each shared
+    // v22: sharing through a relay while one side is offline. Each shared
     //       album's queue and epoch keys, who holds them, what is already
     //       there, and the relay each peer said it uses (spec §9.3).
     include_str!("sql/0022_relay.sql"),
-    // v23 — a share holds a scope rather than an album: selections in and
+    // v23: a share holds a scope rather than an album. Selections in and
     //       out, the name its peer sees, the album contributions land in;
     //       the relay's bookkeeping filed by scope (spec §9.2).
     include_str!("sql/0023_share_scope.sql"),
-    // v24 — the old record of who a vault is shared with goes: a vault is
+    // v24: the old record of who a vault is shared with goes. A vault is
     //       shared by a share whose scope names it.
     include_str!("sql/0024_vault_share_gone.sql"),
-    // v25 — whether a share's peer may let its agents search it (§8.7).
+    // v25: whether a share's peer may let its agents search it (§8.7).
     include_str!("sql/0025_share_agents.sql"),
-    // v26 — spaces: an album several peers look at and add to, each through
+    // v26: spaces. An album several peers look at and add to, each through
     //       a share of their own (§9.4).
     include_str!("sql/0026_spaces.sql"),
-    // v27 — removals asked of an offline space owner, as the asker keeps
+    // v27: removals asked of an offline space owner, as the asker keeps
     //       them until the owner has decided (§9.4).
     include_str!("sql/0027_pending_removals.sql"),
-    // v28 — which photos the owner has opened, for "forgotten gems" (§10.4).
+    // v28: which photos the owner has opened, for "forgotten gems" (§10.4).
     include_str!("sql/0028_photo_views.sql"),
-    // v29 — people in a share's scope: confirmed faces and stable person
+    // v29: people in a share's scope. Confirmed faces and stable person
     //       keys (§9.2, Design Law 7).
     include_str!("sql/0029_people_in_scope.sql"),
-    // v30 — the frame each face scan looked at, so people are carried
+    // v30: the frame each face scan looked at, so people are carried
     //       across a re-detection by where their faces are (§6 Pass 2).
     include_str!("sql/0030_faces_carry_over.sql"),
-    // v31 — a space of someone: the person it is of, and what was taken
+    // v31: a space of someone. The person it is of, and what was taken
     //       out of it (§9.4, §10.5).
     include_str!("sql/0031_people_in_spaces.sql"),
-    // v32 — the photograph inside a screenshot, and what the owner made of
+    // v32: the photograph inside a screenshot, and what the owner made of
     //       it (§10.4).
     include_str!("sql/0032_rescued_from_screenshots.sql"),
-    // v33 — each agent's own sign-in for MCP over HTTP, kept as a hash
+    // v33: each agent's own sign-in for MCP over HTTP, kept as a hash
     //       (§8).
     include_str!("sql/0033_agent_tokens.sql"),
-    // v34 — what was left on which relay, for hubs that use more than one
+    // v34: what was left on which relay, for hubs that use more than one
     //       (§9.3).
     include_str!("sql/0034_relay_per_relay.sql"),
-    // v35 — which paired hub is whose: face-layer data (§9.3, Law 7).
+    // v35: which paired hub is whose. Face-layer data (§9.3, Law 7).
     include_str!("sql/0035_peer_person.sql"),
-    // v36 — the record of face data destroyed: dates and counts only, kept
+    // v36: the record of face data destroyed. Dates and counts only, kept
     //       through turning faces off, as proof the retention schedule ran.
     include_str!("sql/0036_face_destruction.sql"),
-    // v37 — content receipts: the hub's signed word that a file with this
+    // v37: content receipts. The hub's signed word that a file with this
     //       content was in the library at this time (§14.1).
     include_str!("sql/0037_receipts.sql"),
-    // v38 — what made a derived image: the model, whether it generated
+    // v38: what made a derived image. The model, whether it generated
     //       pixels, whether the file carries a C2PA manifest (§11, Law 8).
     include_str!("sql/0038_made.sql"),
-    // v39 — AI brains the owner adds, what each does, and every photo sent
+    // v39: AI brains the owner adds, what each does, and every photo sent
     //       off this computer.
     include_str!("sql/0039_ai_brains.sql"),
     include_str!("sql/0040_keep_location.sql"),

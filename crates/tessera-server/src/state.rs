@@ -18,7 +18,7 @@ use crate::workshop::Workshop;
 /// Where the hub's key is kept in the library's own settings.
 const HUB_KEY: &str = "hub_key";
 
-/// A provider that can be swapped while the daemon runs — or be absent.
+/// A provider that can be swapped while the daemon runs, or be absent.
 ///
 /// Every AI capability sits in one of these: empty until the owner adds a
 /// brain for it, filled the moment they do, emptied when they take it away.
@@ -59,7 +59,7 @@ impl<T: ?Sized> Slot<T> {
 
 /// State handed to every request handler. Cheap to clone (`Arc`s, a channel
 /// handle, and a small cache handle).
-/// Makes the real face detector — loading, and on first use downloading,
+/// Makes the real face detector: loading, and on first use downloading,
 /// its models. Called at start unless the owner turned faces off, and when
 /// they turn them on.
 pub type FaceLoader =
@@ -71,7 +71,7 @@ pub struct AppState {
     pub store: Arc<SqliteStore>,
     /// Broadcast channel carrying live server events (scan progress, etc.).
     pub events: broadcast::Sender<ServerEvent>,
-    /// Live MCP-over-HTTP sessions (spec §8) — who is connected, as what.
+    /// Live MCP-over-HTTP sessions (spec §8): who is connected, as what.
     pub mcp: McpSessions,
     /// The enrichment worker, once it has been started. Handlers nudge it
     /// rather than doing the work themselves, so nothing an owner or an agent
@@ -82,16 +82,16 @@ pub struct AppState {
     pub workshop: Workshop,
     /// On-disk thumbnail cache for grid previews.
     pub thumbs: ThumbnailCache,
-    /// Search by meaning — empty until the owner adds a brain for it.
+    /// Search by meaning: empty until the owner adds a brain for it.
     pub embedder: Slot<dyn Embedder + Send + Sync>,
-    /// Search by meaning over each photo's words — what a service brain
+    /// Search by meaning over each photo's words: what a service brain
     /// gives when no picture model does the searching (`tessera_ai::words`).
     pub words: Slot<dyn tessera_ai::TextEmbedder>,
-    /// Descriptions — empty until the owner adds a brain for them.
+    /// Descriptions: empty until the owner adds a brain for them.
     pub captioner: Slot<dyn Captioner + Send + Sync>,
-    /// Reading text in photos — empty until the owner adds a brain for it.
+    /// Reading text in photos: empty until the owner adds a brain for it.
     pub ocr: Slot<dyn OcrReader + Send + Sync>,
-    /// Tags — empty until the owner adds a brain for them.
+    /// Tags: empty until the owner adds a brain for them.
     pub objects: Slot<dyn ObjectDetector + Send + Sync>,
     /// The brains the owner added that are doing something now, by
     /// capability (see `brains`).
@@ -102,45 +102,45 @@ pub struct AppState {
     ///
     /// Counting what six passes still owe means six scans of the photo table:
     /// 581 ms at fifty thousand photos, and the interface asks every time an
-    /// event arrives. The number moves slowly — a batch at a time — so it is
+    /// event arrives. The number moves slowly (a batch at a time), so it is
     /// worth holding for a moment rather than recomputing per caller.
     pub enrichment: Arc<std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>>,
     /// The analyzer backing the appearance pass (aesthetics, dominant colors,
     /// screenshot/document classification). Weight-free pixel statistics by
     /// default, so unlike the other providers it needs no feature flag.
     pub appearance: Arc<dyn AppearanceAnalyzer + Send + Sync>,
-    /// The face detector — set at start unless the owner turned faces off,
+    /// The face detector: set at start unless the owner turned faces off,
     /// and `None` from the moment they do (Design Law 7). When absent, the
     /// face pass never runs. Behind a lock because faces are turned on and
     /// off while the daemon runs; read it through
     /// [`AppState::face_detector`].
     pub faces: Arc<std::sync::RwLock<Option<Arc<dyn FaceDetector + Send + Sync>>>>,
-    /// How a detector is made — put here when the owner adds a faces brain
+    /// How a detector is made: put here when the owner adds a faces brain
     /// (or by a test). Empty means no detector ever runs.
     pub face_loader: Arc<std::sync::RwLock<Option<FaceLoader>>>,
     /// Held by the face pass while it runs a batch, and by withdrawal while
-    /// it deletes — so no batch already under way writes a face back after
+    /// it deletes, so no batch already under way writes a face back after
     /// the owner said stop.
     pub face_pass: Arc<std::sync::Mutex<()>>,
-    /// Where the key face templates are sealed under is kept — the system
+    /// Where the key face templates are sealed under is kept: the system
     /// keychain in the daemon (see `keychain`). `None`: faces cannot be
     /// turned on, and nothing is sealed.
     pub face_keys: Option<Arc<dyn crate::keychain::Keyring>>,
     /// Why the face key could not be loaded, when it could not: faces are
     /// paused until it can.
     pub face_key_problem: Arc<std::sync::Mutex<Option<String>>>,
-    /// The detector is loading — the first time, downloading its models.
+    /// The detector is loading: the first time, downloading its models.
     pub face_loading: Arc<std::sync::atomic::AtomicBool>,
     /// Where the library key is kept, when the library is encrypted.
     pub library_key_place: Option<String>,
     /// What opening the library had to say: it was just encrypted, or why
     /// it could not be.
     pub library_note: Option<Arc<String>>,
-    /// Who may use the API (see `login`). `None` — a test's router — lets
+    /// Who may use the API (see `login`). `None` (a test's router) lets
     /// everyone in; the daemon always sets one.
     pub login: Option<crate::login::Login>,
     /// This library's presence on the network (spec §9.3), once started.
-    /// Empty when sharing could not start — no network, say — which leaves
+    /// Empty when sharing could not start (no network, say), which leaves
     /// everything else working and the sharing endpoints saying why.
     pub hub: Arc<std::sync::OnceLock<Arc<tessera_share::Hub<SqliteStore>>>>,
     /// Where the owner's phones send their photos (spec §5.3), answering on
@@ -154,7 +154,7 @@ pub struct AppState {
     /// Where exports are written (spec §13.2): beside the library, until
     /// the owner moves one.
     pub exports_dir: std::path::PathBuf,
-    /// Tessera's private homes for providers' apps — where a subscription
+    /// Tessera's private homes for providers' apps: where a subscription
     /// sign-in made from the Brains screen lives, apart from any sign-in
     /// the owner has in the same app for their own use.
     pub apps_dir: std::path::PathBuf,
@@ -180,7 +180,7 @@ impl AppState {
     }
 
     /// Build state around a store, thumbnail cache, and the AI providers
-    /// given — a test's, which stand for brains the owner added. Creates
+    /// given: a test's, which stand for brains the owner added. Creates
     /// the event broadcast channel.
     pub fn new(
         store: Arc<SqliteStore>,
@@ -238,9 +238,9 @@ impl AppState {
     ///
     /// The key lives beside the database as `hub.key` and is made on first
     /// start; it is the library's identity to every peer. Received photos go
-    /// to `received/` beside it — never into the owner's photo folders — and
+    /// to `received/` beside it (never into the owner's photo folders), and
     /// what peers share with us, collected from their relays, to `mirror/`.
-    /// The hub's key, kept in the library's database — encrypted with
+    /// The hub's key, kept in the library's database: encrypted with
     /// everything else, and restored with it from a backup, so peers know
     /// a restored library as the one they paired with. A key a library
     /// from before kept in `hub.key` beside the database is moved in, and
@@ -269,7 +269,7 @@ impl AppState {
         Ok(key)
     }
 
-    /// The hub's key as a signer — for receipts and export manifests (spec
+    /// The hub's key as a signer: for receipts and export manifests (spec
     /// §14.1). `None` until the key exists: it is made when sharing first
     /// starts, never here, so a key file from before is always moved in
     /// rather than passed over.
@@ -348,7 +348,7 @@ impl AppState {
 
     /// Start keeping the relay current in the background: publish what this
     /// library shares, collect what peers share with it. Separate from
-    /// [`AppState::start_hub`] for the same reason as enrichment — tests want
+    /// [`AppState::start_hub`] for the same reason as enrichment: tests want
     /// to turn it by hand.
     pub fn start_relay_sync(&self) {
         crate::relay_sync::start(self.clone());
@@ -356,12 +356,12 @@ impl AppState {
 
     /// Start the enrichment worker for this state, if one is not running.
     ///
-    /// Separate from construction because the worker needs the state it serves
-    /// — and because tests want a state that enriches only when asked.
+    /// Separate from construction because the worker needs the state it serves,
+    /// and because tests want a state that enriches only when asked.
     pub fn start_enrichment(&self) {
         // Started only if none is: building one first and offering it to the
         // cell would leave its thread running when the cell was already
-        // full — two workers on one library, each sending every photo.
+        // full, leaving two workers on one library, each sending every photo.
         self.enricher.get_or_init(|| Enricher::start(self.clone()));
     }
 
@@ -402,7 +402,7 @@ impl AppState {
         self
     }
 
-    /// Make Studio drafts with a different provider — a generative one
+    /// Make Studio drafts with a different provider: a generative one
     /// (spec §11). What it makes is labelled by what it says of itself.
     pub fn with_studio(mut self, studio: Arc<dyn tessera_ai::Studio>) -> Self {
         self.workshop = self.workshop.with_studio(studio);
@@ -416,7 +416,7 @@ impl AppState {
         self
     }
 
-    /// Attach a detector directly — a test's, or a stand-in.
+    /// Attach a detector directly: a test's, or a stand-in.
     pub fn with_faces(self, detector: Arc<dyn FaceDetector + Send + Sync>) -> Self {
         self.set_face_detector(Some(detector));
         self
@@ -454,7 +454,7 @@ impl AppState {
         self
     }
 
-    /// Say where the face key is kept, so faces can be turned on — sealed.
+    /// Say where the face key is kept, so faces can be turned on: sealed.
     pub fn with_face_keyring(mut self, keys: Arc<dyn crate::keychain::Keyring>) -> Self {
         self.face_keys = Some(keys);
         self

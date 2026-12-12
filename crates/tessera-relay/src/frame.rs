@@ -1,7 +1,7 @@
 //! How one request and its reply travel on a stream.
 //!
 //! One request is one bidirectional QUIC stream: a frame goes each way and
-//! the stream ends. A frame is a JSON header — small, inspectable — followed
+//! the stream ends. A frame is a JSON header (small, inspectable) followed
 //! by an optional run of raw bytes, so a photo is never base64'd into JSON.
 //!
 //! ```text

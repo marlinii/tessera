@@ -1,6 +1,6 @@
 //! Studio (spec §11) end to end: the owner drafts, keeps, and the kept
-//! picture says what it is — in the library, on its tile, and inside its
-//! own file — while the original stays byte for byte what it was. And a
+//! picture says what it is (in the library, on its tile, and inside its
+//! own file), while the original stays byte for byte what it was. And a
 //! picture a model generated says *that*, everywhere, for good.
 
 use std::sync::Arc;
@@ -357,7 +357,7 @@ async fn studio_asks_for_one_thing_and_refuses_what_it_cannot_do() {
     assert!(!d.generated);
 
     // Generated is for good. Say a model made that picture: whatever is
-    // made from it — by plain arithmetic, by a caption — is generated too.
+    // made from it (by plain arithmetic, by a caption) is generated too.
     l.state
         .store
         .mark_made(made, Some("a-model"), true, false)

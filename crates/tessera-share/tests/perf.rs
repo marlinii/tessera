@@ -1,5 +1,5 @@
 //! Ignored performance smoke test: what a share of a whole large library
-//! costs to count — the Sharing screen does it for every live share, and
+//! costs to count. The Sharing screen does it for every live share, and
 //! the preview each time the owner pauses typing.
 //!
 //!   cargo test --release -p tessera-share --test perf -- --ignored --nocapture

@@ -36,11 +36,11 @@ pub struct SqliteStore {
     /// use it (see `seal`). Never on disk here: the daemon brings it from
     /// the system keychain.
     face_key: RwLock<Option<std::sync::Arc<crate::seal::FaceKey>>>,
-    /// Which photos each capability's brain may be given — set by the
+    /// Which photos each capability's brain may be given: set by the
     /// daemon from what the owner chose (see `reach_sql`). A capability not
     /// here is done on this computer and may be given every photo.
     reach: RwLock<std::collections::HashMap<tessera_core::Capability, tessera_core::Reach>>,
-    /// The library key the database was opened with — `None` for one that
+    /// The library key the database was opened with: `None` for one that
     /// is not encrypted (an in-memory one, a test's, or a library whose
     /// keychain could not keep a key yet).
     library: Option<crate::library_key::LibrarySecret>,
@@ -49,8 +49,8 @@ pub struct SqliteStore {
 impl SqliteStore {
     /// Open (creating if needed) a database at `path` and run migrations.
     ///
-    /// The database holds what only its owner should read — face templates
-    /// above all (Design Law 7) — so on Unix it is created readable and
+    /// The database holds what only its owner should read: face templates
+    /// above all (Design Law 7), so on Unix it is created readable and
     /// writable by this user alone, and an existing one that others could
     /// read is made so; its write-ahead log and shared-memory index take the
     /// same permissions from it.
@@ -64,7 +64,7 @@ impl SqliteStore {
     }
 
     /// Open (creating if needed) a database encrypted under `secret` (see
-    /// `library_key`). `None` when the key does not open it — another
+    /// `library_key`). `None` when the key does not open it: another
     /// library's words, or a key for a database since replaced.
     pub fn open_encrypted(
         path: impl AsRef<std::path::Path>,
@@ -115,8 +115,9 @@ impl SqliteStore {
     }
 
     fn init(conn: Connection, library: Option<crate::library_key::LibrarySecret>) -> Result<Self> {
-        // Deleted content is overwritten, not merely unlinked — everything,
-        // not only faces: what the owner deletes is gone from the file too.
+        // Deleted content is overwritten, not merely unlinked. This applies
+        // to everything, not only faces: what the owner deletes is gone from
+        // the file too.
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;\nPRAGMA journal_mode = WAL;\nPRAGMA secure_delete = ON;",
         )
@@ -169,7 +170,7 @@ impl SqliteStore {
     }
 
     /// Say which photos `capability`'s brain may be given. `None`: every
-    /// photo — a brain on this computer.
+    /// photo, a brain on this computer.
     pub fn set_reach(
         &self,
         capability: tessera_core::Capability,
@@ -185,10 +186,10 @@ impl SqliteStore {
     /// Which photos `capability`'s brain may be given, as a SQL condition
     /// on the photo row `alias`. Every pass that can be done by a brain off
     /// this computer selects its work through this, so a photo held back
-    /// is not "pending" anywhere — not in a count, not in a batch.
+    /// is not "pending" anywhere, not in a count, not in a batch.
     ///
     /// Held back unless ticked:
-    /// - sensitive photos, and screenshots and documents — whether one
+    /// - sensitive photos, and screenshots and documents: whether one
     ///   holds a conversation or a passport is only known once it has been
     ///   read, so it is not sent to be read. This also means nothing goes
     ///   before the appearance pass (local, pixels only) has looked at it
@@ -224,7 +225,7 @@ impl SqliteStore {
 
     /// What the cloud warning counts: the photos a brain off this computer
     /// would be given with nothing ticked, then how many each tick-box
-    /// concerns — marked sensitive; screenshots and documents (and anything
+    /// concerns, marked sensitive; screenshots and documents (and anything
     /// the local appearance pass has not looked at yet); in a vault.
     pub fn reach_counts(&self) -> Result<(u64, u64, u64, u64)> {
         let conn = self.lock();
@@ -274,7 +275,7 @@ impl SqliteStore {
     ///
     /// Every query that answers *what is in the library* carries this, and it
     /// is written in exactly one place so the answer cannot drift between
-    /// them — which is how a vaulted frame once came to stand for a burst in
+    /// them, which is how a vaulted frame once came to stand for a burst in
     /// the grid while the same daemon refused its pixels.
     ///
     /// The ids are integers this process owns, so the list is built by
@@ -282,7 +283,7 @@ impl SqliteStore {
     /// reach.
     ///
     /// The unary `+` keeps SQLite from answering it with `idx_photo_vault`.
-    /// Nearly every photo is in no vault, so that index narrows nothing —
+    /// Nearly every photo is in no vault, so that index narrows nothing,
     /// but the planner took it anyway, and then sorted the whole library to
     /// page the timeline instead of walking `idx_photo_timeline`: page 51
     /// took longer than reading all 50,000 photos.
@@ -664,8 +665,8 @@ impl PhotoStore for SqliteStore {
         if fts.is_empty() {
             return Ok(Vec::new());
         }
-        // A photo the owner has put away is still indexed — locking a vault
-        // hides a photo, it does not make the library forget what is in it —
+        // A photo the owner has put away is still indexed (locking a vault
+        // hides a photo, it does not make the library forget what is in it),
         // so the filter belongs on the answer, not on the index. Joining
         // `photo` also means the limit counts photos the owner can see rather
         // than rows the index happened to match.
@@ -918,8 +919,8 @@ impl PhotoStore for SqliteStore {
             .prepare(&format!(
                 // Ordered, because the tie-break below depends on it: without
                 // an ORDER BY, SQLite may hand back the frames in any order,
-                // and a burst of equally good frames would get an arbitrary —
-                // and unstable — keeper.
+                // and a burst of equally good frames would get an arbitrary
+                // (and unstable) keeper.
                 // The visibility condition, because the keeper is the frame
                 // that stands for the burst in the grid and in every tool
                 // that mentions it. A frame from a sealed vault standing

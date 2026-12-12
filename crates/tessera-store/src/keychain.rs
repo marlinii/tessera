@@ -1,9 +1,9 @@
 //! Where the library's keys live: never in the library's folder.
 //!
 //! Two keys, kept apart from the database that backups and sync tools copy,
-//! in the system keychain — Keychain on macOS, Credential Manager on
-//! Windows, the Secret Service (GNOME Keyring, KWallet) on Linux — where
-//! each is itself encrypted under the owner's login:
+//! in the system keychain (Keychain on macOS, Credential Manager on
+//! Windows, the Secret Service through GNOME Keyring or KWallet on Linux),
+//! where each is itself encrypted under the owner's login:
 //!
 //! - **The library key** (see `library_key`): the whole database and every
 //!   file the library makes are encrypted under it. It is the owner's
@@ -11,12 +11,12 @@
 //!   whose keychain lost it, or a backup restored on another computer,
 //!   opens with the words.
 //! - **The face key** (see `seal`): face templates are sealed under it
-//!   too. It has no words — turning faces off destroys it first, so every
+//!   too. It has no words: turning faces off destroys it first, so every
 //!   copy of the database anywhere, backups included, holds templates
 //!   nobody can open again.
 //!
 //! A computer with no keychain (a headless server) can name key files
-//! instead, with `TESSERA_LIBRARY_KEY_FILE` and `TESSERA_FACE_KEY_FILE` —
+//! instead, with `TESSERA_LIBRARY_KEY_FILE` and `TESSERA_FACE_KEY_FILE`:
 //! the owner's explicit choice of where each key lives, ideally somewhere
 //! the database's backups are not.
 
@@ -28,7 +28,7 @@ use zeroize::Zeroizing;
 use crate::library_key::LibrarySecret;
 use crate::seal::FaceKey;
 
-/// Something that keeps keys — 32 bytes each, as hex — each under a name
+/// Something that keeps keys (32 bytes each, as hex) each under a name
 /// the library chose.
 pub trait Keyring: Send + Sync {
     /// Where keys are kept, in the owner's words.
@@ -76,7 +76,7 @@ impl dyn Keyring + '_ {
 /// The operating system's keychain, keeping one kind of key.
 pub struct SystemKeychain {
     /// What the keys are called there, beside the library's random name
-    /// for each — so the owner can find them.
+    /// for each, so the owner can find them.
     service: &'static str,
 }
 
@@ -200,7 +200,7 @@ pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String>
     file.sync_all().map_err(|e| e.to_string())
 }
 
-/// Keys kept in memory — for tests, and nothing else. `unavailable` plays
+/// Keys kept in memory: for tests, and nothing else. `unavailable` plays
 /// a keychain that is locked or missing.
 #[derive(Default)]
 pub struct MemoryKeyring {
@@ -272,7 +272,7 @@ fn configured(var: &str, system: SystemKeychain) -> std::sync::Arc<dyn Keyring> 
 }
 
 /// Where this computer keeps the API keys of service brains: the system
-/// keychain, always — a key to someone's paid service does not belong in a
+/// keychain, always. A key to someone's paid service does not belong in a
 /// file beside the library.
 pub fn configured_brains() -> std::sync::Arc<dyn Keyring> {
     std::sync::Arc::new(SystemKeychain::brains())

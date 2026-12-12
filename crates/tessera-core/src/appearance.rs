@@ -1,10 +1,10 @@
-//! Appearance storage — how a photo *looks* (spec §6 Pass 2: aesthetic
+//! Appearance storage: how a photo *looks* (spec §6 Pass 2: aesthetic
 //! scoring, dominant colors, screenshot/document classification).
 //!
 //! Like [`crate::ocr`] and [`crate::tag`], this trait is AI-free: it stores
 //! numbers and color names produced by `tessera-ai`. Two things fall out of
-//! it that the rest of the app uses directly — **highlights** (rank by
-//! aesthetic score) and **color browse** ("show me the red ones") — and one
+//! it that the rest of the app uses directly, **highlights** (ranked by
+//! aesthetic score) and **color browse** ("show me the red ones"), plus one
 //! privacy behavior: a photo classified as a document is auto-tiered to
 //! `sensitive` (spec §9.1).
 
@@ -52,7 +52,7 @@ impl MediaKind {
 /// pixel value, and how much of the frame it covers.
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Swatch {
-    /// Color-vocabulary name, e.g. `"teal"` — folded into full-text search.
+    /// Color-vocabulary name, e.g. `"teal"`: folded into full-text search.
     pub name: String,
     /// Representative color as `#rrggbb`, for painting a chip in the UI.
     pub hex: String,
@@ -72,7 +72,7 @@ pub struct NewAppearance {
     pub exposure: f32,
     /// Color vividness in `0.0..=1.0`.
     pub colorfulness: f32,
-    /// Composite aesthetic score in `0.0..=1.0` — what ranks highlights.
+    /// Composite aesthetic score in `0.0..=1.0`: what ranks highlights.
     pub aesthetic: f32,
     /// Dominant colors, largest share first.
     pub colors: Vec<Swatch>,
@@ -122,7 +122,7 @@ pub struct KindCount {
 /// marker: a newer `pass_version` marks it stale and the pass re-runs with
 /// no re-ingest.
 /// A forgotten gem (spec §10.4): a good photograph, old enough to have
-/// been forgotten, never opened here — and what makes it more than a good
+/// been forgotten, never opened here, and what makes it more than a good
 /// photograph, when anything does.
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Gem {
@@ -153,11 +153,11 @@ pub trait AppearanceStore {
     /// to `limit` (the appearance pass's work list).
     fn photos_needing_appearance(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>>;
 
-    /// How many photos that is — without building the list.
+    /// The number of those photos, counted without building the list.
     fn count_photos_needing_appearance(&self, pass_version: i64) -> Result<u64>;
 
     /// The best-looking photographs, highest aesthetic score first.
-    /// Screenshots, documents, and vaulted photos never appear here — a
+    /// Screenshots, documents, and vaulted photos never appear here: a
     /// highlight reel is photographs the owner would actually show.
     fn best_photos(&self, limit: usize) -> Result<Vec<PhotoId>>;
 
@@ -166,19 +166,19 @@ pub trait AppearanceStore {
 
     /// Forgotten gems (spec §10.4), best first: photographs among the
     /// library's best quarter, taken before `taken_before`, never opened
-    /// here — those at a trip or gathering, or with people in them, ahead
+    /// here. Those at a trip or gathering, or with people in them, come ahead
     /// of the rest. Never work (a job's photos are not memories to
     /// resurface), never sensitive, one frame per burst, and at most two
     /// from any one day, so one good afternoon does not fill the list.
     fn forgotten_gems(&self, taken_before: Timestamp, limit: usize) -> Result<Vec<Gem>>;
 
-    /// Photographs taken on this calendar day in earlier years — "On this
-    /// day" (spec §10.4) — newest year first, the best-looking first within
+    /// Photographs taken on this calendar day in earlier years ("On this
+    /// day", spec §10.4), newest year first, the best-looking first within
     /// a year, at most `per_year` of each, one frame per burst. The day is
     /// the camera's own date: capture times are its wall clock.
     ///
-    /// The same things stay out as from highlights — screenshots, documents,
-    /// vaulted — and so does anything tiered sensitive: a memory surfaced
+    /// The same things stay out as from highlights (screenshots, documents,
+    /// vaulted), and so does anything tiered sensitive: a memory surfaced
     /// unasked should not be a scan of a passport. A photo the appearance
     /// pass has not reached yet is let in, so this works before it runs.
     fn on_this_day(

@@ -1,5 +1,5 @@
-//! Two hubs that cannot reach each other directly — behind routers that
-//! will not open a port — meet live through the relay one of them runs,
+//! Two hubs that cannot reach each other directly (behind routers that
+//! will not open a port) meet live through the relay one of them runs,
 //! with nothing set on either side but that relay (spec §9.3, and the
 //! owner's word: decentralized, and it should just work).
 //!
@@ -87,7 +87,7 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
         )))
         .unwrap();
 
-    // The owner asks its relay, and is carried through it — set by nobody.
+    // The owner asks its relay, and is carried through it: set by nobody.
     let url = owner.hub.carry_through_relay().await.unwrap().unwrap();
     assert_eq!(
         url.to_string().trim_end_matches('/'),
@@ -99,7 +99,7 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
         .await
         .is_some());
 
-    // A photo, an album, an invite — which now says where the owner is.
+    // A photo, an album, an invite, which now says where the owner is.
     let path = owner.dir.path().join("lake.png");
     image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([90, x as u8, y as u8]))
         .save(&path)
@@ -118,8 +118,8 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
     let invite = owner.hub.invite(Duration::from_secs(60)).unwrap();
 
     // The same invite with the relay's fingerprint taken out: the peer has
-    // nothing vouching for the relay's certificate, and will not talk to it
-    // — which is what anyone standing in for the relay looks like.
+    // nothing vouching for the relay's certificate, and will not talk to it,
+    // which is what anyone standing in for the relay looks like.
     let mut bare = tessera_share::invite::Invite::decode(&invite).unwrap();
     assert!(bare.relay_tls.is_some(), "the invite vouches for the relay");
     bare.relay_tls = None;
@@ -135,7 +135,7 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
     );
 
     // The peer has no relay of its own and no setting: it pairs, sees the
-    // share, and fetches the photo — all of it through the owner's relay,
+    // share, and fetches the photo, all of it through the owner's relay,
     // over TLS to the certificate the invite vouched for.
     let owner_seen = peer.hub.accept_invite(&invite).await.unwrap();
     let laura = owner
@@ -169,8 +169,8 @@ async fn hubs_that_cannot_reach_each_other_meet_through_the_owners_relay() {
     relay.shutdown().await;
 }
 
-/// A relay kept for named owners carries only them and the hubs they let in
-/// — and a newcomer while one of them has an invite open, so it can pair.
+/// A relay kept for named owners carries only them and the hubs they let in,
+/// and a newcomer while one of them has an invite open, so it can pair.
 #[tokio::test]
 async fn a_relay_kept_for_its_owners_carries_a_newcomer_only_while_invited() {
     let owner = hub("Office").await;
@@ -226,7 +226,7 @@ async fn a_relay_kept_for_its_owners_carries_a_newcomer_only_while_invited() {
 }
 
 /// Four words through the relay: the DHT says only where the relay is, and
-/// which certificate it serves — no address of the owner's — and the other
+/// which certificate it serves (no address of the owner's), and the other
 /// hub, with no direct path, pairs through it.
 #[tokio::test]
 async fn a_code_through_the_relay_names_only_the_relay() {

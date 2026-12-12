@@ -2,12 +2,12 @@
 //!
 //! Three ways of telling, one machinery:
 //!
-//! - an **event** — everyone's angle of one occasion merged into a single
+//! - an **event**: everyone's angle of one occasion merged into a single
 //!   timeline, chaptered by the pauses in it;
-//! - **progress** — a job site, a build, a garden: one chapter per day,
+//! - **progress** (a job site, a build, a garden): one chapter per day,
 //!   counted from the first, saying who was there and where was new;
-//! - a **year** — one chapter per month, a dozen photos each: the best of
-//!   it, but no more than two from any one day while other days are left,
+//! - a **year**: one chapter per month with a dozen photos each, the best
+//!   of it, but no more than two from any one day while other days are left,
 //!   and one a moment while other moments are left.
 //!
 //! Where photos carry a quality score, each chapter names its best one as
@@ -17,10 +17,10 @@
 //!
 //! Within a chapter, photos taken within a few minutes of each other are one
 //! *moment*; a moment more than one person caught is said to be seen from
-//! that many angles — the thing a merged album has that no one's own does.
+//! that many angles: the thing a merged album has that no one's own does.
 //!
-//! Everything said comes from facts the photos carry — times, places, the
-//! captions a real model wrote — and from who added them. Nothing is
+//! Everything said comes from facts the photos carry (times, places, the
+//! captions a real model wrote), and from who added them. Nothing is
 //! invented: a chapter with no places and no captions says how many photos
 //! and whose, and stops. The caller decides what goes in, so a member's
 //! story holds only what their share lets them see.
@@ -49,7 +49,7 @@ const DAY_MS: i64 = 86_400_000;
 /// One photo going into a story.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct StoryPhoto {
-    /// Its content hash — the name it has on every hub.
+    /// Its content hash: the name it has on every hub.
     pub photo: String,
     /// Its id in this library, when it is in this library.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,7 +119,7 @@ pub struct Chapter {
 pub struct Story {
     /// How it was told.
     pub kind: StoryKind,
-    /// Its title — the space's name.
+    /// Its title: the space's name.
     pub title: String,
     /// The dates it covers, when any photo has one.
     pub when: Option<String>,
@@ -356,7 +356,7 @@ fn best(photos: &[StoryPhoto]) -> Option<&StoryPhoto> {
 
 /// At most `n` of a month's time-ordered photos, in time order: the best
 /// first, each from a moment none chosen is from, no day giving more than
-/// `PER_DAY` — each limit dropped only once nothing left meets it, so a
+/// `PER_DAY`, each limit dropped only once nothing left meets it, so a
 /// month of one afternoon still shows a dozen. Unscored photos rank last
 /// and among themselves by time. When none is scored there is no "best"
 /// to choose, and the dozen is spread evenly over the month instead.

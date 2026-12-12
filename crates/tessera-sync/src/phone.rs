@@ -1,7 +1,7 @@
 //! The phone's side: pair with the library, ask what it lacks, send it.
 //!
 //! [`PhoneLink`] is an iroh endpoint under the phone's own key, dialling the
-//! library's hub by its key — the same lookups a hub uses for its peers, so
+//! library's hub by its key: the same lookups a hub uses for its peers, so
 //! it finds the library at home directly and away through the owner's relay
 //! (the DHT names the relay, never the library's address; without a relay a
 //! phone away from home waits). It keeps one connection open while it
@@ -26,7 +26,7 @@ use crate::{Network, SyncError, ALPN, CHUNK, MAX_ASK};
 /// How long to wait for the library to answer a dial.
 pub const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How long to wait for one answer — a chunk on a slow uplink included.
+/// How long to wait for one answer: a chunk on a slow uplink included.
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The library a phone is paired with: what it keeps to find it again.
@@ -114,7 +114,7 @@ impl PhoneLink {
         })
     }
 
-    /// Know `hub` again — after the app restarts: the relay its invite
+    /// Know `hub` again, after the app restarts: the relay its invite
     /// vouched for is trusted for it.
     pub fn know(&self, hub: &HubLink) {
         if let Some(pin) = &hub.relay_tls {
@@ -122,8 +122,8 @@ impl PhoneLink {
         }
     }
 
-    /// Say hello as `name`: the library's name back, or why not — most
-    /// usefully, [`crate::NOT_PAIRED`] when the owner unpaired this phone.
+    /// Say hello as `name`: the library's name back, or why not (most
+    /// usefully, [`crate::NOT_PAIRED`] when the owner unpaired this phone).
     pub async fn hello(&self, hub: &HubLink, name: &str, model: &str) -> Result<String, SyncError> {
         let said = self
             .ask(
@@ -173,8 +173,8 @@ impl PhoneLink {
         Ok(out)
     }
 
-    /// Send the photo in `file` — `size` bytes whose hash is `hash`, called
-    /// `name` on the phone — from byte `from`, calling `progress` with how
+    /// Send the photo in `file` (`size` bytes whose hash is `hash`, called
+    /// `name` on the phone) from byte `from`, calling `progress` with how
     /// much the library has after each chunk. The library's id for it, or
     /// `None` when it had it already.
     #[allow(clippy::too_many_arguments)]

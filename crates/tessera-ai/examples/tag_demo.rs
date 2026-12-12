@@ -1,4 +1,4 @@
-//! Tag real images with the real embedder — the Pass 2 object tagger as the
+//! Tag real images with the real embedder: the Pass 2 object tagger as the
 //! daemon runs it.
 //!
 //! ```text

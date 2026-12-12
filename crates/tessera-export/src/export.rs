@@ -4,17 +4,17 @@
 //!
 //! | file | what it is |
 //! |---|---|
-//! | `captions.jsonl` | a photo and its description, one a line — for tuning a vision model |
-//! | `graph.jsonld` | places, things, events, periods and the photos they hold — for retrieval and other tools |
-//! | `questions.jsonl` | questions and answers written from the graph — for tuning a small model to know this library |
-//! | `corrections.jsonl` | what the owner put right — for retraining the passes |
+//! | `captions.jsonl` | a photo and its description, one per line, for tuning a vision model |
+//! | `graph.jsonld` | places, things, events, periods and the photos they hold, for retrieval and other tools |
+//! | `questions.jsonl` | questions and answers written from the graph, for tuning a small model to know this library |
+//! | `corrections.jsonl` | what the owner put right, for retraining the passes |
 //! | `receipts.jsonl` | the hub's signed receipt for each photo |
 //! | `images/` | the originals of the captioned photos, when asked for, named by content hash |
 //! | `manifest.json`, `manifest.sig` | what is here, and the hub's signature over it |
 //!
 //! The rules (§13.2, Design Laws 6 and 7), kept here and nowhere else:
 //!
-//! - A photo in a vault is never exported — open or closed.
+//! - A photo in a vault is never exported: open or closed.
 //! - A sensitive photo is exported only when the owner says so. While any
 //!   is held back, a summary that was written over it (an event's, a
 //!   month's, a place's) is held back too: a digest of a photo is the
@@ -25,7 +25,7 @@
 //!   with a description: a model trained on it would learn a made thing as
 //!   a real one (Design Law 8). In the graph it stays, and says what it is.
 //! - Photos are named by content hash. Folder names and file paths stay
-//!   home, and so do coordinates — places go by name.
+//!   home, and so do coordinates: places go by name.
 //! - The manifest is signed by the hub's key and says what use the owner
 //!   allows ([`Usage`]).
 
@@ -148,7 +148,7 @@ pub struct FileEntry {
     pub blake3: String,
 }
 
-/// What an export holds — the thing that is signed.
+/// What an export holds: the thing that is signed.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Manifest {
     /// [`FORMAT`].
@@ -332,7 +332,7 @@ impl Verified {
 /// every picture is the content its name says, every receipt is signed.
 ///
 /// It says the export is what *its* hub signed. Whether that hub is one
-/// the reader trusts is the reader's question — compare
+/// the reader trusts is the reader's question: compare
 /// [`Manifest::hub`].
 pub fn verify(dir: &Path) -> Result<Verified> {
     let bytes = fs::read(dir.join(MANIFEST)).map_err(io)?;
@@ -412,7 +412,7 @@ pub fn verify(dir: &Path) -> Result<Verified> {
 struct View {
     photos: Vec<Photo>,
     ids: HashSet<PhotoId>,
-    /// Sensitive photos left out — what a summary must not have been
+    /// Sensitive photos left out: what a summary must not have been
     /// written over.
     held: Vec<Photo>,
     held_ids: HashSet<PhotoId>,
@@ -524,7 +524,7 @@ fn captions<'a, S: Source>(store: &S, view: &'a View) -> Result<Vec<Captioned<'a
     Ok(out)
 }
 
-/// A photo's place by name — town, then region — never its coordinates.
+/// A photo's place by name (town, then region), never its coordinates.
 fn place_of<S: Source>(store: &S, photo: PhotoId) -> Result<Option<String>> {
     Ok(store.get_location(photo)?.and_then(|l| {
         let parts: Vec<String> = [l.place_name, l.admin_area]
@@ -575,7 +575,7 @@ struct Graph {
     nodes: Vec<Node>,
     photos: Vec<Value>,
     summaries_held_back: usize,
-    /// Place names and event starts that are in the graph — what a
+    /// Place names and event starts that are in the graph: what a
     /// correction must be about to be exported.
     places: HashSet<String>,
     events: HashSet<i64>,
@@ -596,7 +596,7 @@ impl Graph {
             .map(|p| (p.id, p.content_hash.to_hex()))
             .collect();
 
-        // Things: places, objects, and the rest — never people (Law 7).
+        // Things: places, objects, and the rest, never people (Law 7).
         let mut ids = HashMap::new();
         let mut of_photo: HashMap<PhotoId, Vec<String>> = HashMap::new();
         for entity in store.list_entities(None)? {
@@ -870,7 +870,7 @@ fn questions(graph: &Graph, captions: &[Captioned<'_>]) -> Vec<Value> {
 
 /// The corrections that are about the world, not about people or about
 /// what is held back: a place's name, an event's title. Each is exported
-/// only when the thing it is about is — with no graph read, by the photos
+/// only when the thing it is about is: with no graph read, by the photos
 /// alone.
 fn corrections<S: Source>(store: &S, graph: Option<&Graph>, view: &View) -> Result<Vec<Value>> {
     let read;
@@ -928,7 +928,7 @@ fn json_err(e: serde_json::Error) -> Error {
     Error::InvalidData(e.to_string())
 }
 
-/// A timestamp as `2025-03-22T14:05:09` — no zone: a capture time is the
+/// A timestamp as `2025-03-22T14:05:09`, no zone: a capture time is the
 /// camera's wall clock.
 fn iso(t: Timestamp) -> String {
     let (y, m, d) = t.civil();
@@ -976,7 +976,7 @@ fn write(dir: &Path, name: &str, records: usize, bytes: &[u8]) -> Result<FileEnt
     })
 }
 
-/// Exports in `root`, newest first, by folder name — each one's manifest,
+/// Exports in `root`, newest first, by folder name: each one's manifest,
 /// or why it could not be read.
 pub fn list(root: &Path) -> Vec<(String, std::result::Result<Manifest, String>)> {
     let mut out = BTreeMap::new();

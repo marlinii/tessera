@@ -5,7 +5,7 @@ import type { Rescuable } from '../types';
 
 /**
  * "Rescued from screenshots" (spec §10.4): photographs that live only
- * inside screenshots — a picture someone sent, a frame of a call, a post —
+ * inside screenshots (a picture someone sent, a frame of a call, a post)
  * offered one by one. Only the photograph is shown, never the conversation
  * around it. "Keep it" cuts it out and adds it to the library as a photo of
  * its own; "Not a photo" stops offering it. Both can be undone from the

@@ -1,7 +1,7 @@
 //! Files the library holds but could not read (spec §5.1).
 //!
 //! A photo library on a real machine contains formats the decoder does not
-//! know — a phone's HEIC, a camera's RAW, something half-copied. Three things
+//! know: a phone's HEIC, a camera's RAW, something half-copied. Three things
 //! have to be true about those, and this is where they are recorded:
 //!
 //! 1. **They are still in the library.** The owner has the file; pretending
@@ -10,7 +10,7 @@
 //!    and re-fails on every cycle, for the life of the daemon.
 //! 3. **They come back when the decoder improves.** The record carries the
 //!    decoder version that failed, so adding a format makes every previously
-//!    unreadable file eligible again — no re-import, nothing for the owner to
+//!    unreadable file eligible again: no re-import, nothing for the owner to
 //!    do.
 
 use serde::Serialize;
@@ -48,20 +48,20 @@ pub trait DecodeStore {
     /// How many files in the library could not be read.
     fn unreadable_count(&self) -> Result<u64>;
 
-    /// The unreadable files, newest first — the owner's answer to "what did it
+    /// The unreadable files, newest first: the owner's answer to "what did it
     /// skip, and why".
     fn unreadable(&self, limit: usize) -> Result<Vec<DecodeFailure>>;
 
     /// The decoder build this library's pixel-derived facts were made with.
     fn processed_decoder_version(&self) -> Result<i64>;
 
-    /// Throw away every fact derived from pixels — embeddings, text,
-    /// appearance, tags, faces, captions — and record the decoder build that
+    /// Throw away every fact derived from pixels (embeddings, text,
+    /// appearance, tags, faces, captions), and record the decoder build that
     /// will redo them.
     ///
     /// This is what a decoder change costs. When the library starts seeing an
-    /// image differently — a format it could not read before, or a photo it
-    /// was reading sideways — everything downstream was computed from the
+    /// image differently (a format it could not read before, or a photo it
+    /// was reading sideways), everything downstream was computed from the
     /// wrong pixels. Re-running is the only honest answer; the alternative is
     /// a library that is quietly half-right forever. Originals are untouched
     /// and nothing is re-imported.

@@ -4,12 +4,12 @@
 //! What it does is redraw a photo in a painted style: the photo is taken
 //! down to the model's size, partly dissolved into noise, and drawn back
 //! under a description of the style. How much is dissolved decides how much
-//! is the photo and how much is the model — and **any** of it being the
+//! is the photo and how much is the model, and **any** of it being the
 //! model is what matters here: everything this returns is `generated`
 //! (Design Law 8), and is labelled so for good by everything downstream.
 //!
-//! Restoring and expanding are not this model's work — it invents, where
-//! restoring must not — so those, and the plain styles, are handed to
+//! Restoring and expanding are not this model's work (it invents, where
+//! restoring must not), so those, and the plain styles, are handed to
 //! [`PixelStudio`], whose results stay *edited*.
 //!
 //! Weights (~2.1 GB, half-precision) come from Hugging Face on first use
@@ -53,7 +53,7 @@ const VAE_SCALE: f64 = 0.18215;
 const CONTEXT: usize = 77;
 
 /// The painted styles: a name, what it looks like, and what the model is
-/// told. The words to the model are fixed here — nobody types a prompt, so
+/// told. The words to the model are fixed here: nobody types a prompt, so
 /// nobody can ask for a different picture than the one they have.
 const PAINTED: [(&str, &str, &str); 4] = [
     (
@@ -89,7 +89,7 @@ struct Model {
     text: ClipTextTransformer,
     unet: UNet2DConditionModel,
     vae: AutoEncoderKL,
-    /// The inpainting model — the same pictures and words, a network that
+    /// The inpainting model: the same pictures and words, a network that
     /// also takes "what is already there". Loaded the first time a photo
     /// is given more room, if its file is on this computer.
     inpaint: Option<UNet2DConditionModel>,
@@ -111,7 +111,7 @@ duplicate, blurry, deformed";
 
 /// Stable Diffusion 1.5, redrawing photos in painted styles.
 pub struct DiffusionStudio {
-    // Loaded the first time a painted style is asked for — two gigabytes
+    // Loaded the first time a painted style is asked for: two gigabytes
     // are not fetched, nor held in memory, for a library that never asks.
     // Behind a lock: one picture at a time is all a CPU can do, and two at
     // once would only make both take twice as long.
@@ -142,7 +142,7 @@ impl DiffusionStudio {
         }
     }
 
-    /// Whether the model is already on this computer — on disk only.
+    /// Whether the model is already on this computer: on disk only.
     pub fn present() -> bool {
         let cache = hf_hub::Cache::from_env();
         let repo = cache.model(HF_REPO.to_string());
@@ -159,20 +159,20 @@ impl DiffusionStudio {
                 .is_some()
     }
 
-    /// Fetch the model's files from its publisher, without loading them —
+    /// Fetch the model's files from its publisher, without loading them:
     /// what the owner's "get it" does.
     pub fn fetch() -> Result<()> {
         files()?;
         inpaint_file(true).map(|_| ())
     }
 
-    /// Whether the inpainting model — what gives a photo more room by
-    /// painting it — is on this computer.
+    /// Whether the inpainting model (what gives a photo more room by
+    /// painting it) is on this computer.
     pub fn can_paint_beyond() -> bool {
         inpaint_file(false).is_ok()
     }
 
-    /// The provider with its model loaded now — downloading it (cached) if
+    /// The provider with its model loaded now: downloading it (cached) if
     /// it is not here yet.
     pub fn load() -> Result<Self> {
         let studio = Self::new();
@@ -190,7 +190,7 @@ type Files = (
     std::path::PathBuf,
 );
 
-/// The inpainting network's file: from disk, or — only when `fetch` —
+/// The inpainting network's file: from disk, or (only when `fetch`)
 /// from its publisher; checked either way.
 fn inpaint_file(fetch: bool) -> Result<std::path::PathBuf> {
     let path = if fetch {
@@ -229,7 +229,7 @@ fn files() -> Result<Files> {
 }
 
 impl Model {
-    /// The weights — fetched if they are not here, each checked — loaded.
+    /// Load the weights, fetching any that are missing and checking each.
     fn load() -> Result<Self> {
         let (unet, vae, text, tokenizer) = files()?;
         let device = Device::Cpu;
@@ -456,7 +456,7 @@ impl DiffusionStudio {
         let painted = model.paint_beyond(&canvas, &keep).map_err(err)?;
 
         // Twice the size, and the photo itself put back over the middle
-        // from the original — sharper than the model's copy of it, and
+        // from the original: sharper than the model's copy of it, and
         // exactly what was taken. A few pixels of its edge are left to the
         // model, so the join is the model's and not a hard line.
         let mut out = imageops::resize(&painted, cw * 2, ch * 2, imageops::FilterType::Lanczos3);
@@ -508,7 +508,7 @@ impl Studio for DiffusionStudio {
                 .map(|(_, _, prompt)| *prompt),
             _ => None,
         };
-        // More room, painted — when the inpainting model is on this
+        // More room, painted: when the inpainting model is on this
         // computer. What is new is invented, so the result is generated;
         // the photo itself goes back in the middle untouched.
         if let StudioOp::Expand { width, height } = op {
@@ -516,7 +516,7 @@ impl Studio for DiffusionStudio {
                 return self.expand_by_painting(source, *width, *height, &file);
             }
         }
-        // Restoring, the plain styles — and expanding without that model —
+        // Restoring, the plain styles (and expanding without that model)
         // invent nothing: they are the pixel provider's, and stay edits.
         let Some(prompt) = prompt else {
             return self.pixel.make(source, op);
@@ -527,8 +527,8 @@ impl Studio for DiffusionStudio {
         }
         let model = held.as_ref().expect("loaded above");
         // A pencil has no colour. Told so, the model still keeps the
-        // photo's — at this strength the photo's colours outlast any
-        // description — so it is given the photo without them, and what
+        // photo's (at this strength the photo's colours outlast any
+        // description), so it is given the photo without them, and what
         // comes back is held to grey.
         let pencil = matches!(op, StudioOp::Stylize { style } if style == "pencil");
         let mut small = sized(source);

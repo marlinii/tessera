@@ -1,5 +1,5 @@
-//! A library whose key is not here — restored from a backup, moved from
-//! another computer, or one whose keychain lost it — waits, locked, for
+//! A library whose key is not here (restored from a backup, moved from
+//! another computer, or one whose keychain lost it) waits, locked, for
 //! its recovery words (see `tessera_store::library`).
 //!
 //! Until then the daemon serves only the app, the owner's sign-in, and the

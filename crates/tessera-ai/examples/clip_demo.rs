@@ -2,7 +2,7 @@
 //!   cargo run -p tessera-ai --example clip_demo --features clip
 //!
 //! Downloads OpenAI CLIP ViT-B/32 (cached after first run) and prints semantic
-//! similarities — text↔text and image↔text.
+//! similarities: text↔text and image↔text.
 
 use std::path::Path;
 

@@ -2,8 +2,8 @@
 //! inside screenshots, offered to the owner and kept when they say so.
 //!
 //! The appearance pass finds where in a screenshot its photograph is. Here
-//! the owner sees **only that photograph** — never the conversation or
-//! the page around it, which is often what made the screenshot sensitive —
+//! the owner sees **only that photograph** (never the conversation or
+//! the page around it, which is often what made the screenshot sensitive),
 //! and answers: keep it, and it is cut from the original and imported as a
 //! photo of its own, dated when the screenshot was taken and remembered as
 //! rescued from it; or it is not a photo, and it is not offered again.
@@ -103,8 +103,8 @@ async fn preview(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<R
 }
 
 /// "Keep it": cut the photograph from the original and import it as a
-/// photo of its own — beside the library's other files of its making, never
-/// in the owner's folders — dated when the screenshot was taken.
+/// photo of its own (beside the library's other files of its making, never
+/// in the owner's folders) dated when the screenshot was taken.
 async fn keep(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
     let dir = st.rescued_dir.clone();
@@ -176,7 +176,7 @@ async fn keep(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json
     }
 }
 
-/// "Not a photo": it is not offered again — until the owner undoes it.
+/// "Not a photo": it is not offered again, until the owner undoes it.
 async fn not_a_photo(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
     let done = blocking(move || {

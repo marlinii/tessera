@@ -10,7 +10,7 @@
 //! The capture apps used in the field burn an index number, a timestamp, a
 //! coordinate and a postal address into every frame. The bundled reverse
 //! geocoder only knows cities of 15,000 and up, so on rural work it answers
-//! with whatever town is nearest — which is how a pole in Shawneetown comes to
+//! with whatever town is nearest, which is how a pole in Shawneetown comes to
 //! be filed under a city an hour away. This prints both, so the gap is a
 //! measurement rather than an impression.
 

@@ -1,4 +1,4 @@
-//! Derivation — the record that an image in the library was made from
+//! Derivation: the record that an image in the library was made from
 //! another one (spec §8.3 `commit_edit`, and the provenance §14.1 builds on).
 //!
 //! Tessera never modifies an original: an edit produces a **new** file, and
@@ -18,7 +18,7 @@ use crate::model::{PhotoId, Timestamp};
 pub struct Derivation {
     /// The derived photo.
     pub photo_id: PhotoId,
-    /// The original it was made from — still in the library, untouched.
+    /// The original it was made from: still in the library, untouched.
     pub source_id: PhotoId,
     /// What was done, as the JSON op list the editor was given.
     pub ops_json: String,
@@ -56,7 +56,7 @@ pub trait EditStore {
         credentialed: bool,
     ) -> Result<()>;
 
-    /// Which of `photos` were derived, and whether each was generated —
+    /// Which of `photos` were derived, and whether each was generated:
     /// what a grid needs to badge its tiles, in one query.
     fn made_among(&self, photos: &[PhotoId]) -> Result<Vec<(PhotoId, bool)>>;
 

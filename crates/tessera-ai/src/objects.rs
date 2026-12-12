@@ -1,5 +1,5 @@
 //! The object-detection provider seam, a deterministic mock, and the object
-//! pass (spec §6 Pass 2 — deep scan).
+//! pass (spec §6 Pass 2: deep scan).
 //!
 //! Detected labels land in the `tag` table as `ai` rows (and from there in
 //! FTS), so "every photo with a ladder in it" is a plain keyword search.
@@ -17,14 +17,14 @@ use tessera_core::{NewTag, PhotoId, PhotoStore, Result, TagStore};
 /// I this object is present"; the embedding tagger reports a share of the
 /// probability mass across its whole vocabulary, where a correct, useful label
 /// routinely sits near a third. A pass-level bar tuned for the first silently
-/// throws away most of the second — which is exactly what it did here until a
+/// throws away most of the second, which is exactly what it did here until a
 /// real photo of a lake came back with no tags at all.
 const MIN_CONFIDENCE: f32 = 0.05;
 
 /// Detects objects in an image, producing labeled detections. The production
 /// implementation is a YOLO-class model; providers are swappable per spec §12.
 pub trait ObjectDetector {
-    /// What produced these facts — `"ocrs"`, `"mock"`, a model id.
+    /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
     /// Required, and deliberately not defaulted: the library redoes a pass
     /// whose provider changed, which only works if every provider says who it
@@ -50,7 +50,7 @@ pub trait ObjectDetector {
 /// `{label}` segment in the file name (e.g. `site {ladder} {truck}.jpg` →
 /// two detections at full confidence).
 ///
-/// This is **not** a real object model — it exists so the detect → tag →
+/// This is **not** a real object model: it exists so the detect → tag →
 /// FTS pipeline can be verified end-to-end without model downloads. Swap in
 /// a YOLO-class detector for real labels.
 #[derive(Clone, Debug, Default)]
@@ -97,7 +97,7 @@ pub struct ObjectReport {
     /// The scheduler needs this and nothing else to know whether there is
     /// work left: a run that took fewer than it asked for has emptied the
     /// queue. Counting the backlog instead cost 97 ms a time, twelve times a
-    /// batch, at fifty thousand photos — more than the work it was pacing.
+    /// batch, at fifty thousand photos: more than the work it was pacing.
     pub taken: u64,
     /// Photos scanned (including those with no detections).
     pub scanned: u64,
@@ -133,7 +133,7 @@ where
     }
 
     /// Call `before` with each photo just before it is handed to the
-    /// provider — which, for a brain off this computer, is the moment it
+    /// provider, which, for a brain off this computer, is the moment it
     /// leaves. The daemon records it there (spec §12: every photo sent is
     /// logged).
     pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
@@ -143,7 +143,7 @@ where
 
     /// Read from thumbnails where they exist.
     ///
-    /// Sound for a detector that works from a resized copy anyway — which the
+    /// Sound for a detector that works from a resized copy anyway, which the
     /// embedding tagger does. A detector that needs full resolution to find
     /// small objects should not be given this.
     pub fn with_thumbnails(mut self, cache: &'a tessera_index::ThumbnailCache) -> Self {

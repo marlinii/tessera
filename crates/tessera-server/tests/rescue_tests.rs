@@ -1,6 +1,6 @@
 //! Rescued from screenshots (spec §10.4) through the owner's API: a
 //! screenshot of a chat with a photo in it is offered, shown as the photo
-//! alone, kept as a photo of its own — and the keeping undone; another is
+//! alone, kept as a photo of its own, and the keeping undone; another is
 //! turned down, and that undone too.
 
 use std::sync::Arc;
@@ -38,7 +38,7 @@ fn photograph(w: u32, h: u32, seed: u32) -> RgbImage {
     })
 }
 
-/// A phone's chat: a status bar, flat bubbles of glyphs, and — when given —
+/// A phone's chat: a status bar, flat bubbles of glyphs, and (when given)
 /// a photo someone sent.
 fn chat(photo: Option<&RgbImage>) -> RgbImage {
     let (w, h) = (1170, 2532);

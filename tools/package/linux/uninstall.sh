@@ -3,7 +3,7 @@
 #
 #   ~/.local/opt/tessera/uninstall.sh
 #
-# The library — database, previews, received photos, this hub's key — is not
+# The library (database, previews, received photos, this hub's key) is not
 # the program, and is not removed. It is the one thing here you cannot get
 # back by downloading again. To delete it too, remove the folder this prints.
 

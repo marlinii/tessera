@@ -1,4 +1,4 @@
-//! SQLite implementation of [`EditStore`] — the provenance of derived images.
+//! SQLite implementation of [`EditStore`]: the provenance of derived images.
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{Derivation, EditStore, Error, PhotoId, Result, Timestamp};

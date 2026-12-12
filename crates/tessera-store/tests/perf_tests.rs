@@ -55,7 +55,7 @@ fn query_latency_at_50k() {
     let page_t = t.elapsed();
     assert_eq!(first_page.len(), 200);
 
-    // And paging deep into the past costs the same — a keyset cursor does not
+    // And paging deep into the past costs the same: a keyset cursor does not
     // care how far in it is, which is the whole reason not to use OFFSET.
     let mut cursor = first_page.last().map(|p| (p.sort_key(), p.id));
     for _ in 0..50 {
@@ -77,7 +77,7 @@ fn query_latency_at_50k() {
     assert_eq!(count, u64::from(n));
 
     // "On this day" matches every row's date: one day with nothing on it,
-    // and the worst case — every photo here was taken on 13 Sep 2020.
+    // and the worst case, in which every photo was taken on 13 Sep 2020.
     let t = Instant::now();
     assert!(store.on_this_day(1, 1, 2030, 12).unwrap().is_empty());
     let otd_t = t.elapsed();

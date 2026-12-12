@@ -1,6 +1,6 @@
 //! "Where do you see me?" (QUIC address discovery): a relay answers it for
-//! hubs that trust its certificate — by fingerprint, as for live
-//! connections — and the answer is what lets two hubs behind routers meet
+//! hubs that trust its certificate (by fingerprint, as for live
+//! connections), and the answer is what lets two hubs behind routers meet
 //! directly. A hub that does not trust the certificate gets no answer.
 
 use std::time::Duration;

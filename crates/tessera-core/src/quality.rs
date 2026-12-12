@@ -2,7 +2,7 @@
 //! big enough to be worth keeping?
 //!
 //! Part of the **free** core, on purpose. Choosing the best frame of a burst
-//! is not an AI question — it is arithmetic over pixels, and a standalone
+//! is not an AI question: it is arithmetic over pixels, and a standalone
 //! indexer with no models loaded should still be able to tell a crisp shot
 //! from a blurred one. The Pro appearance pass (§6 Pass 2) builds a richer
 //! aesthetic judgement on top of the same measurements; this is the floor
@@ -18,7 +18,7 @@ pub struct Quality {
     pub sharpness: f32,
     /// Exposure: both crushed blacks and blown highlights score low.
     pub exposure: f32,
-    /// Resolution, as a fraction of "plenty" — a 2 megapixel frame is 1.0.
+    /// Resolution, as a fraction of "plenty": a 2 megapixel frame is 1.0.
     pub resolution: f32,
     /// One number combining the three, for ranking frames against each other.
     pub score: f32,

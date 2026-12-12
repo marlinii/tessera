@@ -81,7 +81,7 @@ class ScanActivity : ComponentActivity() {
                 bind(future.get())
             } catch (e: Exception) {
                 // CameraX will not start when the system lists no camera it can
-                // open — a tablet whose camera driver is missing, say, though
+                // open: a tablet whose camera driver is missing, say, though
                 // the hardware says it has one. Paste instead of a crash.
                 setResult(RESULT_NO_CAMERA)
                 finish()
@@ -115,7 +115,7 @@ class ScanActivity : ComponentActivity() {
         provider.bindToLifecycle(this, camera, preview, analysis)
     }
 
-    /** One frame's brightness — the Y plane — handed to the core to read. */
+    /** One frame's brightness (the Y plane), handed to the core to read. */
     private fun read(image: ImageProxy) {
         if (found.get()) return
         val plane = image.planes[0]

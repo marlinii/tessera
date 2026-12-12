@@ -40,7 +40,7 @@ where
     /// Read from thumbnails where they exist.
     ///
     /// A CLIP-class model resizes its input to 224² regardless, so a 384-pixel
-    /// thumbnail carries exactly the same information as the original — at a
+    /// thumbnail carries exactly the same information as the original: at a
     /// fiftieth of the decode cost, which on a real 12-megapixel library is
     /// almost all of the cost.
     pub fn with_thumbnails(mut self, cache: &'a tessera_index::ThumbnailCache) -> Self {
@@ -55,7 +55,7 @@ where
     }
 
     /// Embed a batch, reporting how many photos it claimed as well as how
-    /// many it embedded — the scheduler paces itself on the first number.
+    /// many it embedded: the scheduler paces itself on the first number.
     pub fn index_pending_report(&self, batch: usize) -> Result<EmbedReport> {
         let model = self.embedder.model_id();
         let ids = self.store.photos_without_embedding(model, batch)?;
@@ -83,14 +83,14 @@ where
             embedded: embedded as u64,
         })
     }
-    /// How many that is, without listing them — what a progress display
+    /// How many that is, without listing them: what a progress display
     /// needs, and all it needs.
     pub fn pending_count(&self) -> Result<u64> {
         self.store
             .count_photos_without_embedding(self.embedder.model_id())
     }
 
-    /// Photos still lacking this model's embedding — the pass's work list, so
+    /// Photos still lacking this model's embedding: the pass's work list, so
     /// a scheduler can see how much is left without doing any of it.
     pub fn pending(&self) -> Result<Vec<PhotoId>> {
         self.store

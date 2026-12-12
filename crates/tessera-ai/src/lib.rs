@@ -1,6 +1,6 @@
 //! # tessera-ai
 //!
-//! Tessera's AI enrichment layer — the **Pro tier**. It turns images and text into
+//! Tessera's AI enrichment layer: the **Pro tier**. It turns images and text into
 //! embeddings and answers semantic queries. All AI/ML dependencies live here, so
 //! `tessera-core` / `tessera-index` / `tessera-store` stay zero-AI: that boundary
 //! is the free/paid licensing seam (master spec §4).
@@ -90,8 +90,8 @@ pub use yunet_sface::YunetSfaceDetector;
 /// Whether a provider or model name belongs to a stand-in rather than a real
 /// model.
 ///
-/// The stand-ins exist so the whole pipeline — read, store, index, search,
-/// tier — can be verified without downloading weights, and every one of them
+/// The stand-ins exist so the whole pipeline (read, store, index, search,
+/// tier) can be verified without downloading weights, and every one of them
 /// names itself `mock-…`. That convention is load-bearing in three places:
 /// the library refuses to let a stand-in's caption describe someone's life,
 /// the interface refuses to present its output as an observation, and the

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { PhotoSummary } from '../types';
 
-/** Today as the viewer's calendar has it — not the daemon's UTC date. */
+/** Today as the viewer's calendar has it, not the daemon's UTC date. */
 function today(): string {
   const d = new Date();
   const pad = (n: number): string => String(n).padStart(2, '0');
@@ -13,7 +13,7 @@ function today(): string {
 /**
  * "On this day" (spec §10.4): what was photographed on today's date in
  * earlier years, one row a year, the best-looking first. Says nothing at
- * all when there is nothing — an empty memory is not worth a heading.
+ * all when there is nothing: an empty memory is not worth a heading.
  */
 export function OnThisDay({ onSelect }: { onSelect: (id: number) => void }) {
   const [years, setYears] = useState<{ year: number; photos: PhotoSummary[] }[] | null>(null);

@@ -1,4 +1,4 @@
-//! SQLite implementation of [`SourceStore`] — the watched-folder list.
+//! SQLite implementation of [`SourceStore`]: the watched-folder list.
 
 use rusqlite::{params, Row};
 use tessera_core::{Error, Result, SourceFolder, SourceStore, Timestamp};

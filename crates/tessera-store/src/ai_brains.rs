@@ -1,4 +1,4 @@
-//! SQLite implementation of [`AiBrainStore`] — the brains the owner added,
+//! SQLite implementation of [`AiBrainStore`]: the brains the owner added,
 //! what each does, and every photo sent off this computer.
 
 use rusqlite::{params, OptionalExtension, Row};

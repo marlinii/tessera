@@ -33,7 +33,7 @@ type State = 'checking' | 'in' | 'out' | 'locked';
  * only for its owner: the launcher opens `/login#<code>` with a one-time
  * code, spent here for a cookie no script can read; the code is then taken
  * out of the address bar and the history. Without one, this says how to
- * sign in — and takes the token, pasted, for a daemon run by hand.
+ * sign in, and takes the token, pasted, for a daemon run by hand.
  */
 export function SignIn({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>('checking');
@@ -57,7 +57,7 @@ export function SignIn({ children }: { children: ReactNode }) {
       }
       await session();
     };
-    // Signed in — and the library open, or locked until its words are typed.
+    // Signed in, and the library open, or locked until its words are typed.
     const session = async (): Promise<void> => {
       const res = await plainFetch(`${BASE}/api/session`);
       if (!res.ok) {

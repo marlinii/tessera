@@ -3,7 +3,7 @@
 //!
 //! Tessera has no AI of its own and never fetches a model by itself. At
 //! start, [`apply`] reads what the owner chose and fills each capability's
-//! slot: a service at once, a local model in the background — **from disk
+//! slot: a service at once, and a local model in the background **from disk
 //! only**. A local model that is not on this computer stays missing until
 //! the owner asks for it to be fetched ([`fetch`]), on a screen that showed
 //! them its size, licence and publisher first.
@@ -11,8 +11,9 @@
 //! A brain off this computer is held to two rules, both enforced here and
 //! not only in the interface:
 //!
-//! 1. It is given a capability only with the current [`CLOUD_WARNING`]
-//!    accepted — the request must carry its version.
+//! 1. It is given a capability only with the current
+//!    [`CLOUD_WARNING`](tessera_core::CLOUD_WARNING) accepted: the request
+//!    must carry its version.
 //! 2. It is given only the photos the owner ticked: the store's work lists
 //!    for that capability leave the rest out (`SqliteStore::set_reach`), and
 //!    every photo handed to it is recorded (`passes::recorder`).
@@ -258,7 +259,7 @@ pub struct Running {
 
 impl Running {
     /// The brain `capability`'s photos are being sent to, when it is off
-    /// this computer — what the passes record each photo against.
+    /// this computer: what the passes record each photo against.
     pub fn sending(&self, capability: Capability) -> Option<AiBrain> {
         self.doing
             .lock()
@@ -304,7 +305,7 @@ impl Running {
     }
 }
 
-/// Put a capability's provider in place — or take it away.
+/// Put a capability's provider in place, or take it away.
 fn fill(st: &AppState, capability: Capability, loaded: Option<&Loaded>) {
     match capability {
         Capability::Search => {
@@ -413,7 +414,7 @@ pub fn apply(st: &AppState) {
             st.brains.set(capability, None);
             continue;
         };
-        // What it may be given — everything, on this computer.
+        // What it may be given: everything, on this computer.
         st.store.set_reach(
             capability,
             brain.locality.leaves().then_some(assignment.reach),
@@ -678,12 +679,12 @@ struct SignIn {
 
 /// Sign in to a provider: check the key with it and list the models the
 /// key may use. Sends the key to the provider and nothing else; keeps
-/// nothing — the key is kept only when a brain is added.
+/// nothing: the key is kept only when a brain is added.
 async fn sign_in(State(st): State<AppState>, Json(req): Json<SignIn>) -> ApiResult<Json<Value>> {
     blocking(move || {
         let typed = req.key.as_deref().map(str::trim).filter(|k| !k.is_empty());
-        // No key typed: the one already given for this address, if any —
-        // one sign-in serves every brain at a provider.
+        // No key typed: use the one already given for this address, if any.
+        // One sign-in serves every brain at a provider.
         let kept = match typed {
             Some(_) => None,
             None => kept_key(&st, req.api, &req.endpoint),
@@ -697,7 +698,7 @@ async fn sign_in(State(st): State<AppState>, Json(req): Json<SignIn>) -> ApiResu
             // is then unchecked until the brain is first used.
             "key_checked": found.key_checked,
             // From an Ollama server: which models see pictures, make
-            // embeddings, think — and which Ollama has retired.
+            // embeddings, think, and which Ollama has retired.
             "about": found.about,
             "used_kept_key": kept.is_some(),
             "locality": host.0,
@@ -725,7 +726,7 @@ struct Add {
     key: Option<String>,
 }
 
-/// Add a brain. A local model is only recorded here — fetching it is its
+/// Add a brain. A local model is only recorded here: fetching it is its
 /// own request. A service is found out first: where it runs.
 async fn add(State(st): State<AppState>, Json(req): Json<Add>) -> ApiResult<Json<Value>> {
     let s = st.clone();
@@ -833,8 +834,8 @@ async fn add(State(st): State<AppState>, Json(req): Json<Add>) -> ApiResult<Json
     .await
 }
 
-/// Ask a service brain about a picture Tessera draws — never one of the
-/// owner's — to see that it answers and can see.
+/// Ask a service brain about a picture Tessera draws (never one of the
+/// owner's) to see that it answers and can see.
 async fn test(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let s = st.clone();
     blocking(move || {

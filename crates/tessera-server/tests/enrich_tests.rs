@@ -2,7 +2,7 @@
 //! findable while the slow pass is still working through the backlog.
 //!
 //! This is the property that a naive chain gets wrong, and it is invisible at
-//! demo scale — a local VLM takes minutes per photo, so a thousand-photo
+//! demo scale: a local VLM takes minutes per photo, so a thousand-photo
 //! library is days of captioning. If that work blocks everything else, the
 //! library is unusable for those days.
 
@@ -148,7 +148,7 @@ async fn the_library_reports_what_it_is_still_waiting_on() {
     assert_eq!(before["pending"]["captions"], 5);
     assert_eq!(before["pending"]["appearance"], 5);
     // Faces are off unless the owner opted in, so that pass has no backlog to
-    // report — five photos across five live passes (Design Law 7).
+    // report: five photos across five live passes (Design Law 7).
     assert_eq!(before["pending"]["faces"], 0);
     assert_eq!(before["total_pending"].as_u64().unwrap(), 25);
 
@@ -170,7 +170,7 @@ async fn the_library_reports_what_it_is_still_waiting_on() {
 /// Grouping is a walk over the whole library, and it used to run inside a
 /// slice, guarded on the embed pass having just claimed something. That guard
 /// is only true while photos are still arriving, so the walk always happened
-/// *during* the import — and any frame that landed after the last one was
+/// *during* the import, and any frame that landed after the last one was
 /// never put in its burst. Measured on a 33-photo import with three bursts
 /// in it: every `bursts_grouped` event arrived before `scan_complete`, and
 /// one frame of five was left out of its burst for good.

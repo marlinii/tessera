@@ -1,4 +1,4 @@
-//! A photo's file moving on disk is one photo that moved — not a deletion and
+//! A photo's file moving on disk is one photo that moved, not a deletion and
 //! a stranger. This is what keeps a library from growing ghosts and twins when
 //! the owner reorganizes their folders.
 
@@ -42,7 +42,7 @@ fn a_moved_file_is_followed_not_re_imported() {
     // The new name is searchable and the old one is not.
     assert_eq!(store.search("2025", 10).unwrap(), vec![id]);
 
-    // A genuine duplicate — same bytes, both files present — is still skipped.
+    // A genuine duplicate (same bytes, both files present) is still skipped.
     let copy = dir.path().join("copy.png");
     std::fs::copy(&second, &copy).unwrap();
     assert_eq!(

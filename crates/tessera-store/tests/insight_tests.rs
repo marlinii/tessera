@@ -1,5 +1,5 @@
-//! The "you" dashboard (§10.6): months, places, devices, travel — counted
-//! over what the owner can see.
+//! The "you" dashboard (§10.6): months, places, devices and travel, counted
+//! over the photos the owner can see.
 
 use tessera_core::{
     ContentHash, ExifEntry, InsightStore, Location, NewPhoto, PhotoStore, Timestamp, VaultStore,

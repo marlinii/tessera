@@ -949,8 +949,8 @@ async fn a_space_is_told_as_one_story_by_its_owner_and_by_its_members() {
         "Sister"
     );
 
-    // The sister's: the same story, told from what her share shows her —
-    // her own photos under her own name, the owner's under the owner's.
+    // The sister's: the same story, told from what her share shows her
+    // (her own photos under her own name, the owner's under the owner's).
     let (status, told) = call(
         &sister,
         "GET",
@@ -1045,7 +1045,7 @@ async fn a_space_of_someone_through_the_api() {
     let (_, people) = call(&owner, "GET", "/api/share/people", None).await;
     let key = people["people"][0]["key"].as_str().unwrap().to_string();
 
-    // A space of him, in a new album named for him — it tells its members
+    // A space of him, in a new album named for him: it tells its members
     // who is in what, so only once the owner has agreed to share people.
     let make = || {
         call(
@@ -1372,7 +1372,7 @@ async fn a_pairing_is_anchored_to_a_person_only_while_faces_are_on() {
     assert!(overview["peers"][0].get("person").is_none());
     let (_, person) = call(&owner, "GET", "/api/people/7", None).await;
     assert!(!person.to_string().contains("Laura"), "{person}");
-    // Still paired, still in the circles' hubs — but no longer anyone's.
+    // Still paired, still in the circles' hubs, but no longer anyone's.
     let (_, circles) = call(&owner, "GET", "/api/circles", None).await;
     assert_eq!(circles["hubs"][0]["name"], "Laura");
     assert!(circles["hubs"][0].get("person").is_none(), "{circles}");

@@ -1,6 +1,6 @@
 //! Sensitive photos, added on purpose (spec §9.1: "sensitive is excluded
 //! from every grant unless explicitly added"): held back from every share
-//! until the owner chooses one, by itself, for one share — and then only
+//! until the owner chooses one, by itself, for one share, and then only
 //! that one goes, only there. A chosen photo must be one the share takes
 //! in; a vaulted one can never be chosen.
 
@@ -168,7 +168,7 @@ async fn a_sensitive_photo_goes_only_where_the_owner_sent_it() {
     );
     assert_ne!(a, b);
 
-    // Only a sensitive photo the share takes in can be chosen — not one
+    // Only a sensitive photo the share takes in can be chosen, not one
     // outside it, not an ordinary one, and never a vaulted one.
     let elsewhere = store.create_album(&NewAlbum::manual("Other")).unwrap();
     let (outside, _) = photo(&owner, 40);

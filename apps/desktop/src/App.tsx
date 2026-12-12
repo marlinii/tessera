@@ -124,7 +124,7 @@ export default function App() {
   const [photos, setPhotos] = useState<TilePhoto[]>([]);
   const [entities, setEntities] = useState<Entity[]>([]);
   const [view, setView] = useState<View>({ kind: 'timeline' });
-  // Where the app is, according to the URL — the one source of truth for it.
+  // Where the app is, according to the URL: the one source of truth for it.
   const [place, setPlace] = useState<Place>(() => parse());
   const [scan, setScan] = useState<ScanState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -267,7 +267,7 @@ export default function App() {
   }, []);
 
   /**
-   * Put the owner's name on a thing — and, when that name is another thing's
+   * Put the owner's name on a thing, and, when that name is another thing's
    * name, pour this one's photos into it.
    *
    * A misread index number makes a pole that does not exist. Renaming it to
@@ -282,7 +282,7 @@ export default function App() {
       .then((r) => {
         setEntities(r.entities);
         const renamed = r.entities.find((e) => e.label === to);
-        // Follow the thing to whatever it is now called — including into the
+        // Follow the thing to whatever it is now called, including into the
         // asset it was merged with.
         if (renamed) go(href({ kind: 'asset', id: renamed.id }), true);
         else go(href({ kind: 'assets' }), true);
@@ -304,7 +304,7 @@ export default function App() {
 
   /**
    * A name someone else already has, waiting on the owner: the same person
-   * (merge them) or two people of one name. Asked, never guessed — either
+   * (merge them) or two people of one name. Asked, never guessed: either
    * guess files someone wrongly, and a share by person follows the files.
    */
   const [nameClash, setNameClash] = useState<{
@@ -375,7 +375,7 @@ export default function App() {
   ]);
 
   // Back, Forward, a pasted link, a link from an agent: all of them arrive
-  // here, and all of them are the same thing — a URL to open.
+  // here, and all of them are the same thing: a URL to open.
   useEffect(() => onPlaceChange(() => setPlace(parse())), []);
 
   /** Open what a URL asks for. */
@@ -500,8 +500,8 @@ export default function App() {
     ],
   );
 
-  // Keyed by the route's own URL, so opening a photo over a view — which only
-  // changes the query string — does not reload the view behind it.
+  // Keyed by the route's own URL, so opening a photo over a view (which only
+  // changes the query string) does not reload the view behind it.
   const routeKey = href(place.route);
   useEffect(() => {
     openRoute(parse(routeKey).route);
@@ -701,13 +701,13 @@ export default function App() {
   ]);
 
   // A pass running on a stand-in finds nothing and reports itself done. The
-  // owner needs a way in to that fact even when there is no work pending —
+  // owner needs a way in to that fact even when there is no work pending;
   // otherwise an empty library looks finished rather than unequipped.
   const standIns = Object.values(enrichment?.providers ?? {}).filter(
     (p) => p?.stand_in,
   ).length;
   // Tessera ships with no AI: until the owner adds a brain, these passes are
-  // off — which an empty library must not be mistaken for.
+  // off, which an empty library must not be mistaken for.
   const noBrain =
     enrichment !== null &&
     (['captions', 'text', 'objects', 'embedding'] as const).every((k) => enrichment.providers[k] === null);

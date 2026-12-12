@@ -1,4 +1,4 @@
-//! `tessera-relay` — run a mailbox for hubs (spec §9.3).
+//! `tessera-relay`: run a mailbox for hubs (spec §9.3).
 //!
 //! ```text
 //! tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--host NAME]
@@ -7,7 +7,7 @@
 //! ```
 //!
 //! Prints the relay's address; give it to each hub as `TESSERA_RELAY`. The
-//! relay holds only sealed items and can read none of them — and carries
+//! relay holds only sealed items and can read none of them, and carries
 //! live connections between hubs whose routers will not let them meet
 //! directly, end-to-end encrypted, which hubs find out about by themselves.
 

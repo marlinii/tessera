@@ -1,6 +1,6 @@
 //! Rescued from screenshots (spec §10.4): the photograph inside a
-//! screenshot — a picture someone sent in a chat, a frame of a video call,
-//! a post in a feed — found, so it can be cut out and kept as a photo of
+//! screenshot (a picture someone sent in a chat, a frame of a video call,
+//! a post in a feed) found, so it can be cut out and kept as a photo of
 //! its own rather than lost among receipts and conversations.
 //!
 //! Arithmetic over pixels, no model. Interface chrome is painted in flat
@@ -14,7 +14,7 @@
 //!
 //! [`photo_within`] answers where, as fractions of the frame; [`cut`] cuts
 //! it from the original, each edge set where the screen's chrome meets the
-//! photograph — to the pixel in a lossless screenshot, to within a
+//! photograph: to the pixel in a lossless screenshot, to within a
 //! compression block in a lossy one, whose edges are smeared that far.
 
 use image::imageops::FilterType;
@@ -27,7 +27,7 @@ const WORK_W: u32 = 320;
 /// Two neighbouring pixels within this of each other, on every channel,
 /// are the same fill. Exactly: an interface's fills are exact, in a
 /// lossless screenshot and inside a lossy one's flat blocks alike, while
-/// even the smoothest backdrop of a photograph — a studio portrait's —
+/// even the smoothest backdrop of a photograph (a studio portrait's)
 /// steps by a level here and there. A tolerance would take those for
 /// chrome.
 const SAME: i16 = 0;
@@ -48,8 +48,8 @@ const SEED_BUSY: f32 = 0.3;
 /// avatar 0.57 and up.
 const MAX_COMMON: f32 = 0.4;
 
-/// Grey levels a photograph shows at least — black and white ones too,
-/// which have scarcely any colours: an old print of a grandparent sent in
+/// The fewest grey levels a photograph shows, black and white ones
+/// included, since they have scarcely any colours: an old print of a grandparent sent in
 /// a family chat is exactly what this is for.
 const MIN_LEVELS: usize = 48;
 
@@ -201,7 +201,7 @@ fn tones(img: &RgbImage, x0: usize, y0: usize, x1: usize, y1: usize) -> (f32, us
 /// told from: a blown-out window or sky is as flat as any interface fill,
 /// but the photograph goes on beyond it. Each side moves out to the
 /// farthest line that is as busy as a photograph's own, walking across
-/// lines that are only partly flat — and stopping at one flat all the way
+/// lines that are only partly flat, and stopping at one flat all the way
 /// across, which is the gap between a photograph and whatever is next to
 /// it, or the frame's edge.
 fn widen(b: &Busy, r: (usize, usize, usize, usize)) -> (usize, usize, usize, usize) {
@@ -289,7 +289,7 @@ fn tighten(b: &Busy, r: (usize, usize, usize, usize)) -> Option<(usize, usize, u
     Some((x0, y0, x1, y1))
 }
 
-/// Whether a flat line crosses the rectangle away from its edges — the
+/// Whether a flat line crosses the rectangle away from its edges: the
 /// gutter of a grid of thumbnails, or between two pictures.
 fn crossed(b: &Busy, (x0, y0, x1, y1): (usize, usize, usize, usize)) -> bool {
     let inset = |a: usize, z: usize| (a + (z - a) / 20, z - (z - a) / 20);
@@ -300,7 +300,7 @@ fn crossed(b: &Busy, (x0, y0, x1, y1): (usize, usize, usize, usize)) -> bool {
 }
 
 /// Where the photograph inside a screenshot is, as `[x, y, w, h]` fractions
-/// of the frame — `None` when there is none worth rescuing.
+/// of the frame: `None` when there is none worth rescuing.
 pub fn photo_within(image: &DynamicImage) -> Option<[f32; 4]> {
     let (w0, h0) = image.dimensions();
     if w0 < 64 || h0 < 64 {
@@ -349,7 +349,7 @@ pub fn photo_within(image: &DynamicImage) -> Option<[f32; 4]> {
     ])
 }
 
-/// The rectangle in pixels of `image`, edges moved — a few pixels at most —
+/// The rectangle in pixels of `image`, edges moved (a few pixels at most)
 /// to where the chrome meets the photograph: the row or column across
 /// which the picture changes most.
 pub fn place(image: &DynamicImage, within: [f32; 4]) -> Option<(u32, u32, u32, u32)> {
@@ -365,7 +365,7 @@ pub fn place(image: &DynamicImage, within: [f32; 4]) -> Option<(u32, u32, u32, u
     let mut x1 = ((fx + fw) * iw as f32).round() as i64;
     let mut y1 = ((fy + fh) * ih as f32).round() as i64;
     // How far the coarse edge can be off: a working pixel, and a lossy
-    // screenshot's ringing — one compression block — beside it.
+    // screenshot's ringing (one compression block) beside it.
     let reach = 2 * (iw as f32 / WORK_W as f32).ceil() as i64 + 10;
     let clamp = |v: i64, hi: u32| v.clamp(0, i64::from(hi));
 
@@ -400,8 +400,8 @@ pub fn place(image: &DynamicImage, within: [f32; 4]) -> Option<(u32, u32, u32, u
             tol,
         )
     };
-    // How much flatter the outside line is than the inside one — chrome
-    // against photograph — on whichever reading says so more clearly.
+    // How much flatter the outside line is than the inside one (chrome
+    // against photograph) on whichever reading says so more clearly.
     let contrast = |outside: &dyn Fn(i32) -> f32, inside: &dyn Fn(i32) -> f32| -> f32 {
         [0, 4]
             .iter()
@@ -431,7 +431,7 @@ pub fn place(image: &DynamicImage, within: [f32; 4]) -> Option<(u32, u32, u32, u
             .sum()
     };
     // The edge is the step across which the picture changes most, among
-    // those with chrome outside and photograph inside — or the frame's own
+    // those with chrome outside and photograph inside, or the frame's own
     // edge, when the photograph runs to it and nothing beside it is chrome.
     let strongest =
         |around: i64, hi: u32, step: &dyn Fn(i64) -> i64, edge: &dyn Fn(i64) -> f32| -> i64 {
@@ -493,7 +493,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// Something like a photograph: soft light across the frame, a few
-    /// shapes, sensor noise — busy everywhere, hundreds of colours.
+    /// shapes, sensor noise: busy everywhere, hundreds of colours.
     pub(crate) fn photograph(w: u32, h: u32, seed: u32) -> RgbImage {
         let mut s = seed.wrapping_mul(2_654_435_761).wrapping_add(1);
         let mut noise = move || {

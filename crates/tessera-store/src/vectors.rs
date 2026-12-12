@@ -1,4 +1,4 @@
-//! SQLite implementation of [`VectorStore`] — brute-force cosine search over f32
+//! SQLite implementation of [`VectorStore`]: brute-force cosine search over f32
 //! blobs. Fine at personal scale; a sqlite-vec index can replace it behind the
 //! same trait later.
 

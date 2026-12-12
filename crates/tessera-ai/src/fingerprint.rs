@@ -1,5 +1,5 @@
 //! Every model file is checked against a fixed fingerprint before it is
-//! used — the same care the face models always had, for every model.
+//! used: the same care the face models always had, for every model.
 //!
 //! A model is code in all but name: it decides what the library says about
 //! a photo. A file swapped on the server it came from, or on this disk, is

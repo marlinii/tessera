@@ -1,7 +1,7 @@
 //! Stories of spaces (spec §10.5), over HTTP: the owner's of a space it
 //! owns, and a member's of a space it is in.
 //!
-//! The owner's is told from the library — the photos the space's members
+//! The owner's is told from the library: the photos the space's members
 //! see, with everything the library knows of them. A member's is told from
 //! what their share lets them see, asked live or read from the owner's
 //! relay, exactly as the gallery is: a member's story can say no more than
@@ -67,7 +67,7 @@ async fn told_here(
         let title = store
             .get_album(space.album)?
             .map_or_else(|| "A space".to_string(), |a| a.name);
-        // What the members see — nothing in a vault, nothing sensitive —
+        // What the members see (nothing in a vault, nothing sensitive),
         // since a story of a space is made to be shown to them.
         let (photos, _) = tessera_share::policy::holds_and_sealed(store.as_ref(), &space.scope())?;
         let mut told = Vec::new();
@@ -139,7 +139,7 @@ async fn own_page(
 }
 
 /// One of a peer's spaces, as this library sees it: the share's name, how
-/// much it carries, and its photos — live, or from the owner's relay.
+/// much it carries, and its photos, live or from the owner's relay.
 async fn seen_there(
     st: &AppState,
     id: i64,

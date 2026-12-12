@@ -1,10 +1,10 @@
 //! Surfacing (spec §10.4, proposal discipline §6): the library noticing a
-//! set of photos worth gathering — "9 photos of Mom and Grandpa you have
-//! never opened, 2014–2019: an album?" — and saying so, to the owner on
+//! set of photos worth gathering (such as "9 photos of Mom and Grandpa you
+//! have never opened, 2014–2019: an album?") and saying so, to the owner on
 //! their screen and to an agent that may bring it up unasked.
 //!
 //! Precision over delight: a suggestion is made only of what the library
-//! is sure of — people the owner named, occasions it found — and only when
+//! is sure of (people the owner named, occasions it found), and only when
 //! the photos have gone unopened. Each is one tap to take (an album is
 //! made) or to turn down (it is not made again), and either answer is a
 //! correction, undone from the Corrections screen.
@@ -12,13 +12,13 @@
 //!
 //! What is offered:
 //!
-//! - **faded** — someone the owner named, not photographed for two years,
+//! - **faded**: someone the owner named, not photographed for two years,
 //!   with at least eight photos none opened here: the grandparent whose
 //!   pictures stopped;
-//! - **together** — two people the owner *named*, not photographed
+//! - **together**: two people the owner *named*, not photographed
 //!   together for two years, in at least six photos together none opened
 //!   here: a tie that has faded, not the couple photographed every week;
-//! - **an occasion** — a trip, a gathering, a milestone the brain found
+//! - **an occasion**: a trip, a gathering, a milestone the brain found
 //!   (never work), at least eight photos and nine in ten of them never
 //!   opened.
 //!
@@ -93,7 +93,7 @@ pub trait SuggestStore {
     fn in_albums(&self, photos: &[PhotoId]) -> Result<HashSet<PhotoId>>;
 
     /// Delete an album when nothing is left in it and no space is made of
-    /// it — undoing an album a suggestion made. `false` if it was kept.
+    /// it: undoing an album a suggestion made. `false` if it was kept.
     fn delete_album_if_empty(&self, album: AlbumId) -> Result<bool>;
 }
 
@@ -124,7 +124,7 @@ const PAIRED: usize = 12;
 /// The prefix of an answer's correction target.
 pub const ANSWER: &str = "suggestion:";
 
-/// Whether `album` was made by saying yes to a suggestion about people —
+/// Whether `album` was made by saying yes to a suggestion about people,
 /// so its name is theirs, and its photos are the ones the face layer picked
 /// as theirs. While that answer stands (it goes when faces are turned off)
 /// the album is face-layer knowledge, and only those let see people see it.
@@ -185,7 +185,7 @@ fn photos(n: usize) -> String {
     }
 }
 
-/// Keys answered already — yes or no.
+/// Keys answered already: yes or no.
 fn answered<S: BrainStore>(store: &S) -> Result<HashSet<String>> {
     Ok(store
         .corrections_for(ANSWER)?
@@ -195,7 +195,7 @@ fn answered<S: BrainStore>(store: &S) -> Result<HashSet<String>> {
 }
 
 /// Whether the newest of `ids` (newest first, as the face layer lists
-/// them) was taken long enough ago to have faded — opened or not.
+/// them) was taken long enough ago to have faded: opened or not.
 fn faded<S: PhotoStore>(store: &S, ids: &[PhotoId], now: Timestamp) -> Result<bool> {
     let last = match ids.first() {
         Some(id) => store.get_photo(*id)?.and_then(|p| p.taken_at),
@@ -247,7 +247,7 @@ fn suggestion(
 }
 
 /// What is worth gathering now, best first: someone who faded, then a tie
-/// that faded, then an occasion; within each, the longest forgotten first. `people` says whether the face layer may be read —
+/// that faded, then an occasion; within each, the longest forgotten first. `people` says whether the face layer may be read:
 /// the owner's screen yes; an agent only when granted people.
 pub fn suggestions<S>(
     store: &S,
@@ -385,8 +385,8 @@ pub enum Answered {
     Declined,
 }
 
-/// Answer the suggestion `key` as it stands now — yes makes an album of its
-/// photos, named for it; no puts it away — on the record as `by`'s
+/// Answer the suggestion `key` as it stands now: yes makes an album of its
+/// photos, named for it; no puts it away: on the record as `by`'s
 /// correction. `None` when nothing by that key is offered (any more).
 pub fn answer<S>(
     store: &S,
@@ -429,8 +429,8 @@ where
     Ok(Some(Answered::Album(album)))
 }
 
-/// Undo an answer: a "no" needs nothing — the correction gone, it is
-/// offered again — and a "yes" takes back out of its album the photos it put
+/// Undo an answer: a "no" needs nothing (the correction gone, it is
+/// offered again), and a "yes" takes back out of its album the photos it put
 /// there, and the album itself once nothing else is in it or holds it.
 pub fn undo<S: AlbumStore + SuggestStore>(store: &S, after: Option<&str>) -> Result<()> {
     let after: serde_json::Value = after

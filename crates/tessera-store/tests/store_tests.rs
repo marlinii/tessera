@@ -1,4 +1,4 @@
-//! Integration tests for the SQLite store — the Sprint 1 acceptance criteria:
+//! Integration tests for the SQLite store, covering the Sprint 1 criteria:
 //! photo insert, hash-based dedup lookup, and full-text search (plus albums).
 
 use tessera_core::{
@@ -103,7 +103,7 @@ fn full_text_search_over_filename_location_and_exif() {
         .unwrap();
     assert_eq!(store.search("Monica", 10).unwrap(), vec![id]);
 
-    // EXIF values too (e.g. camera make — think Pure-Link equipment tags).
+    // EXIF values too (e.g. camera make: think Pure-Link equipment tags).
     store
         .add_exif(
             id,

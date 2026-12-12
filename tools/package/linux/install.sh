@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Tessera for this user — no root, nothing outside your home folder.
+# Install Tessera for this user: no root, nothing outside your home folder.
 #
 #   ./install.sh               install, and add Tessera to the applications menu
 #   ./install.sh --autostart   …and start it whenever you log in
@@ -46,7 +46,7 @@ if [ -x "$PREFIX/tessera" ] && "$PREFIX/tessera" status >/dev/null 2>&1; then
 fi
 
 mkdir -p "$PREFIX" "$BINDIR" "$APPS" "$ICONS/256x256/apps" "$ICONS/scalable/apps"
-# Replace the program wholesale — a file dropped from a newer release must
+# Replace the program wholesale: a file dropped from a newer release must
 # not linger from an older one. The library is not in here; it never was.
 rm -rf "$PREFIX.new"
 mkdir -p "$PREFIX.new"

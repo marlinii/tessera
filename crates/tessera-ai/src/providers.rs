@@ -1,7 +1,7 @@
 //! The model providers an owner can sign in to and use as a brain.
 //!
 //! Almost every provider speaks one of two dialects (see `service`), so a
-//! provider here is an address, a dialect, and where its keys are made —
+//! provider here is an address, a dialect, and where its keys are made:
 //! nothing more. That is also why the list is not a wall: a provider that
 //! is not on it is added by its address under "Another service", and works
 //! the same.

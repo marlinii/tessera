@@ -47,7 +47,7 @@ impl ThumbnailCache {
         }
     }
 
-    /// Seal every thumbnail under `key` — an encrypted library's file key.
+    /// Seal every thumbnail under `key`: an encrypted library's file key.
     pub fn with_key(mut self, key: Option<FileKey>) -> Self {
         self.key = key.map(Arc::new);
         self
@@ -104,8 +104,8 @@ impl ThumbnailCache {
 
     /// Load a photo's thumbnail, if one has been made.
     ///
-    /// For a pass that only ever looks at a small image — a CLIP-class model
-    /// resizes everything to 224² — this is the same input for a fiftieth of
+    /// For a pass that only ever looks at a small image (a CLIP-class model
+    /// resizes everything to 224²) this is the same input for a fiftieth of
     /// the cost. Measured on a real 12-megapixel library: 151ms to decode the
     /// original, 3ms to decode the thumbnail, and the passes were decoding the
     /// original once each.
@@ -145,8 +145,8 @@ impl ThumbnailCache {
             img.thumbnail(self.max_edge, self.max_edge).to_rgb8()
         };
         // Written beside the real path and renamed into place. Two importers
-        // can be handed the same photo at the same moment — and a machine can
-        // lose power mid-write — and either way what a reader finds is a whole
+        // can be handed the same photo at the same moment (and a machine can
+        // lose power mid-write), and either way what a reader finds is a whole
         // thumbnail or none, never half of one cached forever.
         let mut jpeg = std::io::Cursor::new(Vec::new());
         thumb

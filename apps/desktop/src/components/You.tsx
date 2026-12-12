@@ -81,7 +81,7 @@ function MonthChart({ months }: { months: YouStats['months'] }) {
     const [y, mo] = m.split('-').map(Number);
     return `${MONTHS[mo - 1]} ${y}`;
   };
-  // A year label every January — or every few, when there are many.
+  // A year label every January, or every few, when there are many.
   const years = rows.length / 12;
   const every = years > 24 ? 5 : years > 12 ? 2 : 1;
   return (
@@ -258,7 +258,7 @@ function Travel({ travel, places }: { travel: YouStats['travel']; places: YouSta
   const deg = (v: number, pos: string, neg: string): string =>
     `${Math.abs(Math.round(v * 100) / 100)}°${v >= 0 ? pos : neg}`;
   // The most-visited places get a name, as long as it lands clear of the
-  // names already placed — three towns ten miles apart would print as one
+  // names already placed: three towns ten miles apart would print as one
   // smudge, so the busiest of them speaks for the rest.
   const labelled: { key: string; text: string; x: number; y: number }[] = [];
   for (const p of places) {
@@ -348,7 +348,7 @@ function People({ people }: { people: YouStats['people'] }) {
 }
 
 /**
- * The "you" dashboard (spec §10.6): the library read back as a life —
+ * The "you" dashboard (spec §10.6) reads the library back as a life:
  * how much was photographed and when, the places returned to, the cameras
  * carried, where the owner has been, and who they photograph most.
  *

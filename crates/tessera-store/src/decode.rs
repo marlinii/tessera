@@ -1,4 +1,4 @@
-//! SQLite implementation of [`DecodeStore`] — the files we could not read.
+//! SQLite implementation of [`DecodeStore`]: the files we could not read.
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{DecodeFailure, DecodeStore, Error, PhotoId, Result, Timestamp};
@@ -73,8 +73,8 @@ impl DecodeStore for SqliteStore {
         let tx = conn.transaction().map_err(Error::storage)?;
         // Only the derived layers. Photos, albums, corrections, grants and
         // everything the owner or an agent decided stay exactly as they are.
-        // Faces are found again, and what the owner made of them — names,
-        // confirmations, "not them" — is carried onto the faces found in the
+        // Faces are found again, and what the owner made of them (names,
+        // confirmations, "not them") is carried onto the faces found in the
         // same places (`carry`).
         for statement in carry::faces_again() {
             tx.execute(&statement, []).map_err(Error::storage)?;

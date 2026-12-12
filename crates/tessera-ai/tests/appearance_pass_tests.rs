@@ -12,8 +12,8 @@ use tessera_core::{
 use tessera_store::SqliteStore;
 
 /// A photograph-like fixture: a light-to-shadow ramp across the frame plus
-/// per-channel grain, around a base color. Real frames have both — a flat
-/// fill would (quite correctly) be classified as a screenshot — while the
+/// per-channel grain, around a base color. Real frames have both: a flat
+/// fill would (quite correctly) be classified as a screenshot, while the
 /// hue stays put so the photo still reads as one dominant color.
 fn photo_like(path: &Path, base: [u8; 3], mut seed: u32) {
     const W: u32 = 400;
@@ -55,7 +55,7 @@ fn add_photo(store: &SqliteStore, dir: &Path, seed: u8, name: &str, rgb: [u8; 3]
     id
 }
 
-/// A flat scan/paper fixture — deliberately featureless, the way a document is.
+/// A flat scan/paper fixture: deliberately featureless, the way a document is.
 fn add_paper(store: &SqliteStore, dir: &Path, seed: u8, name: &str) -> PhotoId {
     let path = dir.join(name);
     image::RgbImage::from_pixel(1200, 1600, image::Rgb([250, 249, 246]))
@@ -235,7 +235,7 @@ fn the_embedding_tagger_drives_the_object_pass_end_to_end() {
 fn the_pass_reads_colour_from_a_thumbnail_and_focus_from_the_original() {
     // A twelve-megapixel photograph is decoded once, at ingest, to measure
     // focus and make a thumbnail. Decoding it again to sample colour on a
-    // 128-pixel square is work nobody asked for — but the answer has to be
+    // 128-pixel square is work nobody asked for, but the answer has to be
     // the same answer, and two of the numbers cannot come from a thumbnail.
     use tessera_core::Quality;
     use tessera_index::ThumbnailCache;
@@ -268,7 +268,7 @@ fn the_pass_reads_colour_from_a_thumbnail_and_focus_from_the_original() {
     assert_eq!(report.analyzed, 1);
 
     let appearance = store.appearance_for(id).unwrap().unwrap();
-    // Focus is the original's measurement, not the thumbnail's — a downscale
+    // Focus is the original's measurement, not the thumbnail's: a downscale
     // reads sharper than the frame it came from, measured at +0.05 to +0.32.
     assert!(
         (appearance.sharpness - 0.83).abs() < 0.001,

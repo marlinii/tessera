@@ -15,7 +15,7 @@
 //!   everything else can overtake it.
 //!
 //! What this replaces: passes that ran inline on the scan handler and the
-//! filesystem-watcher thread, unbounded, with no mutual exclusion — so a
+//! filesystem-watcher thread, unbounded, with no mutual exclusion, so a
 //! ten-thousand-photo library meant a single caption call of roughly three
 //! weeks, during which the watcher could not notice a new photo, and two
 //! scans could caption the same photo twice.
@@ -34,7 +34,7 @@ use crate::state::AppState;
 const IDLE_POLL: Duration = Duration::from_secs(30);
 
 /// The brain is rebuilt when the worker goes quiet, and at least this often
-/// during long runs — so a library being captioned for days still grows its
+/// during long runs, so a library being captioned for days still grows its
 /// events and rollups along the way.
 const BRAIN_INTERVAL: Duration = Duration::from_secs(300);
 
@@ -86,7 +86,7 @@ impl Enricher {
     }
 
     /// Tell the worker there may be new work. Cheap, never blocks, and safe to
-    /// call from anywhere — including from inside a pass.
+    /// call from anywhere, including from inside a pass.
     pub fn nudge(&self) {
         let _ = self.wake.send(());
     }
@@ -95,7 +95,7 @@ impl Enricher {
 /// Do one slice of work, cheapest first. Returns whether anything happened.
 ///
 /// The ordering *is* the policy: a photo is embedded, read, measured and
-/// tagged — everything that makes it findable — before any photo anywhere
+/// tagged (everything that makes it findable) before any photo anywhere
 /// gets a description.
 fn work_slice(st: &AppState) -> bool {
     if cheap_slice(st) {
@@ -122,14 +122,14 @@ fn work_slice(st: &AppState) -> bool {
 ///
 /// No pass is asked how much work it has left. A run that claims fewer photos
 /// than it asked for has emptied that backlog, which is the only thing the
-/// scheduler needs to know — and counting instead cost 97 ms a pass, twelve
+/// scheduler needs to know, and counting instead cost 97 ms a pass, twelve
 /// times a slice, once the library reached fifty thousand photos.
 fn cheap_slice(st: &AppState) -> bool {
     let mut worked = false;
 
     // Receipts first: signing is microseconds a photo, and a photo's
     // receipt should not wait behind its description. Not counted as
-    // work — nothing the brain is built from changes.
+    // work: nothing the brain is built from changes.
     passes::receipts(st);
 
     let embed = passes::embed(st, CHEAP_BATCH);
@@ -223,7 +223,7 @@ fn drained(taken: u64) -> bool {
 /// knowledge derived from the result.
 ///
 /// Neither is per-photo work, so neither belongs in a slice. Grouping used to
-/// run inside one, guarded on the embed pass having just done something — and
+/// run inside one, guarded on the embed pass having just done something, and
 /// that guard is only ever true *while a scan is running*. The frames of the
 /// last wave landed after the final walk, the scan finished, the worker found
 /// nothing left to embed, and no walk ever came back for them: a burst split
@@ -232,7 +232,7 @@ fn drained(taken: u64) -> bool {
 /// five was orphaned this way, and only an unrelated later photo repaired it.
 ///
 /// Running here instead means a walk always follows the work, whatever the
-/// work was — and because the worker starts dirty, a daemon restart repairs a
+/// work was, and because the worker starts dirty, a daemon restart repairs a
 /// library that was left half-grouped by an older build.
 fn settle(st: &AppState) {
     let groups = passes::group_bursts(st);
@@ -247,7 +247,7 @@ fn settle(st: &AppState) {
     passes::brain(st);
 }
 
-/// What the library is still waiting on, pass by pass — the honest answer to
+/// What the library is still waiting on, pass by pass: the honest answer to
 /// "is it done yet", including for the pass that takes days.
 /// How stale a progress number may be before it is worth six table scans.
 const STATUS_TTL: Duration = Duration::from_secs(3);
@@ -307,7 +307,7 @@ fn compute_status(st: &AppState) -> Value {
             "captions": provider(st.captioner.get().map(|p| p.model_id().to_string())),
             "faces": provider(st.face_detector().map(|f| f.provider().to_string())),
         },
-        // Not pending — nothing is waiting on these. They are in the library
+        // Not pending: nothing is waiting on these. They are in the library
         // and could not be read, and they will be tried again when the decoder
         // can read them (spec §5.1).
         "unreadable": unreadable,

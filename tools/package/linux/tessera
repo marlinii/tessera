@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tessera — start the library and open it.
+# Tessera: start the library and open it.
 #
 #   tessera            start it if it is not running, then open it in the browser
 #   tessera start      start it in the background, without opening anything
@@ -24,7 +24,7 @@
 #
 # Settings, all optional:
 #   TESSERA_DATA       where the library lives
-#   TESSERA_ADDR       where it listens (default 127.0.0.1:4321 — this machine only)
+#   TESSERA_ADDR       where it listens (default 127.0.0.1:4321, this machine only)
 #   TESSERA_HUB_NAME   what other hubs see it called (default: this machine's name)
 #   TESSERA_RELAY      the relay to leave shares on (or set it on the Sharing screen)
 #   TESSERA_FACE_KEY_FILE  where to keep the face key on a computer with no
@@ -48,7 +48,7 @@ touch "$LOG"
 export TESSERA_DATA="$DATA"
 
 # When the owner chose to start Tessera at login, systemd owns the process:
-# starting and stopping go through it, or it would start a second copy — or
+# starting and stopping go through it, or it would start a second copy or
 # restart the one just stopped.
 managed() {
     command -v systemctl >/dev/null 2>&1 &&
@@ -61,8 +61,8 @@ running() {
     [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
 }
 
-# Wait for the daemon to say it is listening — in *this* run's part of the
-# log, not a line left over from the last one. A big library can take a
+# Wait for the daemon to say it is listening in *this* run's part of the
+# log, not in a line left over from the last one. A big library can take a
 # while to open.
 wait_ready() {
     from=$1

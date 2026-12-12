@@ -1,5 +1,5 @@
 //! Shared spaces (spec §9.4): one of the owner's albums that several peers
-//! look at and add to — each with their own role, all seeing one gallery.
+//! look at and add to, each with their own role, all seeing one gallery.
 
 use std::sync::Arc;
 
@@ -270,7 +270,7 @@ async fn a_space_is_one_gallery_each_member_sees_and_changes_as_their_role_allow
         (both.clone(), vec![swing_hash.clone()])
     );
 
-    // --- Taking out: any photo in the space — the owner's own too — and
+    // --- Taking out: any photo in the space (the owner's own too), and
     //     only out of the space. A photo the space does not hold is not
     //     one there is to take out.
     assert_eq!(
@@ -538,7 +538,7 @@ async fn taking_a_photo_out_while_the_owner_is_away_waits_for_them() {
         ]
     );
 
-    // --- The member, looking live, finds its own photo gone — settled —
+    // --- The member, looking live, finds its own photo gone (settled),
     //     and asks again for the owner's, which is refused, and says so
     //     until it has been read.
     // (On loopback a restarted hub has a new address; an invite carries it.)
@@ -738,7 +738,7 @@ async fn a_space_of_someone_holds_every_confirmed_photo_of_them_and_what_members
         ),
         ONLY_YOUR_OWN
     );
-    // A curator may — and it leaves the space for everyone, though it is
+    // A curator may, and it leaves the space for everyone, though it is
     // in no album: out of the space, never out of the library.
     sister
         .hub

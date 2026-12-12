@@ -1,5 +1,5 @@
 //! A manifest written into a picture and read back: who signed, what was
-//! done, whether a model made it — and that changing the picture shows.
+//! done, whether a model made it, and that changing the picture shows.
 
 use std::io::Cursor;
 

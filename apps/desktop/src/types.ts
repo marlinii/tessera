@@ -22,7 +22,7 @@ export interface PhotoSummary extends TilePhoto {
   height: number | null;
   mime: string;
   sensitivity_tier: string;
-  /** Which vault it is in — only ever set while that vault is open. */
+  /** Which vault it is in: only ever set while that vault is open. */
   vault?: number | null;
   group: string | null;
   group_size?: number;
@@ -34,7 +34,7 @@ export interface Entity {
   id: number;
   kind: 'person' | 'pet' | 'vehicle' | 'place' | 'object' | 'org';
   label: string;
-  /** How many photos of it the owner can see — the vault is not counted. */
+  /** How many photos of it the owner can see: the vault is not counted. */
   photos: number;
   /** When it was last photographed; absent on the detail endpoint. */
   last_seen?: number | null;
@@ -67,7 +67,7 @@ export interface EnrichmentStatus {
     captions: number;
   };
   total_pending: number;
-  /** Which brain backs each pass — null where none does, and the pass is off. */
+  /** Which brain backs each pass: null where none does, and the pass is off. */
   providers: {
     embedding: ProviderInfo | null;
     text: ProviderInfo | null;
@@ -123,8 +123,8 @@ export interface VaultShare {
 /**
  * A part of the library the owner has put away (spec §9.1).
  *
- * The list is visible whether or not a vault is open — you have to be able
- * to find one to unlock it — and so is how much it holds. What a sealed
+ * The list is visible whether or not a vault is open (you have to be able
+ * to find one to unlock it), and so is how much it holds. What a sealed
  * vault never gives up is what is in it.
  */
 export interface Vault {
@@ -175,7 +175,7 @@ export interface GeoLocation {
    *
    * `geocoder` is the bundled dataset, which knows cities of 15,000 and up
    * and will not guess past 50 km. `photo` is the address a capture app burnt
-   * into the frame — better for the villages the dataset has never heard of,
+   * into the frame: better for the villages the dataset has never heard of,
    * and read by a recogniser, so occasionally misspelt.
    */
   place_source: 'geocoder' | 'photo' | null;
@@ -209,7 +209,7 @@ export interface OcrRegionInfo {
   confidence: number;
 }
 
-/** What kind of image this is — photographs, or the synthetic strays. */
+/** What kind of image this is: photographs, or the synthetic strays. */
 export type MediaKind = 'photo' | 'screenshot' | 'document';
 
 /** One dominant color: a searchable name, the pixel value, the share. */
@@ -283,7 +283,7 @@ export interface Person {
 
 /**
  * Whether faces are on, what they do on this computer, and the agreement to
- * share people — asked once, only for what leaves it.
+ * share people: asked once, only for what leaves it.
  */
 export interface FacesStatus {
   /** This build can detect faces at all. */
@@ -293,7 +293,7 @@ export interface FacesStatus {
   /** When the owner turned faces off; `null` while they are on. */
   off: number | null;
   /**
-   * On, but the detector is not running — and why: the owner has not said
+   * On, but the detector is not running, and why: the owner has not said
    * where they live, or lives in Illinois and has not taken on the consent
    * of the people in their photos; it is loading (the first time,
    * downloading its models), the face key could not be read, it did not
@@ -313,7 +313,7 @@ export interface FacesStatus {
   policy: string;
   /** The record of face data destroyed: dates and counts only. */
   destroyed: { at: number; reason: 'schedule' | 'person' | 'faces_off'; templates: number; people: number }[];
-  /** Anything is kept — an agreement, faces or names — that turning off deletes. */
+  /** Anything is kept (an agreement, faces or names) that turning off deletes. */
   kept: boolean;
   /** Templates are sealed at rest, under a key kept in `key_place`. */
   sealed: boolean;
@@ -367,7 +367,7 @@ export interface CircleTie {
 /**
  * A paired hub, as the circles draw it (spec §10.3, federated mode): from
  * what this hub knows, never asked of the other. `person` is the cluster the
- * owner said it is — null for "no one here", absent when not said or while
+ * owner said it is: null for "no one here", absent when not said or while
  * faces are off.
  */
 export interface CircleHub {
@@ -638,13 +638,13 @@ export interface Peer {
   /** The relay it said it leaves things on while it is offline. */
   relay_hint: string | null;
   /**
-   * Whose hub it is, as the owner said — face-layer data, so all three are
+   * Whose hub it is, as the owner said: face-layer data, so all three are
    * absent while faces are off or paused. `anchored` with no `person`: the
    * owner said it is none of the people in their photos.
    */
   anchored?: boolean;
   person?: AnchoredPerson | null;
-  /** A named person its name says it is, to ask about — never assumed. */
+  /** A named person its name says it is, to ask about, never assumed. */
   suggested_person?: AnchoredPerson | null;
 }
 
@@ -668,7 +668,7 @@ export interface PairedHub {
  */
 export interface Selection {
   album?: number;
-  /** Only while it is unlocked, only live — never onto a relay. */
+  /** Only while it is unlocked, only live, never onto a relay. */
   vault?: number;
   /** A town, or an area: `Illinois` takes in `St. Clair County, Illinois`. */
   place?: string;
@@ -681,7 +681,7 @@ export interface Selection {
   folder?: string;
   /**
    * Showing this person, by their sharing key. Taking in, only photos you
-   * confirmed show them — unless `unconfirmed`. Leaving out, any match, and
+   * confirmed show them, unless `unconfirmed`. Leaving out, any match, and
    * any photo not yet checked for faces.
    */
   person?: string;
@@ -703,7 +703,7 @@ export interface PeopleNote {
   people: { key: string; known: boolean; name: string | null }[];
   /** Photos of them waiting for you to confirm. */
   waiting: number;
-  /** Photos the people it leaves out hold back — showing them, or not yet checked. */
+  /** Photos the people it leaves out hold back: showing them, or not yet checked. */
   held_back: number;
 }
 
@@ -729,7 +729,7 @@ export interface Scope {
 /** What this library shares with a peer. */
 export interface OutgoingShare {
   id: number;
-  /** What the peer sees it called — all they are told of the scope. */
+  /** What the peer sees it called: all they are told of the scope. */
   name: string;
   scope: Scope;
   /** The album contributions land in. */
@@ -763,7 +763,7 @@ export interface SpaceMember {
 
 /**
  * A space this library owns (spec §9.4): one of its albums, which every
- * member looks at and — as their role allows — adds to and takes out of.
+ * member looks at and (as their role allows) adds to and takes out of.
  */
 export interface OwnedSpace {
   id: number;
@@ -1002,7 +1002,7 @@ export interface ExportOptions {
   usage: ExportUsage;
 }
 
-/** What an export holds — the thing its hub signed. */
+/** What an export holds: the thing its hub signed. */
 export interface ExportManifest {
   format: string;
   made_at: string;
@@ -1069,7 +1069,7 @@ export interface PhotoReceipt {
 /** Something the library can do once a brain does it. */
 export type Capability = 'descriptions' | 'text' | 'tags' | 'search' | 'faces' | 'painting';
 
-/** Where a brain really runs — what photos given to it reach. */
+/** Where a brain really runs: what photos given to it reach. */
 export type Locality = 'this_computer' | 'this_network' | 'internet';
 
 /** What an Ollama server says about one of its models. */

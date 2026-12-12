@@ -5,10 +5,10 @@
 //! four together are a password.
 //!
 //! - **Where.** The inviting hub leaves where it is in the BitTorrent
-//!   Mainline DHT — millions of nodes, run by no one — under a key made from
+//!   Mainline DHT (millions of nodes, run by no one) under a key made from
 //!   the first two words (BEP 44). Anyone told those two words can read it,
 //!   or write over it; neither gets them anywhere. A hub reachable through a
-//!   relay leaves only that relay, and the certificate it serves — what the
+//!   relay leaves only that relay, and the certificate it serves: what the
 //!   hub already publishes under its own key, and the one thing the other
 //!   hub cannot reach it without; a hub with no relay has nothing to give
 //!   but its own IP addresses, and leaves those. Once the code is used, runs
@@ -18,14 +18,14 @@
 //! - **Who.** The two hubs then run SPAKE2 with all four words. Each ends
 //!   with the same key only if both used the same words; someone who does
 //!   not know them gets one guess per try and no way to test guesses on their
-//!   own — and the inviting hub allows [`TRIES`] tries a code. Under that key
+//!   own, and the inviting hub allows [`TRIES`] tries a code. Under that key
 //!   the inviting hub hands over an ordinary invite, and pairing goes on as
 //!   from a pasted one: the invite is what is checked, once, as ever.
 //!
 //! The words are BIP 39's English list: 2,048, each told apart by its first
 //! four letters. Four words are 44 bits. The 22 that say where are no secret
 //! from the DHT's nodes; the password itself is never in the DHT, so a node
-//! holding the record cannot try guesses against it — which is why the
+//! holding the record cannot try guesses against it, which is why the
 //! record is not sealed with the code: a seal would be exactly that test.
 
 use std::time::Duration;
@@ -131,7 +131,7 @@ pub fn seal_invite(key: &[u8], invite: &str) -> Result<Vec<u8>, ShareError> {
     CollectionKey::from_bytes(blake3::derive_key(CONTEXT, key)).seal(b"invite", invite.as_bytes())
 }
 
-/// Open what [`seal_invite`] made — only with the same key, which only the
+/// Open what [`seal_invite`] made: only with the same key, which only the
 /// same words give.
 pub fn open_invite(key: &[u8], sealed: &[u8]) -> Result<String, ShareError> {
     let bytes =
@@ -146,8 +146,8 @@ pub fn open_invite(key: &[u8], sealed: &[u8]) -> Result<String, ShareError> {
 /// on trust beyond the one exchange the words then guard.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Whereabouts {
-    /// Where the hub is: its key, and its relay — or, with none, its IP
-    /// addresses.
+    /// Where the hub is: its key and its relay, or its IP addresses when it
+    /// has no relay.
     #[serde(flatten)]
     pub addr: EndpointAddr,
     /// The certificate its relay serves (see `tessera_relay::tls`).
@@ -191,7 +191,7 @@ impl Rendezvous {
         Ok(seq)
     }
 
-    /// Write over what [`Rendezvous::leave`] left as `seq` with nothing — and
+    /// Write over what [`Rendezvous::leave`] left as `seq` with nothing, and
     /// only that: a record someone else left since under the same two words
     /// is theirs, and stays.
     pub async fn forget(&self, code: &Code, seq: i64) -> Result<(), ShareError> {
@@ -233,7 +233,7 @@ fn now_seq() -> i64 {
 }
 
 /// What the record says: the hub's relays and their certificate when it has
-/// any — they reach it from anywhere, and say nothing of where it is — and
+/// any (they reach it from anywhere, and say nothing of where it is), and
 /// only without one its IP addresses, as many as fit.
 fn record(addr: &EndpointAddr, relay_tls: Option<&Pin>) -> Result<Vec<u8>, ShareError> {
     let relays: Vec<_> = addr
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(left.addr.relay_urls().count(), 1);
         assert_eq!(left.relay_tls, Some(pin.clone()));
 
-        // With nothing else to give, a hub leaves its IP addresses — and no
+        // With nothing else to give, a hub leaves its IP addresses, and no
         // certificate, with no relay to vouch for.
         let without = addr(false);
         let left: Whereabouts =

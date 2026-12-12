@@ -122,7 +122,7 @@ async fn a_photo_dropped_into_a_watched_folder_arrives_on_its_own() {
     store.add_source(&photos.to_string_lossy()).unwrap();
     let state = state_for(store.clone(), dir.path());
     let mut events = state.events.subscribe();
-    // The watcher ingests and hands off; the worker does the enriching — both
+    // The watcher ingests and hands off; the worker does the enriching: both
     // run in the daemon, so both run here.
     state.start_enrichment();
 

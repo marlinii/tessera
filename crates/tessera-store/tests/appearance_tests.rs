@@ -60,7 +60,7 @@ fn round_trip_and_pass_version_staleness() {
     assert_eq!(names, vec!["red", "gray"]);
     assert_eq!(got.colors[0].hex, "#dc1e1e");
 
-    // Done at v1, stale at v2 — a better analyzer re-runs with no re-ingest.
+    // Done at v1, stale at v2: a better analyzer re-runs with no re-ingest.
     assert!(store.photos_needing_appearance(1, 10).unwrap().is_empty());
     assert_eq!(store.photos_needing_appearance(2, 10).unwrap(), vec![p]);
 
@@ -107,7 +107,7 @@ fn colors_and_non_photo_kinds_are_searchable() {
         )
         .unwrap();
 
-    // Color names and the synthetic kinds fold into FTS — zero AI at query time.
+    // Color names and the synthetic kinds fold into FTS: zero AI at query time.
     assert_eq!(store.search("red", 10).unwrap(), vec![truck]);
     assert_eq!(store.search("screenshot", 10).unwrap(), vec![shot]);
     // …but "photo" is not indexed: it would match every photograph.

@@ -54,7 +54,7 @@ clip = [
     "dep:hf-hub",
     "dep:sha2",
 ]
-# Real Moondream 2 captioner (quantized, pure-Rust candle, CPU) — the VLM
+# Real Moondream 2 captioner (quantized, pure-Rust candle, CPU): the VLM
 # floor for the caption pass (spec §6 Pass 3). Same dependency tree as `clip`.
 moondream = [
     "dep:candle-core",

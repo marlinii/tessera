@@ -6,7 +6,7 @@
 //! channels something else already authenticates:
 //!
 //! - a hub asks its own relay over the mailbox protocol, which is iroh QUIC
-//!   to the relay's key — the key the owner gave it — so the answer is the
+//!   to the relay's key (the key the owner gave it), so the answer is the
 //!   relay's own;
 //! - an invite carries the inviting hub's relay fingerprint, the invite being
 //!   the out-of-band channel pairing already trusts with a secret;
@@ -15,8 +15,8 @@
 //!
 //! Every endpoint checks relay certificates through [`PinnedVerifier`]: a
 //! relay host with vouched-for fingerprints must present one of them, or the
-//! connection is refused; a host with none — a relay the owner named, with a
-//! certificate from a public CA — is checked the ordinary way. So the hop is
+//! connection is refused; a host with none (a relay the owner named, with a
+//! certificate from a public CA) is checked the ordinary way. So the hop is
 //! encrypted against anyone watching the network, and nobody can stand in
 //! for a relay without its private key.
 
@@ -34,13 +34,13 @@ pub fn fingerprint(der: &[u8]) -> String {
     blake3::hash(der).to_hex().to_string()
 }
 
-/// Relay hosts, and the fingerprints vouched for at each — one table per
+/// Relay hosts, and the fingerprints vouched for at each: one table per
 /// endpoint, holding only what that endpoint was itself told.
 #[derive(Clone, Debug, Default)]
 pub struct Pins {
     by_host: Arc<RwLock<HashMap<String, HashSet<String>>>>,
-    /// Fingerprints the owner gave this hub themselves — its own relay's,
-    /// in the address they pasted — trusted wherever that relay is found.
+    /// Fingerprints the owner gave this hub themselves (its own relay's,
+    /// in the address they pasted), trusted wherever that relay is found.
     anywhere: Arc<RwLock<HashSet<String>>>,
 }
 
@@ -62,7 +62,7 @@ pub struct Pin {
 }
 
 impl Pin {
-    /// Vouch for it in `pins` — only when `addr`, the address of whoever
+    /// Vouch for it in `pins`, only when `addr`, the address of whoever
     /// gave it, names a relay at that host: a hub vouches for its own relay,
     /// and for no one else's.
     pub fn vouch_for(&self, addr: &iroh::EndpointAddr, pins: &Pins) {

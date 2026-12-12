@@ -13,7 +13,7 @@ const EVENT_ICONS: Record<BrainEvent['kind'], string> = {
 
 /** How many things fit in the sidebar before it becomes a list to scroll. */
 const SIDEBAR_ENTITIES = 6;
-/** The same, for lists that have no natural limit — events grow with use. */
+/** The same, for lists that have no natural limit: events grow with use. */
 const SIDEBAR_ROWS = 8;
 
 /**
@@ -67,7 +67,7 @@ export function AlbumsPanel({
   people: Person[];
   colors: ColorCount[];
   sources: SourceFolder[];
-  /** The most-photographed things — poles, equipment, whatever recurs. */
+  /** The most-photographed things: poles, equipment, whatever recurs. */
   assets: Entity[];
   places: Entity[];
   assetCount: number;

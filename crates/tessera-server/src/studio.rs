@@ -1,8 +1,8 @@
-//! Studio (spec §11), over HTTP — the owner's side of it.
+//! Studio (spec §11), over HTTP: the owner's side of it.
 //!
 //! The owner asks for a draft here; an agent asks through its Studio tools.
 //! Both end in the same workshop and the same draft, and a draft becomes a
-//! photo only through `POST /api/edits/:token/commit` — the owner's hand.
+//! photo only through `POST /api/edits/:token/commit`: the owner's hand.
 //!
 //! Also here: reading the content credential inside any photo's file
 //! (`GET /api/photos/:id/provenance`), whoever wrote it.
@@ -43,8 +43,8 @@ async fn about(State(st): State<AppState>) -> Json<Value> {
 }
 
 /// What a draft is, for the screen that asks the owner to keep it: who
-/// made it and, above all, whether a model generated it — whoever drafted
-/// it, the owner or an agent.
+/// made it and, above all, whether a model generated it, whether the owner
+/// or an agent drafted it.
 async fn about_draft(
     State(st): State<AppState>,
     Path(token): Path<String>,
@@ -93,7 +93,7 @@ async fn draft(State(st): State<AppState>, Json(ask): Json<Ask>) -> ApiResult<Js
     .await
 }
 
-/// The content credential inside a photo's file, read and checked — and
+/// The content credential inside a photo's file, read and checked, and
 /// whose it is: this library's, a paired hub's, or someone unknown's.
 async fn photo_provenance(
     State(st): State<AppState>,
