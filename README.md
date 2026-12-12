@@ -174,8 +174,9 @@ cd apps/desktop && npm ci && npm run build   # what CI checks of the interface
 cd apps/desktop && npm run dev               # UI with hot reload, proxying to the daemon
 ```
 
-CI runs all of these but `dev` on every push. The phone app builds with
-Gradle on its own (`apps/android/README.md`).
+CI runs all of these but `dev` on every push (`.github/workflows/ci.yml`),
+and builds and lints the phone app whenever it or the crates under it
+change (`android.yml`; building it yourself: `apps/android/README.md`).
 
 Demos that prove the passes on real images: `cargo run --release -p tessera-ai
 --features clip --example tag_demo -- photo.jpg`, and likewise `clip_demo`,
