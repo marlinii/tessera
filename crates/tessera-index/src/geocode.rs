@@ -3,7 +3,7 @@
 //!
 //! Ships with a small bundled cities dataset; drop in a larger GeoNames export
 //! (same TSV columns) for wider coverage. Lookup is a linear nearest-neighbor
-//! scan — fine for the bundled set; a spatial index is a later performance concern.
+//! scan: fine for the bundled set; a spatial index is a later performance concern.
 
 use tessera_core::Location;
 
@@ -93,7 +93,7 @@ impl ReverseGeocoder {
         // Only name a place the photo could plausibly have been taken in. The
         // nearest entry in a finite list is always *some* city; without this,
         // a photo from a town the dataset has never heard of is confidently
-        // labelled with one hundreds of kilometres away — and that name then
+        // labelled with one hundreds of kilometres away, and that name then
         // becomes a place in the brain, a trip in the timeline, and something
         // an agent tells the owner. No name is a gap; a wrong name is a lie.
         if let Some((place, distance_km)) = self.nearest(lat, lon) {
@@ -110,7 +110,7 @@ impl ReverseGeocoder {
 /// How far a photo may be from a known city and still be said to be there.
 ///
 /// The bundled dataset lists cities of 15,000 people or more, so in rural
-/// areas the nearest entry is genuinely tens of kilometres off — that is a
+/// areas the nearest entry is genuinely tens of kilometres off: that is a
 /// photo near a town, not in it. Beyond this, the coordinates are kept and the
 /// name is left empty.
 const MAX_PLACE_DISTANCE_KM: f64 = 50.0;
@@ -178,7 +178,7 @@ mod tests {
             "Santa Monica"
         );
         // A dense dataset names the nearest *centre*, which in a big city is
-        // a district rather than the city — right, and worth knowing.
+        // a district rather than the city: right, and worth knowing.
         let (place, distance) = g.nearest(40.71, -74.01).unwrap();
         assert_eq!(place.admin, "New York");
         assert!(distance < 5.0, "{distance} km from downtown New York");
@@ -213,7 +213,7 @@ mod tests {
     fn a_real_photo_location_is_named_correctly() {
         // From the field library this was tested against: a utility pole on
         // Buddie Avenue in St. Louis County, Missouri. The old 53-city dataset
-        // called it Springfield, Illinois — 150 km away, and confidently.
+        // called it Springfield, Illinois: 150 km away, and confidently.
         let g = ReverseGeocoder::bundled();
         let (place, distance) = g.nearest(38.768438, -90.324278).unwrap();
         assert_eq!(place.admin, "Missouri");

@@ -19,7 +19,7 @@ pub struct ExifData {
     pub entries: Vec<ExifEntry>,
 }
 
-/// Parse EXIF from an image container's bytes. Never errors — returns defaults when
+/// Parse EXIF from an image container's bytes. Never errors: returns defaults when
 /// there is no readable EXIF.
 pub fn read_exif(bytes: &[u8]) -> ExifData {
     let mut cursor = Cursor::new(bytes);

@@ -68,7 +68,7 @@ mod tests {
     use super::*;
     use image::{Rgb, RgbImage};
 
-    /// Left half white, right half black — a strong vertical edge (nonzero dHash).
+    /// Left half white, right half black: a strong vertical edge (nonzero dHash).
     fn vertical_split() -> DynamicImage {
         let mut img = RgbImage::new(32, 32);
         for (x, _y, px) in img.enumerate_pixels_mut() {
@@ -78,7 +78,7 @@ mod tests {
         DynamicImage::ImageRgb8(img)
     }
 
-    /// Top half white, bottom half black — no horizontal change, so a different dHash.
+    /// Top half white, bottom half black: no horizontal change, so a different dHash.
     fn horizontal_split() -> DynamicImage {
         let mut img = RgbImage::new(32, 32);
         for (_x, y, px) in img.enumerate_pixels_mut() {

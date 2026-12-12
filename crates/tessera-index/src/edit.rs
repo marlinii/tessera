@@ -1,7 +1,7 @@
 //! Non-destructive editing (spec §8.3 `preview_edit` / `commit_edit`).
 //!
 //! **The original is never opened for writing.** An edit reads the source
-//! frame, composes a new image, and writes it somewhere else — first as a
+//! frame, composes a new image, and writes it somewhere else: first as a
 //! preview the owner can look at and reject, then, only on confirmation, as a
 //! new file in the library's own edits directory. Nothing is written into the
 //! folders the owner pointed Tessera at; their photo library on disk stays
@@ -32,7 +32,7 @@ pub enum CaptionPosition {
     Top,
     /// Across the middle.
     Center,
-    /// Along the bottom edge — the meme-caption default.
+    /// Along the bottom edge: the meme-caption default.
     #[default]
     Bottom,
 }
@@ -61,7 +61,7 @@ impl CaptionSize {
     }
 }
 
-/// One edit operation. A list of these is the whole edit language for now —
+/// One edit operation. A list of these is the whole edit language for now:
 /// deliberately small, and shaped so more operations slot in without changing
 /// what a committed edit means.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -361,7 +361,7 @@ fn line_width<F: Font>(line: &str, scaled: &impl ScaleFont<F>) -> f32 {
 }
 
 /// Greedy word wrap. A single word longer than the line is left to overflow
-/// rather than broken mid-word — captions are human sentences, not columns.
+/// rather than broken mid-word: captions are human sentences, not columns.
 fn wrap<F: Font>(text: &str, scaled: &impl ScaleFont<F>, max_width: f32) -> Vec<String> {
     let mut lines = Vec::new();
     let mut current = String::new();

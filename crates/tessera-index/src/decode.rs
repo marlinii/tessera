@@ -1,7 +1,7 @@
 //! One place where files become pixels.
 //!
-//! Every part of Tessera that looks at an image — ingest, and each enrichment
-//! pass — comes through here. That is the point: when a format is added, it is
+//! Every part of Tessera that looks at an image (ingest, and each enrichment
+//! pass) comes through here. That is the point: when a format is added, it is
 //! added once. Before this existed, `image::open` was called from five places,
 //! so teaching ingest about a new format would have produced photos with
 //! dimensions but no text, no tags and no quality.
@@ -9,18 +9,18 @@
 //! ## Camera RAW
 //!
 //! A RAW file is sensor data, and turning that into a picture means
-//! demosaicing, white balance and a colour pipeline — a different program.
+//! demosaicing, white balance and a colour pipeline: a different program.
 //! What every camera also writes into the file is a **full JPEG preview of
 //! its own rendering**, which is the photo the photographer actually saw on
 //! the back of the camera. Tessera reads that.
 //!
 //! So a RAW is a first-class photo here: searchable, taggable, thumbnailed.
-//! The RAW itself is never rewritten — it stays the original, and the preview
+//! The RAW itself is never rewritten: it stays the original, and the preview
 //! is only how we look at it.
 //!
 //! ## Which way is up
 //!
-//! Phones almost never rotate pixels — they leave the frame as the sensor
+//! Phones almost never rotate pixels: they leave the frame as the sensor
 //! read it and write an EXIF tag saying how to turn it. Ignoring that tag
 //! means the whole library is sideways: thumbnails, the grid, and every pass.
 //! It is not only cosmetic. A real field library turned up 28,595 lines of
@@ -33,7 +33,7 @@
 //! [`DECODER_VERSION`] is what makes that recoverable. A file this version
 //! cannot decode is recorded as such and stops being retried; when the decoder
 //! learns a new format the version moves, those records go stale, and every
-//! file that was unreadable is simply picked up again — no re-import, no
+//! file that was unreadable is simply picked up again: no re-import, no
 //! rescan, nothing for the owner to do.
 
 use std::path::Path;
@@ -54,7 +54,7 @@ const RAW_EXTS: &[&str] = &[
 ];
 
 /// How many embedded-JPEG candidates are worth actually decoding. A RAW holds
-/// several — a thumbnail, one or more previews, and the sensor data itself,
+/// several: a thumbnail, one or more previews, and the sensor data itself,
 /// which carries JPEG markers but is not a JPEG anyone can display.
 const MAX_CANDIDATES: usize = 6;
 
@@ -66,7 +66,7 @@ pub fn is_raw(path: &Path) -> bool {
         .is_some_and(|e| RAW_EXTS.contains(&e.as_str()))
 }
 
-/// Read and decode a file — opened first, if it is one the library keeps
+/// Read and decode a file: opened first, if it is one the library keeps
 /// sealed (`tessera_core::sealed`).
 pub fn open(path: &Path) -> Result<DynamicImage> {
     let bytes = tessera_core::sealed::read(path)
@@ -78,7 +78,7 @@ pub fn open(path: &Path) -> Result<DynamicImage> {
 pub fn from_bytes(path: &Path, bytes: &[u8]) -> Result<DynamicImage> {
     let mut image = decode_pixels(path, bytes)?;
     // The camera said which way is up; honour it here so nothing downstream
-    // has to. A rotated frame is not a display detail — it is the difference
+    // has to. A rotated frame is not a display detail: it is the difference
     // between reading a sign and reading noise.
     if let Some(orientation) = exif_orientation(bytes) {
         image.apply_orientation(orientation);
@@ -103,7 +103,7 @@ fn decode_pixels(path: &Path, bytes: &[u8]) -> Result<DynamicImage> {
         return Ok(image);
     }
 
-    // Not a format the decoder knows — but containers of all kinds carry a
+    // Not a format the decoder knows, but containers of all kinds carry a
     // JPEG preview, so it is worth one look before giving up.
     embedded_preview(bytes)
         .ok_or_else(|| Error::InvalidData(format!("{}: unsupported or corrupt image", name(path))))
@@ -131,13 +131,13 @@ fn name(path: &Path) -> String {
 /// Find the largest embedded JPEG that actually decodes.
 ///
 /// Scanning for markers rather than walking the container's index sounds
-/// crude, and it is — but it works across every RAW layout without a parser
+/// crude, and it is, but it works across every RAW layout without a parser
 /// per manufacturer, and the "does it decode" check is what keeps it honest:
 /// a truncated span or a lossless-JPEG sensor blob simply fails and the next
 /// candidate is tried.
 pub fn embedded_preview(bytes: &[u8]) -> Option<DynamicImage> {
     let mut candidates = jpeg_spans(bytes);
-    // Try the longest byte spans first — a rough guide to which holds the
+    // Try the longest byte spans first: a rough guide to which holds the
     // biggest picture, and a way to bound how much decoding this costs.
     candidates.sort_by_key(|(start, end)| std::cmp::Reverse(end - start));
     candidates
@@ -153,7 +153,7 @@ pub fn embedded_preview(bytes: &[u8]) -> Option<DynamicImage> {
 
 /// Every plausible `SOI..EOI` span in the buffer.
 ///
-/// JPEGs nest — a preview carries its own thumbnail in its EXIF — so a span is
+/// JPEGs nest (a preview carries its own thumbnail in its EXIF), so a span is
 /// not simply "each start to the next end". Every start is paired with the
 /// ends that follow it, and the decoder settles which pairing was real.
 fn jpeg_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
@@ -199,8 +199,8 @@ mod tests {
     }
 
     /// A stand-in for a camera RAW: a TIFF-ish header, a small thumbnail, a
-    /// large preview, and a block of "sensor data" carrying stray JPEG markers
-    /// — the shape that makes naive marker-scanning go wrong.
+    /// large preview, and a block of "sensor data" carrying stray JPEG markers,
+    /// the shape that makes naive marker-scanning go wrong.
     fn fake_raw(preview: &[u8], thumbnail: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&[0x49, 0x49, 0x2A, 0x00, 0x10, 0x00, 0x00, 0x00]);
@@ -275,7 +275,7 @@ mod tests {
     fn a_photo_is_turned_the_way_the_camera_said_it_should_be() {
         // Phones leave the frame as the sensor read it and write a tag saying
         // which way is up. A library that ignores the tag is a library that is
-        // sideways — in the grid, and to every pass that reads pixels.
+        // sideways: in the grid, and to every pass that reads pixels.
         let landscape = rotated_jpeg(400, 200);
         let decoded = from_bytes(Path::new("/x/IMG_0001.jpg"), &landscape).unwrap();
         assert_eq!(
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn an_undecodable_candidate_falls_through_to_one_that_works() {
-        // The first span is the shape of a JPEG and none of the substance —
+        // The first span is the shape of a JPEG and none of the substance,
         // which is what a RAW's lossless-JPEG sensor data looks like from the
         // outside. The real preview is smaller and later.
         let good = jpeg(200, 150, 120);

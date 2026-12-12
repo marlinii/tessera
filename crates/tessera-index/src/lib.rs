@@ -2,7 +2,7 @@
 //!
 //! Ingestion for Tessera: recursive filesystem walk, BLAKE3 content hashing,
 //! perceptual (dHash) hashing, EXIF extraction, and a resumable ingest pipeline
-//! that drains the job queue. **Zero AI dependencies** — part of the free/open
+//! that drains the job queue. **Zero AI dependencies**: part of the free/open
 //! standalone core (master spec §4, §5).
 #![forbid(unsafe_code)]
 

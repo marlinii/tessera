@@ -1,6 +1,6 @@
 //! Where a photo was taken, taken out of a copy that leaves the computer.
 //!
-//! A phone writes the exact spot a photo was taken into the file — GPS
+//! A phone writes the exact spot a photo was taken into the file: GPS
 //! coordinates to a few metres, often the altitude and direction too. A
 //! share tells a peer at most the town (`tessera_share`'s memory levels);
 //! the original file must not tell them more. So an original sent to a peer
@@ -12,20 +12,20 @@
 //! (HEIC, a RAW, a JPEG's own segments) still point where they did. What is
 //! looked at:
 //!
-//! - **EXIF**, wherever it sits — a JPEG's APP1 segment (and those of the
+//! - **EXIF**, wherever it sits: a JPEG's APP1 segment (and those of the
 //!   further images a JPEG may carry), a TIFF-based RAW, a HEIC or AVIF
-//!   item, WebP's `EXIF` chunk, PNG's `eXIf` — and a Canon CR3's `CMT4`
+//!   item, WebP's `EXIF` chunk, PNG's `eXIf`, and a Canon CR3's `CMT4`
 //!   box, which is a GPS directory on its own. Its GPS directory is emptied:
 //!   every entry and every value zeroed, the count set to none.
 //! - **XMP**, the text packet editors and drones write: every property
-//!   whose name starts `GPS` (any prefix — `exif:GPSLatitude`,
+//!   whose name starts `GPS` (any prefix: `exif:GPSLatitude`,
 //!   `drone-dji:GpsLongitude`) is blanked with spaces, which leaves the
 //!   XML as valid as it was.
 //! - **A video's location** (`©xyz`, in a motion photo's movie) is
 //!   blanked the same way.
 //!
-//! Then the result is read again, and if anything still says where — a
-//! layout this does not know — the answer is [`Unsure`], and the caller
+//! Then the result is read again, and if anything still says where (a
+//! layout this does not know) the answer is [`Unsure`], and the caller
 //! does not send the file.
 //!
 //! A file signed with C2PA content credentials that also carries a location
@@ -167,7 +167,7 @@ fn tiff_blocks(buf: &[u8], crc_fix: &mut Vec<Range<usize>>) -> Result<Vec<(usize
             push(pos + 6, false, &mut out);
         }
     }
-    // A TIFF header with its first directory right after it, anywhere —
+    // A TIFF header with its first directory right after it, anywhere:
     // a HEIC item written without the marker. Only taken when what follows
     // reads as a real directory (see `blank_gps`).
     for pattern in [&b"II*\0\x08\0\0\0"[..], &b"MM\0*\0\0\0\x08"[..]] {
@@ -383,7 +383,7 @@ fn blank_ifd(buf: &mut [u8], base: usize, le: bool, ifd: usize) -> Result<bool, 
 // ------------------------------------------------------------------- XMP
 
 /// Blank, with spaces, every property in an XMP packet whose name starts
-/// `GPS` — as an attribute (`exif:GPSLatitude="…"`) or an element
+/// `GPS`: as an attribute (`exif:GPSLatitude="…"`) or an element
 /// (`<exif:GPSLatitude>…</exif:GPSLatitude>`). `true` when any was.
 fn blank_xmp(xmp: &mut [u8]) -> bool {
     let mut changed = false;

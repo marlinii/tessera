@@ -3,7 +3,7 @@
 //! The RAW fixtures here are synthetic: a TIFF-style header, an embedded
 //! thumbnail and preview, and a block of sensor-shaped noise. That is the
 //! structure the extractor actually navigates, but it is **not** a camera
-//! file — this proves the logic, not compatibility with any given camera.
+//! file: this proves the logic, not compatibility with any given camera.
 
 use std::path::Path;
 
@@ -57,7 +57,7 @@ fn a_raw_file_becomes_a_real_photo() {
     assert_eq!(photo.mime, "image/x-canon-cr2");
     // And it is not recorded as unreadable.
     assert_eq!(store.unreadable_count().unwrap(), 0);
-    // The original is untouched — Tessera read it, nothing more.
+    // The original is untouched: Tessera read it, nothing more.
     assert!(raw.exists());
 }
 
@@ -80,7 +80,7 @@ fn a_file_that_cannot_be_read_is_kept_and_recorded_rather_than_retried() {
     assert!(photo.width.is_none());
 
     // It is recorded, with a reason worth reading and the decoder build that
-    // gave up — so it stops being work.
+    // gave up, so it stops being work.
     assert_eq!(store.unreadable_count().unwrap(), 1);
     let failure = &store.unreadable(10).unwrap()[0];
     assert_eq!(failure.photo_id, id);
@@ -108,7 +108,7 @@ fn a_better_decoder_picks_up_everything_the_old_one_could_not() {
     assert!(store.photos_needing_ocr(1, 10).unwrap().is_empty());
 
     // A later build that reads more formats announces itself by version, and
-    // every file the old one gave up on becomes eligible again — no re-import,
+    // every file the old one gave up on becomes eligible again: no re-import,
     // no rescan, nothing for the owner to do.
     let cleared = store
         .clear_stale_decode_failures(tessera_index::DECODER_VERSION + 1)
@@ -153,13 +153,13 @@ fn a_decoder_change_makes_the_library_redo_what_it_derived_from_pixels() {
     assert!(store.appearance_for(id).unwrap().is_some());
     assert_eq!(store.processed_decoder_version().unwrap(), 0);
 
-    // The decoder learns something — a new format, or which way is up.
+    // The decoder learns something: a new format, or which way is up.
     store.reprocess_for_decoder(7).unwrap();
 
     // What was derived from the wrong pixels is gone, and will be redone.
     assert!(store.appearance_for(id).unwrap().is_none());
     assert_eq!(store.processed_decoder_version().unwrap(), 7);
-    // The photo itself is untouched — nothing is re-imported.
+    // The photo itself is untouched: nothing is re-imported.
     assert_eq!(store.count().unwrap(), 1);
     assert!(store.get_photo(id).unwrap().is_some());
 }
