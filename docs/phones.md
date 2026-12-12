@@ -71,6 +71,11 @@ one in the middle"), with what the phone kept from its invite:
 - **Away**, through the owner's own relay, when they run one. Without one, a
   phone away from home waits until it is back.
 
+The phone only dials, and is never dialled, so it leaves no word of itself
+anywhere: it looks the library up in the DHT and by mDNS, and publishes
+nothing in the DHT and announces nothing on the local network
+(`tessera_relay::bind_dialler`).
+
 No server of the project's, or of anyone's the owner did not choose, is asked
 anything. If sharing is not running — no network when Tessera started —
 phones cannot reach the library either, and the Phones screen says so.

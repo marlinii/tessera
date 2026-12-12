@@ -5,7 +5,9 @@
 //! it finds the library at home directly and away through the owner's relay
 //! (the DHT names the relay, never the library's address; without a relay a
 //! phone away from home waits). It keeps one connection open while it
-//! works, and dials again when that drops.
+//! works, and dials again when that drops. It only dials, and is never
+//! dialled, so it leaves no word of itself in the DHT or on the local
+//! network.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
@@ -72,7 +74,7 @@ impl PhoneLink {
     /// Join `network` as `key`.
     pub async fn start(key: SecretKey, network: Network) -> Result<Self, SyncError> {
         let pins = Pins::default();
-        let endpoint = tessera_relay::bind_with(key, network, &pins).await?;
+        let endpoint = tessera_relay::bind_dialler(key, network, &pins).await?;
         Ok(PhoneLink {
             endpoint,
             pins,

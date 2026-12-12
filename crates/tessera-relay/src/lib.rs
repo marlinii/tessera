@@ -109,8 +109,29 @@ pub async fn bind_with(
     network: Network,
     pins: &tls::Pins,
 ) -> Result<Endpoint, RelayError> {
+    bind_as(key, network, pins, true).await
+}
+
+/// [`bind_with`], for an endpoint that only dials and is never dialled — a
+/// phone, or a hub's one exchange under a key of its own: it looks others up
+/// in the DHT and by mDNS, and leaves no word of itself in either.
+pub async fn bind_dialler(
+    key: SecretKey,
+    network: Network,
+    pins: &tls::Pins,
+) -> Result<Endpoint, RelayError> {
+    bind_as(key, network, pins, false).await
+}
+
+/// [`bind_with`], `findable` or not.
+async fn bind_as(
+    key: SecretKey,
+    network: Network,
+    pins: &tls::Pins,
+    findable: bool,
+) -> Result<Endpoint, RelayError> {
     match network {
-        Network::Internet => internet(key, pins, None).await,
+        Network::Internet => internet(key, pins, None, findable).await,
         Network::Relayed => Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .ca_tls_config(pins.ca_tls_config())
@@ -148,7 +169,7 @@ pub async fn bind_on(
 ) -> Result<Endpoint, RelayError> {
     if let Some(port) = port.filter(|p| *p != 0) {
         let asked = match network {
-            Network::Internet => internet(key.clone(), pins, Some(port)).await,
+            Network::Internet => internet(key.clone(), pins, Some(port), true).await,
             Network::Loopback => loopback(key.clone(), pins, port).await,
             // No sockets of its own to keep.
             Network::Relayed => return bind_with(key, network, pins).await,
@@ -160,18 +181,24 @@ pub async fn bind_on(
     bind_with(key, network, pins).await
 }
 
-/// The endpoint on the open network: found through the DHT and mDNS, on
-/// IPv4 port `port` when one is asked for.
+/// The endpoint on the open network: finding others through the DHT and
+/// mDNS, and found through them when `findable`; on IPv4 port `port` when
+/// one is asked for.
 async fn internet(
     key: SecretKey,
     pins: &tls::Pins,
     port: Option<u16>,
+    findable: bool,
 ) -> Result<Endpoint, RelayError> {
+    let mut dht = iroh_mainline_address_lookup::DhtAddressLookup::builder();
+    if !findable {
+        dht = dht.no_publish();
+    }
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .ca_tls_config(pins.ca_tls_config())
-        .address_lookup(iroh_mainline_address_lookup::DhtAddressLookup::builder())
-        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder());
+        .address_lookup(dht)
+        .address_lookup(iroh_mdns_address_lookup::MdnsAddressLookup::builder().advertise(findable));
     if let Some(port) = port {
         // In place of the usual any-port IPv4 socket; IPv6 is as usual.
         builder = builder

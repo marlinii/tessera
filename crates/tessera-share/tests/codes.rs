@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use tessera_core::ShareStore;
 use tessera_index::thumbnail::ThumbnailCache;
+use tessera_share::code::{Code, Rendezvous};
 use tessera_share::{load_or_create_key, Hub, HubConfig, Network, Places, ShareError};
 use tessera_store::SqliteStore;
 
@@ -51,6 +52,28 @@ async fn offer(side: &Side) -> String {
     side.hub.offer_code(&invite, TTL).await.unwrap()
 }
 
+/// Whether the DHT holds where the hub that gave `code` is.
+async fn left(dht: &n0_mainline::Testnet, code: &str) -> bool {
+    let rendezvous = Rendezvous::join(Some(dht.bootstrap.as_slice())).unwrap();
+    rendezvous
+        .find(&Code::parse(code).unwrap())
+        .await
+        .unwrap()
+        .is_some()
+}
+
+/// Whether the hub that gave `code` takes its record back within a few
+/// seconds.
+async fn taken_back(dht: &n0_mainline::Testnet, code: &str) -> bool {
+    for _ in 0..50 {
+        if !left(dht, code).await {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
 #[tokio::test]
 async fn four_words_pair_two_hubs() {
     let dht = n0_mainline::Testnet::new(8).await.unwrap();
@@ -58,6 +81,7 @@ async fn four_words_pair_two_hubs() {
     let aunt = hub("Laura", &dht).await;
     let code = offer(&owner).await;
     assert_eq!(code.split('-').count(), 4, "{code}");
+    assert!(left(&dht, &code).await, "the code says where the owner is");
 
     // Read aloud, typed back with spaces and only the first letters.
     let heard: Vec<String> = code
@@ -73,10 +97,13 @@ async fn four_words_pair_two_hubs() {
         .unwrap();
     assert_eq!(seen.name, "Laura");
 
-    // Used: the words lead nowhere now.
+    // Used: the DHT no longer says where the owner is, and the words lead
+    // nowhere.
+    assert!(taken_back(&dht, &code).await, "a used code is taken back");
     let third = hub("Stranger", &dht).await;
     let err = third.hub.accept_code(&code).await.unwrap_err();
     assert!(matches!(err, ShareError::Refused(_)), "{err}");
+    assert!(err.to_string().contains("no hub is waiting"), "{err}");
 }
 
 #[tokio::test]
@@ -105,9 +132,6 @@ async fn wrong_words_get_nothing_and_wear_the_code_out() {
         .peer_by_endpoint(&guesser.hub.id())
         .unwrap()
         .is_none());
-    // Out of tries: even the right words are too late.
-    let err = guesser.hub.accept_code(&code).await.unwrap_err();
-    assert!(err.to_string().contains("no pairing code"), "{err}");
     // Every try is in the owner's audit.
     let tries = owner
         .store
@@ -116,7 +140,30 @@ async fn wrong_words_get_nothing_and_wear_the_code_out() {
         .into_iter()
         .filter(|e| e.request == "pairing code")
         .count();
-    assert_eq!(tries, tessera_share::code::TRIES as usize + 1);
+    assert_eq!(tries, tessera_share::code::TRIES as usize);
+    // Out of tries: the record is taken back, and even the right words are
+    // too late.
+    assert!(
+        taken_back(&dht, &code).await,
+        "a worn-out code is taken back"
+    );
+    let err = guesser.hub.accept_code(&code).await.unwrap_err();
+    assert!(err.to_string().contains("no hub is waiting"), "{err}");
+}
+
+#[tokio::test]
+async fn a_code_out_of_time_is_taken_back() {
+    let dht = n0_mainline::Testnet::new(8).await.unwrap();
+    let owner = hub("Office", &dht).await;
+    let invite = owner.hub.invite(TTL).unwrap();
+    let code = owner
+        .hub
+        .offer_code(&invite, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert!(left(&dht, &code).await);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(taken_back(&dht, &code).await, "an old code is taken back");
 }
 
 #[tokio::test]

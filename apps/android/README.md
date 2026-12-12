@@ -43,6 +43,30 @@ On a device, `adb install --no-streaming` when a plain install fails with
 `Tessera` (`adb logcat -s Tessera`). A phone that cannot pair at home may
 be kept out by the computer’s firewall: see the Phones screen.
 
+### A release
+
+```sh
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+A release is shrunk by R8 and signed with the owner's own key, which never
+enters the repository: `~/.config/tessera/android-signing/signing.properties`
+names the keystore beside it (`storeFile`, `storePassword`, `keyAlias`,
+`keyPassword`); `-Ptessera.signing=…` or `TESSERA_SIGNING` point at another.
+Without one the release builds unsigned (`app-release-unsigned.apk`), which
+Android will not install. To make a key of your own:
+
+```sh
+keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias tessera \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Tessera"
+```
+
+Back the folder up: an app signed with one key is updated only by an APK
+signed with the same key, so without it a new release means uninstalling —
+and pairing again. A debug build and a release cannot update each other
+either (different keys): uninstall one before installing the other.
+
 `build-core.sh` cross-compiles the core into `app/src/main/jniLibs/` and
 writes its Kotlin bindings into `app/src/main/java/uniffi/`; both are
 generated every build and not kept in git.
