@@ -1776,8 +1776,11 @@ The owner's calls (2026-12-12), from the round before:
   cannot update the app already installed: it is the owner's to back up.
   The first release APK is 27 MB (the debug one 38 MB), signed with APK
   Signature Scheme v2, certificate SHA-256 `04c9d223…7322968`. R8 shrank
-  it; the core's bindings and JNA are kept whole (checked in its dex), but
-  the release has not yet been run on a device.
+  it; the core's bindings and JNA are kept whole. On the test tablet it
+  installed, started cold in 0.8 s, loaded the core, and pairing with a
+  made-up invite for an address nobody has ended in 11 s with the core's
+  own error — `Offline`, "Nobody did not answer" — said in the app, as in
+  a debug build. Then it was uninstalled.
 
 ## Next, from this round
 
