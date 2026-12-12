@@ -1,253 +1,264 @@
 # Brains
 
-Tessera has no AI of its own, ships no model, and never fetches one by
-itself. Everything a model does in the library is off until the owner adds a
-**brain** for it:
+Tessera does not include any AI models and never downloads one on its own.
+Every model-based capability is off until the owner adds a provider, called a
+**brain**, for it:
 
-| capability | what it does | can be done by |
+| Capability | Function | Provided by |
 |---|---|---|
-| Descriptions | a sentence or two saying what a photo shows | a local model or a service |
-| Reading text | signs, tags, papers — searchable | a local model or a service |
-| Tags | what is in a photo, from a fixed vocabulary | a local model or a service |
-| Search by meaning | "a red truck at a job site" | a local model (over pictures) or a service (over each photo's words) |
-| Faces | finding faces, telling people apart | a local model — never a service |
-| Painted styles | Studio redrawing a photo as watercolour, oil, pencil | a local model |
+| Descriptions | One or two sentences describing a photo | A local model or a service |
+| Text recognition | Signs, tags and documents, made searchable | A local model or a service |
+| Tags | Objects in a photo, from a fixed vocabulary | A local model or a service |
+| Semantic search | Queries like "a red truck at a job site" | A local model (over images) or a service (over each photo's text) |
+| Faces | Detecting faces and distinguishing people | A local model only, never a service |
+| Painted styles | Studio redrawing a photo as watercolor, oil or pencil | A local model |
 
-Everything else — timeline, places from GPS, albums, vaults, quality and
-colour, burst keepers, sharing, exports, receipts, Studio's plain styles —
-works with no brain at all.
+Everything else works without any brain: the timeline, places from GPS,
+albums, vaults, quality and color analysis, burst selection, sharing,
+exports, receipts and Studio's plain styles.
 
-The owner's choice, made 2026-11-16: *"a user can … use a local or cloud
-model for whatever they choose, but this should be emphasized in a pop-up that
-if they run anything besides a local model on their vaults, or photos and
-general, they should be aware of consequences of it going to the cloud."*
+Owner's decision (2026-11-16): the owner may use a local or hosted model for
+any capability, but using anything other than a local model, especially for
+vaults, must be preceded by a prominent warning that photos will leave the
+computer.
 
-## Two kinds of brain
+## Kinds of brain
 
-**A local model** — one Tessera knows how to run, on this computer. The Brains
-screen lists them with publisher, size and licence. If its files are already
-here (`present`, which only looks on disk), *Use it*. If not, *Get it…* asks
-again with the size, publisher and licence in the question, and only on *Yes*
-is it downloaded — from its publisher, never from us — and checked against a
-pinned SHA-256. At start, a local brain whose files are missing is marked
-missing and left alone.
+**Local models** are models Tessera can run on this computer. The Brains
+screen lists them with publisher, size and licence. If the files are already
+on disk (`present`, which only checks the disk), the owner can choose *Use
+it*. Otherwise *Get it…* asks for confirmation, showing the size, publisher
+and licence, and only after *Yes* downloads the files from the publisher
+(never from the project) and checks them against pinned SHA-256 hashes. At
+startup, a local brain whose files are missing is marked as missing and
+skipped.
 
-| model | does | size | licence |
+| Model | Capability | Size | Licence |
 |---|---|---|---|
-| Moondream 2 | descriptions | 1.6 GB | Apache-2.0 |
-| ocrs | reading text | 20 MB | see ocrs-models |
-| CLIP ViT-B/32 | search by meaning, tags | 600 MB | MIT |
-| YuNet + SFace | faces | 39 MB | MIT / Apache-2.0 |
-| Stable Diffusion 1.5, with inpainting | painted styles, and painting beyond a photo's edges | 3.8 GB | CreativeML OpenRAIL-M |
+| Moondream 2 | Descriptions | 1.6 GB | Apache-2.0 |
+| ocrs | Text recognition | 20 MB | see ocrs-models |
+| CLIP ViT-B/32 | Semantic search, tags | 600 MB | MIT |
+| YuNet + SFace | Faces | 39 MB | MIT / Apache-2.0 |
+| Stable Diffusion 1.5, with inpainting | Painted styles and painted expand | 3.8 GB | CreativeML OpenRAIL-M |
 
-A build includes only the code for these (`--features
-clip,ocr,moondream,faces,studio`, the package default) — never their weights.
+Builds include only the code for these models (`--features
+clip,ocr,moondream,faces,studio`, the package default), never the weights.
 
-**A service** — a model server the owner connects, in either of two dialects:
-OpenAI-compatible `…/chat/completions` (OpenAI, llama.cpp's `llama-server`, LM
-Studio, Ollama, vLLM and most hosts) or Anthropic's `/v1/messages`. The
-owner gives an address, a model name and, if it needs one, a key. The key goes
-to the system keychain ("Tessera brain keys"), never into the library.
-*Test it* asks the service about a picture Tessera draws — red on one side,
-blue on the other — never one of the owner's.
+**Services** are model servers the owner connects, using one of two APIs:
+OpenAI-compatible `…/chat/completions` (OpenAI, llama.cpp's `llama-server`,
+LM Studio, Ollama, vLLM and most hosts) or Anthropic's `/v1/messages`. The
+owner provides an address, a model name and, if required, a key. Keys are
+stored in the system keychain ("Tessera brain keys"), never in the library.
+*Test it* sends the service a generated test image (red on one side, blue on
+the other), never one of the owner's photos.
 
 ## Signing in to a provider
 
-The Brains screen offers every provider in `tessera-ai/src/providers.rs` by
-name — llama.cpp, LM Studio, Ollama and Jan on this computer; Anthropic,
-OpenAI, Google (Gemini), xAI, Mistral, Groq, OpenRouter, Together, Fireworks,
-DeepInfra, Hugging Face, NVIDIA, Cohere, Perplexity, Cerebras, SambaNova,
-Novita, Nebius, Alibaba (Qwen), Moonshot (Kimi), Z.ai (GLM), DeepSeek, Ollama
-Cloud, Azure OpenAI / Foundry and Amazon Bedrock — and any other by its
-address, in either dialect. A provider is only an address, a dialect and where
-its keys are made, so one that is missing is not shut out.
+The Brains screen lists every provider defined in
+`tessera-ai/src/providers.rs`: llama.cpp, LM Studio, Ollama and Jan on this
+computer; Anthropic, OpenAI, Google (Gemini), xAI, Mistral, Groq, OpenRouter,
+Together, Fireworks, DeepInfra, Hugging Face, NVIDIA, Cohere, Perplexity,
+Cerebras, SambaNova, Novita, Nebius, Alibaba (Qwen), Moonshot (Kimi), Z.ai
+(GLM), DeepSeek, Ollama Cloud, Azure OpenAI / Foundry and Amazon Bedrock.
+Any other provider can be added by address with either API. A provider entry
+is only an address, an API type and a link to where keys are created, so an
+unlisted provider can still be used.
 
-**Sign in** sends the key to the provider (`POST /api/brains/sign-in`) and
-nothing else: it asks which models the key may use, and the owner picks one
-from the list. The key is kept — in the system keychain — only when the brain
-is added. What signing in can honestly say differs by provider, and the screen
-says which:
+**Sign in** sends the key only to the provider (`POST /api/brains/sign-in`)
+to request the list of models the key can use, and the owner picks one. The
+key is stored in the system keychain only when the brain is added. How much
+signing in can verify depends on the provider, and the screen says which
+case applies:
 
-- most refuse a wrong key outright (checked live with a fake key: OpenAI and
-  Anthropic 401, Google 400);
-- seven show their list of models to anyone (OpenRouter, DeepInfra, Hugging
-  Face, NVIDIA, SambaNova, Novita, Ollama Cloud), so the list proves nothing
-  about the key — Tessera asks again without the key to find this out, and
-  says the key is unchecked until *Test it*;
-- Perplexity and Bedrock list no models: the owner types the model's name.
+- most providers reject an invalid key (tested with a fake key: OpenAI and
+  Anthropic return 401, Google returns 400);
+- seven providers return their model list without authentication
+  (OpenRouter, DeepInfra, Hugging Face, NVIDIA, SambaNova, Novita, Ollama
+  Cloud), so the list does not prove the key is valid. Tessera detects this
+  by repeating the request without the key and reports the key as unverified
+  until *Test it* succeeds;
+- Perplexity and Bedrock do not list models, so the owner enters the model
+  name.
 
-Every address was checked to exist on 2026-11-16 (no key: 401/403, a public
-list, or — for the two that list nothing — their chat address answering). None
-was used with a real key: **no provider but the local llama-server has
-described a photo here.** A model that cannot see pictures fails at *Test it*,
-which is what that button is for.
+Every address was checked on 2026-11-16 (without a key: 401 or 403, a public
+model list, or, for the two without a list, a response from the chat
+endpoint). None has been used with a real key: **only the local
+llama-server has described a photo so far.** A model without vision support
+fails *Test it*, which is the purpose of that check.
 
-### With a subscription instead of a key
+### Subscriptions instead of API keys
 
-An owner who pays for a plan has no API key, and the providers do not let
-another program sign in as them. What was found, 2026-11-16 (reported by the
-press and forums; the providers' own current terms are the authority):
+An owner on a paid plan has no API key, and providers generally do not allow
+third-party programs to sign in with a plan. Findings as of 2026-11-16, from
+press and forum reports (the providers' current terms are authoritative):
 
 - **Anthropic** blocks Claude plan sign-ins outside its own apps (enforced
-  since early 2026). Its own Claude Code, run headless (`claude -p`), is
-  allowed and — since mid-2026, reportedly — is counted against a separate
-  monthly credit for programs rather than the plan's main allowance.
-- **OpenAI**'s "Sign in with ChatGPT" is a partner program Tessera would have
-  to be admitted to. Its own Codex app runs with a ChatGPT sign-in; its docs
-  recommend an API key for programs but do not forbid this.
+  since early 2026). Its Claude Code app run headless (`claude -p`) is
+  allowed and, reportedly since mid-2026, is billed against a separate
+  monthly credit for programmatic use rather than the plan's main allowance.
+- **OpenAI**'s "Sign in with ChatGPT" is a partner program that Tessera would
+  have to be accepted into. Its Codex app runs with a ChatGPT sign-in; the
+  documentation recommends an API key for programs but does not forbid this.
 - **Google** forbids other software from using a Gemini CLI sign-in and has
-  suspended accounts for it. **There is no Gemini subscription route here,
-  on purpose**; a Gemini API key is the way.
-- **Ollama**: `ollama signin`, then its cloud models work through the Ollama
-  brain as they already did — see [Ollama Cloud](#ollama-cloud).
+  suspended accounts for doing so. **Tessera deliberately offers no Gemini
+  subscription route**; use a Gemini API key.
+- **Ollama**: after `ollama signin`, its cloud models work through the
+  Ollama brain as before (see [Ollama Cloud](#ollama-cloud)).
 
-So a subscription brain is the provider's **own app**, used on Tessera's
-terms (`tessera-ai/src/apps.rs`): *Claude plan — through Claude Code* and
-*ChatGPT plan — through Codex*. Three things hold (owner's call, 2026-11-16:
-sign-in in the app, for the app only, and the model sees only what the app
-allows):
+A subscription brain therefore runs the provider's **own app** under
+Tessera's control (`tessera-ai/src/apps.rs`): *Claude plan, through Claude
+Code* and *ChatGPT plan, through Codex*. Three rules apply (owner's decision,
+2026-11-16: sign in from within Tessera, for Tessera only, and the model sees
+only what Tessera allows):
 
-1. **Signed in from Tessera, for Tessera alone.** Each app is run with a
-   private home in the library's folder (`brain-apps/<app>`, owner-only;
-   `CLAUDE_CONFIG_DIR`, `CODEX_HOME`). *Sign in with your plan* on the Brains
-   screen starts the app's own sign-in there and relays what it says: for
-   Codex, OpenAI's page and a one-time code to type on it; for Claude Code,
-   Anthropic's page and a box to paste back the code it shows. The owner
-   signs in with the provider, in their browser. Tessera never sees a
-   password, and the token stays in the app's private home. A sign-in the
-   owner has in the same app for their own work is not used and not touched;
-   *Sign out here* removes only Tessera's.
-2. **The model sees one picture.** Every question runs the app inside an
-   operating-system sandbox (`apps::confined`, bubblewrap): what exists for it
-   is the system's programs, the app, its private home, and a folder made for
-   that question holding the one picture — removed afterwards. The owner's
-   home, photos and library are not there to be read, whatever text in a
-   picture tells the model to do. Claude Code is additionally given the `Read`
-   tool only and allowed that one file. Without bubblewrap (not Linux), Codex
-   is refused; Claude Code runs on its own rule alone.
-3. **Photos go to the provider** as with a key: the brain is placed on the
-   internet, the warning applies, every photo is recorded.
+1. **Separate sign-in for Tessera.** Each app runs with a private home
+   directory in the library folder (`brain-apps/<app>`, owner-only, via
+   `CLAUDE_CONFIG_DIR` or `CODEX_HOME`). *Sign in with your plan* on the
+   Brains screen starts the app's own sign-in flow there and relays its
+   output: for Codex, OpenAI's page and a one-time code; for Claude Code,
+   Anthropic's page and a field for the returned code. The owner signs in
+   with the provider in a browser. Tessera never sees a password, and the
+   token stays in the app's private home. An existing sign-in the owner uses
+   with the same app for other work is not used or modified, and *Sign out
+   here* removes only Tessera's.
+2. **The model sees one image.** Each request runs the app inside an
+   operating-system sandbox (`apps::confined`, using bubblewrap). Only the
+   system programs, the app, its private home and a temporary folder holding
+   the single image are visible, and the folder is removed afterwards. The
+   owner's home directory, photos and library are not accessible, whatever
+   instructions text in an image might contain. Claude Code is additionally
+   limited to the `Read` tool and that one file. Without bubblewrap (on
+   platforms other than Linux), Codex is refused and Claude Code relies on
+   its own tool restriction only.
+3. **Photos are sent to the provider**, as with a key: the brain is
+   classified as on the internet, the warning applies, and every photo sent
+   is recorded.
 
-Whose allowance it draws on and at what price is the provider's to say; a
-whole library through a plan can use a month's allowance up, and the screen
-says so before the brain is added.
+Which allowance a request uses and what it costs is determined by the
+provider. Processing a whole library through a plan can use up a month's
+allowance, and the screen says so before the brain is added.
 
-Building the sandbox, its own test caught the first version exposing
-everything: with Node installed system-wide, "the app's installation" resolved
-to `/`. An installation is now only a Node tree the program is really inside,
-and never the root.
+During development, the sandbox's own test caught the first version exposing
+the entire file system: with Node installed system-wide, the app's
+installation directory resolved to `/`. An installation directory must now
+be a Node tree that actually contains the program, and is never the root.
 
-Verified against the real apps (Claude Code 2.1.325, Codex 0.130): both start
-inside the sandbox and see only an empty private home; sign-in started from
+Tested with the real apps (Claude Code 2.1.325, Codex 0.130): both start
+inside the sandbox and see only an empty private home; starting sign-in from
 Tessera returns Codex's page and code and Claude Code's page; adding a brain
 before signing in is refused; cancelling leaves no process behind (each
-sign-in runs in its own process group — Codex's helper outlived a plain kill);
-the owner's own sign-ins in both apps were untouched throughout. **Not yet
-done by anyone: completing a sign-in from the Brains screen** (that is the
-owner's, in a browser).
+sign-in runs in its own process group, because Codex's helper outlived a
+plain kill); and the owner's own sign-ins in both apps were unaffected.
+**Completing a sign-in from the Brains screen has not been tested yet**,
+since that requires the owner in a browser.
 
-A real question, 2026-11-16, with the owner's word, through the sign-ins
-already on this machine and the same sandbox (`examples/apps_ask`): **Claude
-Code answered the test card — "Red (left) and blue (right)." — in 5.9 s.**
-Codex could not: its ChatGPT sign-in here had expired months before, though
-`codex login status` still said "Logged in" (it only checks that the file is
-there). So "signed in" for Codex means "has a sign-in", and an expired one is
-found at the first question and said as that (`apps::why`), not as the app's
-first line of noise. A Codex answer has therefore still not been seen.
+A real request on 2026-11-16, with the owner's permission, using the
+sign-ins already on this machine and the same sandbox (`examples/apps_ask`):
+**Claude Code answered the test card ("Red (left) and blue (right).") in
+5.9 s.** Codex failed: its ChatGPT sign-in had expired months earlier,
+although `codex login status` still reported "Logged in" (it only checks
+that the credentials file exists). For Codex, "signed in" therefore means
+"has stored credentials". An expired sign-in is detected on the first
+request and reported as such (`apps::why`) instead of the app's first line
+of output. No Codex answer has been observed yet.
 
-Not built: one sign-in shared by several brains (each brain keeps its own copy
-of a key), OpenAI's partner sign-in, and Google Vertex AI, whose sign-in is a
+Not built: OpenAI's partner sign-in, and Google Vertex AI, which uses a
 Google Cloud account rather than a key.
 
-## Where a brain really runs
+## Where a brain runs
 
-Every service brain is placed when it is added (`service::locate`):
+Each service brain is classified when it is added (`service::locate`):
 
-- **this computer** — a loopback address, with nothing to say it forwards;
-- **your network** — a private address (`192.168.…`, `10.…`, `.local`);
-- **the internet** — anything else.
+- **this computer**: a loopback address with no sign of forwarding;
+- **local network**: a private address (`192.168.…`, `10.…`, `.local`);
+- **internet**: anything else.
 
-An address on this computer is not proof that photos stay on it. **Ollama
-answers on `localhost` for its cloud models and runs them on Ollama's
-servers.** So when the server on this computer is Ollama, Tessera asks it
-(`/api/tags`) which its model is; a model carrying a `remote_host` is placed on
-the internet, at that host — e.g. *ollama.com (through Ollama on this
-computer)*. Found on this machine: every Ollama model installed here was a
-`-cloud` model.
+A local address does not guarantee that photos stay on the computer.
+**Ollama serves its cloud models on `localhost` but runs them on Ollama's
+servers.** When the local server is Ollama, Tessera queries `/api/tags` for
+the model, and a model with a `remote_host` is classified as on the internet
+at that host, for example *ollama.com (through Ollama on this computer)*. On
+the development machine, every installed Ollama model was a `-cloud` model.
 
-A program on this computer could still pass photos on without saying so. Tessera
-can only place a server by what it can see; the Brains screen says where it
-found each one.
+A local program could still forward photos without indicating it. Tessera
+can only classify a server by what it can observe, and the Brains screen
+shows where it placed each one.
 
 ## The warning
 
-A brain that is not on this computer is given a capability only after the
-owner reads and accepts `CLOUD_WARNING` (`tessera-core/src/ai_brain.rs`), shown
-as a pop-up that cannot be dismissed into a yes:
+A brain that is not on this computer can only be assigned a capability after
+the owner accepts `CLOUD_WARNING` (`tessera-core/src/ai_brain.rs`), shown as a
+dialog that cannot be dismissed as acceptance. It states:
 
-- what leaves (the picture — and everything in it, including stamped
-  addresses and coordinates) and what does not (file name, location, date,
-  camera details: the picture is re-encoded from its pixels, at most 1568 px);
-- that once sent, keeping, access, training use and law are the
-  destination's, not Tessera's, and Tessera cannot take a photo back;
-- that it is the whole library and every photo added later, with the number
-  that would go now;
-- three tick-boxes, all off: **sensitive photos, screenshots and documents**;
-  **photos in vaults** (only while their vault is open); and *I understand*,
-  without which the send button stays disabled.
+- what is sent (the image and everything visible in it, including printed
+  addresses and coordinates) and what is not (file name, location, date and
+  camera details, since the image is re-encoded from its pixels at most
+  1568 px);
+- that once sent, retention, access, training use and applicable law are
+  determined by the destination, not Tessera, and a photo cannot be
+  recalled;
+- that it applies to the whole library and every photo added later, with the
+  number of photos that would be sent now;
+- three checkboxes, all unchecked by default: **sensitive photos,
+  screenshots and documents**; **photos in vaults** (only while the vault is
+  unlocked); and *I understand*, without which the confirm button stays
+  disabled.
 
-The server enforces it, not only the screen: `PUT /api/brains/assign` for a
-brain off this computer is refused unless it carries the current warning's
-version (the hash of its words — change a word and every acceptance of the old
-words no longer counts).
+The server enforces this as well as the interface: `PUT /api/brains/assign`
+for a brain not on this computer is refused unless it includes the current
+warning's version (a hash of its text, so any change to the wording
+invalidates earlier acceptances).
 
-## What a brain off this computer is given
+## What a remote brain receives
 
-The store's work lists for that capability join a reach filter
-(`SqliteStore::reach_sql`), so a photo held back is not "pending" anywhere:
+The work queues for each capability are filtered by reach
+(`SqliteStore::reach_sql`), so photos that are held back are not counted as
+pending anywhere:
 
-- **Not ticked: sensitive.** Photos marked sensitive — and screenshots and
-  documents, because whether one holds a conversation or a passport is only
-  known once it has been read, so it is not sent to be read. Nothing goes
-  before the local appearance pass has looked at it and tiered it.
-- **Not ticked: vaults.** Nothing in a vault. Ticked: only photos in a vault
-  that is open — the same rule as sharing a vault.
+- **Sensitive unchecked.** Photos marked sensitive are excluded, as are
+  screenshots and documents, because whether one contains a conversation or
+  a passport is only known after it has been read. Nothing is sent before
+  the local appearance pass has classified it.
+- **Vaults unchecked.** Nothing in a vault is sent. When checked, only photos
+  in unlocked vaults are sent, the same rule as sharing a vault.
 
-A brain on this computer is given everything, as before.
+A brain on this computer receives everything.
 
 ## The record
 
-Every photo handed to a brain off this computer is recorded at the moment it
-is handed over (`ai_send`, migration 0039): which brain (by the name it had),
-where, for what, when. The Brains screen shows the totals; a photo's panel
-lists each time it was sent; the header says *☁ photos leave this computer* on
-every screen while any capability does. Removing a brain stops it and destroys
-its key; what it found, and the record of what it was sent, stay.
+Every photo sent to a brain off this computer is recorded at the time it is
+sent (`ai_send`, migration 0039), with the brain's name at the time, its
+location, the capability and the time. The Brains screen shows totals, a
+photo's panel lists each time it was sent, and the header shows *☁ photos
+leave this computer* on every screen while any capability uses a remote
+brain. Removing a brain stops it and deletes its key; its results and the
+record of what it was sent are kept.
 
-## What a service is asked
+## Prompts
 
-- Descriptions: one or two plain sentences, only what can be seen, no guessing
-  who anyone is.
+- Descriptions: one or two plain sentences about what is visible, without
+  guessing anyone's identity.
 - Text: every legible line, exactly as written, or `NONE`.
-- Tags: chosen only from the same 132-label vocabulary the local tagger uses —
-  so "utility pole" and "power lines" still make a workday a job.
+- Tags: chosen only from the same 132-label vocabulary as the local tagger,
+  so labels like "utility pole" and "power lines" still classify a work day
+  as a job.
 
-A reasoning model's `<think>` is stripped. A service that declines a photo
-(`stop_reason: "refusal"`, `finish_reason: "content_filter"`) is recorded as
-having found nothing in it, so it is not asked again and again. After any
-other failure the brain is left alone for a minute before being asked again,
-and the screen says why.
+A reasoning model's `<think>` block is removed. A refusal
+(`stop_reason: "refusal"` or `finish_reason: "content_filter"`) is recorded as
+an empty result so the photo is not requested repeatedly. After any other
+failure the brain is paused for a minute before the next request, and the
+screen shows the reason.
 
 Anthropic requests use API version `2026-10-21`, `effort: low` on models that
-take it, and — on the models that support it — the service's own fallback
-model when one declines (`fallbacks: "default"`, same service, same
-destination). The suggested model is `claude-opus-5-5`; the owner may type any.
+support it, and the service's fallback model when one declines
+(`fallbacks: "default"`, same service and destination) on models that support
+that. The suggested model is `claude-opus-5-5`; the owner can enter any model.
 
-## Measured
+## Measurements
 
-A local vision model already on this machine — Qwen3.6-35B-A3B with its vision
-projector, under `llama-server` on `127.0.0.1:8080` — as a service brain, on
-one real pole photo:
+A local vision model, Qwen3.6-35B-A3B with its vision projector under
+`llama-server` on `127.0.0.1:8080`, used as a service brain on one real pole
+photo:
 
 - test card: "Red and blue" (12 s);
 - description: *"A tall wooden utility pole stands vertically on the right
@@ -255,45 +266,47 @@ one real pole photo:
   trees and bushes under a bright blue sky…"* (136 s);
 - text: `MAW` / `Index number: 322` / `Jul 1, 2026 10:13:44 AM` /
   `38.77659235 -90.21287411` / `11345 Cadigan Drive` / `St. Louis County` /
-  `Missouri` — the overlay line ocrs had read as "naexnum" (103 s);
-- tags: utility pole, power lines, tree, clear blue sky, map (314 s — the
-  long vocabulary prompt and the model's reasoning).
+  `Missouri`, including the overlay line that ocrs had read as "naexnum"
+  (103 s);
+- tags: utility pole, power lines, tree, clear blue sky, map (314 s, due to
+  the long vocabulary prompt and the model's reasoning).
 
-Slow on a CPU, and better at reading the overlay than the bundled reader ever
-was.
+It is slow on a CPU, but reads the overlay text better than the previously
+bundled OCR model.
 
-## Search by meaning through a service
+## Semantic search through a service
 
-No provider's API puts pictures and words in one space, so a service cannot
-search pictures. What most offer is an embedding for text. A search brain that
-is a service therefore works on each photo's **portrait in words**
-(`tessera-ai/src/words.rs`): its description, tags, the text read in it, place
-and month — never a path or a file name. "A red truck at a job site" finds the
-photo whose description says so; a photo nothing has described is found by
-place and date alone.
+No provider API embeds images and text in a shared space, so a service cannot
+search images directly. Most providers do offer text embeddings, so a search
+brain that is a service works on a **text summary of each photo**
+(`tessera-ai/src/words.rs`): its description, tags, recognized text, place and
+month, never a path or file name. "A red truck at a job site" finds the photo
+whose description says so, and a photo without a description is found by
+place and date only.
 
-- It needs an **embedding model** (OpenAI-compatible `/embeddings`), which is
-  a different model from one that looks at pictures — a second brain at the
-  same provider. *Test it* tries a brain both ways and says which it is.
-  Anthropic-dialect and subscription brains make no embeddings and are not
-  offered for search.
-- What is sent is the words. Off this computer, the warning says so, the same
-  tick-boxes hold sensitive photos and vaults back, and each photo whose words
-  were sent is recorded.
-- When a photo's words change — a description arrives, a tag is added — its
-  vector is dropped (`reindex_fts`) and made again.
+- It requires an **embedding model** (OpenAI-compatible `/embeddings`), which
+  is a different model from a vision model, so it is a second brain at the
+  same provider. *Test it* checks both modes and reports which the model
+  supports. Anthropic-API and subscription brains do not provide embeddings
+  and are not offered for search.
+- Only text is sent. For a remote brain the warning says so, the same
+  checkboxes exclude sensitive photos and vaults, and each photo whose text
+  was sent is recorded.
+- When a photo's text changes (a description arrives or a tag is added), its
+  vector is dropped (`reindex_fts`) and recomputed.
 
-One sign-in serves every brain at a provider: adding a second brain at an
-address that already has a key reuses it, and the key is destroyed only when
+One key serves every brain at the same provider: adding a second brain at an
+address that already has a key reuses it, and the key is deleted only when
 the last brain using it is removed.
 
-**Measured, 2026-11-17**, with Google's **EmbeddingGemma** (622 MB) in Ollama
-on this computer as the search brain — placed *on this computer*, so no
-warning, nothing sent — over six pole photos described by the local vision
-model (llama-server, about three minutes a photo). Every query below put the
-right photo first, though none repeats its description's words:
+**Measured on 2026-11-17** with Google's **EmbeddingGemma** (622 MB) in
+Ollama on this computer as the search brain (classified as on this computer,
+so no warning and nothing sent), over six pole photos described by the local
+vision model (llama-server, about three minutes per photo). Every query
+returned the correct photo first, although none repeats the words of its
+description:
 
-| query | first | its description says |
+| Query | First result | Its description |
 |---|---|---|
 | "a truck parked by a house" | #6 | "a white pickup truck is parked near a house" |
 | "pickup in the background" | #6 | (same) |
@@ -301,72 +314,68 @@ right photo first, though none repeats its description's words:
 | "a pair of poles next to each other" | #3 | "two tall wooden utility poles" |
 | "grey overcast day" | #5 | "against a cloudy sky" |
 | "roof of a building behind leaves" | #5 | "foliage … partially covering the shingled roof" |
-| "Woodhaven Avenue" | #1 | the address the overlay names |
+| "Woodhaven Avenue" | #1 | the address in the overlay |
 | "photo taken in Ferguson" | #2 | its place |
 
-*Test it* recognised it as an embedding model (768 numbers a text), and the
-sign-in listed it among Ollama's 40 models. For an owner with Ollama, this is
-the recommended search brain: `ollama pull embeddinggemma`.
+*Test it* identified it as an embedding model (768 dimensions), and sign-in
+listed it among Ollama's 40 models. For owners with Ollama, this is the
+recommended search brain: `ollama pull embeddinggemma`.
 
-Ollama Cloud offers no embedding model (its public catalog, 24 models, was
-checked) — Google's models there (Gemma, Gemini Flash) are chat models.
+Ollama Cloud offers no embedding model (its public catalog of 24 models was
+checked); Google's models there (Gemma, Gemini Flash) are chat models.
 
 ## Ollama Cloud
 
-Ollama runs its larger models on its own servers, reached two ways, and
-Tessera takes both (checked against Ollama's docs and its live API,
+Ollama runs its larger models on its own servers, reachable in two ways, and
+Tessera supports both (checked against Ollama's documentation and live API on
 2026-11-18):
 
-- **Through Ollama on this computer** — the recommended way. Run
-  `ollama signin` once; models tagged `…-cloud` / `…:cloud` then answer on
-  `localhost`, signed by the local install's own key. Tessera keeps no key
-  for them, and places them on the internet at ollama.com
-  ([Where a brain really runs](#where-a-brain-really-runs)).
-- **Directly, with an API key** (*Ollama Cloud* in the list):
-  `https://ollama.com/v1`, `Authorization: Bearer`. Make a key for Tessera
-  alone — Ollama's keys never expire, so revoke it when the brain goes.
-  Model names have no `-cloud` here (`gemma4:31b`).
+- **Through Ollama on this computer** (recommended). Run `ollama signin` once;
+  models tagged `…-cloud` or `…:cloud` are then served on `localhost`,
+  authenticated with the local installation's key. Tessera stores no key for
+  them and classifies them as on the internet at ollama.com (see
+  [Where a brain runs](#where-a-brain-runs)).
+- **Directly with an API key** (*Ollama Cloud* in the list):
+  `https://ollama.com/v1` with `Authorization: Bearer`. Create a key used only
+  by Tessera, and revoke it when the brain is removed, since Ollama keys do
+  not expire. Model names have no `-cloud` suffix here (`gemma4:31b`).
 
-Either way, Tessera asks Ollama's own `/api/show` about each model — the
-model's name is all it sends — and acts on what it says
-(`service::ollama_model`):
+In both cases Tessera queries Ollama's `/api/show` for each model, sending
+only the model name, and acts on the response (`service::ollama_model`):
 
-- **Only a model that sees pictures is given photos.** Most of Ollama's
-  cloud catalogue is text only (GLM 5.2/5.3, DeepSeek V4 Pro, Nemotron,
-  gpt-oss). The model list marks each one *sees pictures*, *search by
-  meaning*, *text only* or *retired*, and giving a text-only model
-  Descriptions, Text or Tags is refused — rather than letting it answer about
-  a picture it never saw.
-- **Retired models say so.** Ollama retires cloud models as newer ones
-  arrive (24 served on 2026-11-18; dozens retired since June). A retired
-  model answers `410 Gone` with the replacement, e.g. *"glm-5 was retired on
-  July 15, 2026. Try glm-5.3-flash:cloud."* That sentence is shown in the
-  list (where it cannot be chosen), when assigning, and if a brain in use
-  is retired under it. `ollama rm` clears the stale entries from Ollama.
-- **Thinking is turned off.** Ollama Cloud plans are metered by use, and a
-  caption needs no reasoning: a model Ollama marks *thinking* is asked with
-  `reasoning_effort: "none"` (gpt-oss cannot stop, and thinks as little as
-  it can).
-- **A busy service is waited for.** Plans run only so many models at once
-  (reported 1 / 3 / 10 for Free / Pro / Max). A `429` or `503` is retried
-  up to three times, waiting as long as `Retry-After` says (at most a
-  minute), before the brain is held back.
+- **Only vision models receive photos.** Most of Ollama's cloud catalog is
+  text only (GLM 5.2/5.3, DeepSeek V4 Pro, Nemotron, gpt-oss). The model list
+  marks each model as *sees pictures*, *search by meaning*, *text only* or
+  *retired*, and assigning a text-only model to descriptions, text or tags is
+  refused, rather than letting it answer about an image it never received.
+- **Retired models are reported.** Ollama retires cloud models as newer ones
+  arrive (24 served on 2026-11-18, dozens retired since June). A retired
+  model returns `410 Gone` with its replacement, for example *"glm-5 was
+  retired on July 15, 2026. Try glm-5.3-flash:cloud."* That message is shown
+  in the list (where the model cannot be selected), when assigning, and when
+  a brain in use is retired. `ollama rm` removes stale entries from Ollama.
+- **Reasoning is disabled.** Ollama Cloud plans are metered, and captions do
+  not need reasoning, so a model Ollama marks as *thinking* is called with
+  `reasoning_effort: "none"` (gpt-oss cannot disable it and uses the minimum).
+- **Rate limits are respected.** Plans limit concurrent models (reportedly 1,
+  3 and 10 for Free, Pro and Max). A `429` or `503` is retried up to three
+  times, waiting as long as `Retry-After` specifies (at most a minute),
+  before the brain is paused.
 
-Only ollama.com and servers on this computer or network are asked these
-questions; no other provider is sent Ollama's API calls.
+These queries are only sent to ollama.com and to servers on this computer or
+the local network; no other provider receives Ollama API calls.
 
-What Ollama says it does with what it is sent: prompts and responses are
-processed only to answer, not logged or stored, and not used for training
-(its *zero data retention* policy); its privacy policy says data may be
-processed in the United States.
-That is a promise, not something Tessera can check — the warning is shown
-for Ollama Cloud like any other service.
+Ollama states that prompts and responses are processed only to produce the
+answer, are not logged or stored, and are not used for training (its *zero
+data retention* policy), and its privacy policy says data may be processed in
+the United States. Tessera cannot verify this, so the warning is shown for
+Ollama Cloud as for any other service.
 
-For search by meaning, Ollama Cloud has no embedding model; EmbeddingGemma
-runs on this computer instead (above).
+Since Ollama Cloud has no embedding model, use EmbeddingGemma on this
+computer for semantic search (see above).
 
 ## Not built
 
-- **Painting through a service.**
-- **Telling a local server that forwards elsewhere** from one that does not,
-  beyond Ollama's own `remote_host`.
+- **Painted styles through a service.**
+- **Detecting a local server that forwards elsewhere**, other than through
+  Ollama's own `remote_host`.

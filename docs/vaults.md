@@ -1,131 +1,132 @@
 # Vaults
 
-A vault is a part of the library you have put away. You make them, name them,
-lock them, and decide who else ever sees one. A photo is in at most one.
+A vault is a named collection of photos that the owner can lock. The owner
+creates, names and locks vaults and decides who they are shared with. A
+photo belongs to at most one vault.
 
-**The lock is the only thing that decides visibility.** Sealed, a vault's
-photos are not in the timeline, not in what search answers, not in any count,
-not in the brain, and not reachable by any agent. Unlocked, they are ordinary
-photos again and everything the library knows about them is yours to see.
+**The lock alone decides visibility.** While a vault is locked, its photos
+are excluded from the timeline, search results, counts, summaries and every
+agent. While it is unlocked, they behave like any other photo, and all of
+their metadata is visible to the owner.
 
-That sameness is the point. A vault that hid photos from the grid but left
-them in the count, or refused their pixels but served their text, would be
-announcing that something is there — and a hiding place everyone can see the
-shape of is not one.
+The exclusion is the same everywhere on purpose. If a vault hid photos from
+the grid but still counted them, or blocked their images but served their
+text, it would reveal that something was hidden.
 
-## What this changes from the spec
+## Differences from the spec
 
-The master spec (§9.1, Design Law 6) makes `vaulted` the top of a sensitivity
-ladder and says vaulted content is *"excluded from everything, period —
-federation, spaces, exports, cloud inference, and (by default) local agents —
-regardless of any grant"*.
+The master spec (§9.1, Design Law 6) makes `vaulted` the highest level of a
+sensitivity ladder and says vaulted content is *"excluded from everything,
+period — federation, spaces, exports, cloud inference, and (by default)
+local agents — regardless of any grant"*.
 
-Three deliberate departures:
+The implementation differs in three ways:
 
-1. **Vaults are containers, not a tier.** One boolean meant one hidden area,
-   with nothing to name and nothing to arrange. The owner makes as many as they
-   want.
-2. **A vault can be shared.** The spec's rule made the vault a dead end: a
-   thing could be hidden but never deliberately shown to anyone. Sharing turns
-   the exclusion from absolute into exact — invisible to everyone except the
-   people the owner named.
-3. **A vault can be given to a brain off this computer — if the owner says
-   so** (owner's call, 2026-11-16; `docs/brains.md`). Never by default: it is
-   its own tick-box inside the cloud warning, worded as the strongest of them,
-   and only photos in a vault that is open are sent — the same rule as
-   sharing one. Every photo sent is recorded.
+1. **Vaults are containers, not a sensitivity tier.** A single boolean gave
+   one hidden area with no name and no structure. The owner can create as
+   many vaults as they want.
+2. **A vault can be shared.** Under the spec's rule a vault could never be
+   shown to anyone. Sharing makes the exclusion precise instead of absolute:
+   the vault is invisible to everyone except the peers the owner chooses.
+3. **A vault can be sent to a hosted AI provider if the owner allows it**
+   (owner's decision, 2026-11-16; see `docs/brains.md`). This is never the
+   default. It is a separate checkbox in the cloud warning, with the
+   strongest wording of the options, and only photos in an unlocked vault
+   are sent, as with sharing. Every photo sent is recorded.
 
-What has *not* changed is what the absence looks like from outside. A peer a
-vault is not shared with is never told it is empty, or refused, or that it
-exists (spec line 325): not in search, not in counts, not in any rollup their
-queries touch. They cannot tell a vault they cannot see from a vault that was
-never made.
+What has not changed is how a hidden vault appears from outside. A peer the
+vault is not shared with is never told that it is empty, that access was
+refused, or that it exists (spec line 325). Nothing in search, counts or
+summaries reachable by their queries reflects it. A vault they cannot see is
+indistinguishable from one that was never created.
 
-## Where the enforcement lives
+## Enforcement
 
-One predicate, `SqliteStore::visible`, carried by every query that answers
-*what is in the library*. Single-photo reads go through `get_visible_photo`.
+A single predicate, `SqliteStore::visible`, is applied by every query that
+answers what the library contains. Single-photo reads go through
+`get_visible_photo`.
 
-This is deliberate. The old rule was written by hand in nine queries and absent
-from thirty, which is how a vaulted frame came to stand for a burst in the grid
-while the same daemon refused its pixels, and how `/api/photos/:id` came to
-serve a vaulted photo's location, EXIF, recognised text and captions in full.
-A rule repeated by hand is a rule that drifts.
+Previously the rule was written by hand in nine queries and missing from
+thirty. As a result, a vaulted frame could represent a burst in the grid
+while the same daemon refused to serve its image, and `/api/photos/:id`
+returned a vaulted photo's location, EXIF, recognized text and captions.
+Centralizing the predicate prevents that kind of drift.
 
-`PhotoStore::get_photo` still answers with everything, because the enrichment
-passes have to be able to work on a photo you have put away. Locking a vault
-hides a photo; it does not make the library stop understanding it.
+`PhotoStore::get_photo` still returns everything, because the enrichment
+passes must be able to process photos in vaults. Locking a vault hides its
+photos; it does not stop the library from analyzing them.
 
-## Three places that are stricter than the lock
+## Stricter than the lock
 
-- **Faces.** A photo in a vault never enters the face layer, open or not.
-  Clusters are cross-photo, so a face embedded while a vault was open would
-  still be in its cluster after it was sealed.
-- **Rollups.** Pass 4 skips anything in a vault for the same reason and a worse
-  one: a rollup is written down. A digest generated while a vault happened to
-  be open would sit in the table, in prose, afterwards — the one place where
-  locking again could not take something back.
-- **Agents.** By default no agent sees a photo in a vault, open or not.
-  Unlocking is for the person at the keyboard, not for everything that happens
-  to be connected. The owner can let one named agent into one vault (spec
-  §9.1), from that agent's page: it is stored as a grant, `vault:{id}`, beside
-  the agent's tool rules and cleared with them. Even then the agent sees in
-  only while the vault is unlocked — the grant says *who* may look, the lock
-  says *whether anyone can* — and only through the read tools: it cannot tag,
-  edit, re-tier or put on the owner's screen what it can see, and the
-  knowledge graph and the context resources never contain a vaulted photo to
-  begin with. Deleting a vault deletes every grant into it, so a later vault
-  given the same id inherits nothing.
+- **Faces.** Photos in a vault are never processed for faces, locked or not.
+  Face clusters span photos, so a face embedded while the vault was open
+  would remain in its cluster after the vault was locked again.
+- **Summaries.** Pass 4 skips vaulted photos for the same reason, and
+  because a summary is stored as text. A summary generated while a vault was
+  open would remain in the table after it was locked, and locking could not
+  remove it.
+- **Agents.** By default no agent sees vaulted photos, locked or not.
+  Unlocking a vault is for the owner, not for every connected agent. The
+  owner can grant one agent access to one vault (spec §9.1) from that
+  agent's page. The grant is stored as `vault:{id}` alongside the agent's
+  tool rules and is cleared with them. The agent can see into the vault only
+  while it is unlocked (the grant controls who may look, the lock controls
+  whether anyone can), and only through read tools. It cannot tag, edit,
+  change the sensitivity of, or display on the owner's screen what it sees.
+  The knowledge graph and context resources never include vaulted photos.
+  Deleting a vault deletes every grant to it, so a later vault that reuses
+  the id inherits nothing.
 
 ## Sharing a vault
 
-A vault is shared the way anything else is: a share, to one peer, whose
-scope names it (`Selection::vault`; the first menu of a row on the Sharing
-screen lists vaults under albums). Three rules on top of the ordinary ones
-(`docs/sharing.md`):
+A vault is shared like anything else: with a share to one peer whose scope
+names the vault (`Selection::vault`; on the Sharing screen, the first menu
+of a row lists vaults below albums). Three rules apply in addition to the
+usual ones (`docs/sharing.md`):
 
-- **Only a share that names the vault reaches into it.** A share of a place,
-  an album, a folder never takes in a photo that is in a vault — open or
-  not — even when the photo is filed under that place or sits in that album.
-- **Only while it is unlocked.** The lock decides for peers exactly as it
-  does for the owner's own screen and for agents: the share says *who* may
-  look, the lock says *whether anyone can*. Sealed, the share holds nothing,
-  and a peer who knows a photo's hash is told there is no such photo.
-- **Only live, never from a relay.** What waits on a relay is read while the
-  owner is away — when a vault is sealed again (on restart, by default). So
-  nothing in a vault is ever left there, sealed or not, and a peer looking
-  through a share offline sees none of it.
+- **Only a share that names the vault includes its photos.** A share of a
+  place, album or folder never includes a vaulted photo, locked or not, even
+  if the photo was taken at that place or is in that album.
+- **Only while the vault is unlocked.** The lock applies to peers exactly as
+  it does to the owner and to agents: the share controls who may look, the
+  lock controls whether anyone can. While locked, the share is empty, and a
+  peer requesting a photo by hash is told it does not exist.
+- **Only over a live connection, never through a relay.** Relay contents are
+  read while the owner is offline, which is when vaults are usually locked
+  again (on restart, by default). Nothing from a vault is ever placed on a
+  relay, and a peer browsing a share offline sees none of it.
 
-Sensitive photos stay out even inside a shared vault. A peer the vault is
-not shared with is told nothing: not its name, not that a share of theirs
-skips something. The owner's own count says how many go out while it is
-unlocked, so a share of a sealed vault reads as sealed, not empty.
+Sensitive photos are excluded even inside a shared vault. A peer the vault
+is not shared with learns nothing: not its name, and not that one of their
+shares omits something. The owner's own view shows how many photos are
+shared while the vault is unlocked, so a share of a locked vault is shown as
+locked rather than empty.
 
-**Deleting a vault ends every share into it** (revoked, so the audit still
-says what was given). The photos may have gone back into the library or into
-another vault, and the owner shared a vault, not wherever its photos went
-next — and SQLite gives a deleted vault's id to the next one made, which
-must not inherit a share the owner never made for it.
+**Deleting a vault ends every share of it.** The shares are revoked, so the
+audit log still records what was shared. After deletion the photos may be
+back in the library or in another vault, and the owner shared the vault, not
+wherever its photos ended up. SQLite also reuses a deleted vault's id for the
+next vault, which must not inherit a share the owner never created for it.
 
-The free-text "shared with" record from before there were peers to name is
-gone (migration 0024). It was never carried anywhere, and its names were not
-turned into shares: a name typed in a box is not a grant.
+The free-text "shared with" field from before peers existed was removed in
+migration 0024. It was never used for anything, and its contents were not
+converted into shares, since a typed name is not a grant.
 
-## Two choices the library refuses to make for you
+## Decisions left to the owner
 
-- **Deleting a vault** asks what becomes of its photos: back into the library,
-  into another vault, or out of the library altogether. There is no default,
-  because the two obvious readings of "delete this vault" are opposites. The
-  last of the three removes the library's rows and does not touch the files on
-  your disk — forgetting a photo and destroying it are different acts, and only
-  one of them is ours.
-- **Re-locking on restart** is a setting per vault, on by default. "I left it
-  open on purpose" and "I forgot to close it" are the same state to everyone
-  but you.
+- **Deleting a vault** requires choosing what happens to its photos: return
+  them to the library, move them to another vault, or remove them from the
+  library. There is no default, because the obvious readings of "delete this
+  vault" are opposites. Removing them deletes the library's records only and
+  does not touch the files on disk. Tessera can forget a photo but never
+  deletes the owner's files.
+- **Re-locking on restart** is a per-vault setting, on by default. A vault
+  left open deliberately and one left open by mistake look the same to the
+  software.
 
-## What is not built
+## Not built
 
-- **A vault for a peer while the owner is away.** Shared vaults are live
-  only, by design (above). Carrying one through a relay would need the lock
-  to mean something there — keys the owner hands out on unlock and rotates
-  on lock — and that is a slice of its own, if it is ever wanted.
+- **Offline access to a shared vault.** Shared vaults work only over live
+  connections, by design. Supporting relays would need the lock to apply
+  there as well, for example with keys handed out on unlock and rotated on
+  lock. That would be a separate piece of work, if it is ever needed.

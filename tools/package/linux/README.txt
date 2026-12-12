@@ -1,98 +1,103 @@
-TESSERA — your photo library, understood, on this machine
-=========================================================
+TESSERA - a local photo library with search and agent access
+============================================================
 
 INSTALL
-    ./install.sh               for this user; no root needed
-    ./install.sh --autostart   …and start it whenever you log in
+    ./install.sh               install for this user (no root needed)
+    ./install.sh --autostart   also start Tessera when you log in
 
-    Then open Tessera from your applications menu, or run:  tessera
-    It opens in your browser at http://127.0.0.1:4321 — this machine only,
-    signed in. Nobody else is: another account on this computer is turned
-    away, and a browser that was not opened this way is asked to sign in.
+    Then open Tessera from the applications menu, or run:  tessera
+    It opens in your browser at http://127.0.0.1:4321, on this computer
+    only, already signed in. Other accounts on this computer are refused,
+    and a browser not opened this way is asked to sign in.
 
-    Or try it without installing:  ./tessera
+    To try it without installing:  ./tessera
 
 FIRST RUN
-    Type a photo folder into the box at the top and press Watch. Tessera
-    reads it — it never changes, moves or deletes your photos — and keeps
-    watching it for new ones.
+    Enter a photo folder in the box at the top and press Watch. Tessera
+    imports it without changing, moving or deleting your photos, and keeps
+    watching the folder for new ones.
 
-    Tessera has no AI of its own and never downloads a model by itself.
-    Descriptions, reading text, tags, search by meaning, faces and Studio's
-    painted styles stay off until you give each one a brain on the Brains
-    screen: a model on this computer (press Get it after seeing its size
-    and licence, or point at one you have), a local server such as Ollama
-    or LM Studio, or a service you sign in to. Anything that would send
-    photos off this computer warns you first and records every photo sent.
+    Tessera does not include any AI models and never downloads one on its
+    own. Descriptions, text recognition, tags, semantic search, faces and
+    Studio's painted styles stay off until you add a provider for each on
+    the Brains screen: a model on this computer (press Get it after seeing
+    its size and licence, or select one you already have), a local server
+    such as Ollama or LM Studio, or a hosted service you sign in to. Before
+    any photo is sent off this computer, Tessera shows a warning, and it
+    records every photo sent.
 
-WHERE THINGS ARE
+FILE LOCATIONS
     Program:   ~/.local/opt/tessera
-    Library:   ~/.local/share/tessera   (database, previews, this hub's key,
-                                         photos other hubs sent you)
+    Library:   ~/.local/share/tessera   (database, previews, photos
+                                         received from other hubs)
     Log:       ~/.local/state/tessera/tessera.log
 
-    Back up the library folder. The file hub.key in it is this library's
-    identity to the hubs it shares with; lose it and they must pair again.
-    api.token in it is the login; keep it to yourself.
+    Back up the library folder. Write down the 24 recovery words shown in
+    Security; they open the library and every backup of it. api.token in
+    the library folder is the login, so keep it private.
 
-    If you turn faces on, their templates are stored encrypted, under a key
-    kept in your system keychain (GNOME Keyring or KWallet) — not in the
-    library folder, so a backup of it holds templates nobody can read.
-    Turning faces off destroys the key. On a computer with no keychain, set
-    TESSERA_FACE_KEY_FILE to a file of your choosing for it.
+    Face templates are stored encrypted, with a key kept in your system
+    keychain (GNOME Keyring or KWallet) rather than in the library folder,
+    so a backup of the folder contains no readable templates. Turning
+    faces off destroys the key. On a computer without a keychain, set
+    TESSERA_FACE_KEY_FILE to a file of your choice.
 
 AGENTS
     For an agent harness that runs a command:     tessera mcp --agent NAME
-    For one that speaks MCP over HTTP: http://127.0.0.1:4321/mcp, with
-    Authorization: Bearer <token>, where the token is the agent's own —
-    make it on the Agents screen. It makes the harness that agent and no
-    other, and opens MCP only, so each agent sees only what you grant it
-    there. (tessera token prints your own token, which opens everything:
-    keep it for your scripts.)
+    For one that uses MCP over HTTP: http://127.0.0.1:4321/mcp, with
+    Authorization: Bearer <token>, where the token is created for that
+    agent on the Agents screen. The token identifies the harness as that
+    agent only and works only for MCP, so each agent can use only what you
+    grant it there. (tessera token prints your own token, which has full
+    access; use it only for your own scripts.)
 
 COMMANDS
-    tessera            start it if needed and open it
-    tessera stop       stop it          tessera status    is it running?
-    tessera log        follow the log   tessera help      everything else
+    tessera            start Tessera if needed and open it
+    tessera stop       stop it          tessera status    check whether it runs
+    tessera log        follow the log   tessera help      all commands
 
 SETTINGS (environment variables, all optional)
-    TESSERA_DATA       put the library somewhere else
-    TESSERA_ADDR       listen elsewhere (default 127.0.0.1:4321)
-    TESSERA_HUB_NAME   what other hubs see this one called
-    TESSERA_RELAY      the relay to leave shares on while this is off
-    TESSERA_FACE_KEY_FILE  where the face key lives, with no keychain
-    TESSERA_NAT_RELAYS iroh relays (URLs, comma-separated) to carry live
-                       connections your router will not let through —
-                       yours, or ones you choose; none by default
+    TESSERA_DATA           store the library in another folder
+    TESSERA_ADDR           listen on another address (default 127.0.0.1:4321)
+    TESSERA_HUB_NAME       the name other hubs see for this one
+    TESSERA_RELAY          relays that hold shares while this computer is
+                           off (separated by ;)
+    TESSERA_FACE_KEY_FILE  the face key file, on computers without a keychain
+    TESSERA_NAT_RELAYS     iroh relay URLs (separated by commas) for live
+                           connections your router blocks; none by default
 
 SHARING
-    Sharing with other Tessera hubs goes peer to peer over iroh, end to end
-    encrypted, with no server of anyone's in the middle: hubs find each
-    other through the BitTorrent DHT and the local network, and connect
-    directly. Nothing is shared until you share it, with one paired hub at
-    a time.
+    Sharing with other Tessera hubs is peer to peer over iroh, end-to-end
+    encrypted, with no server in between. Hubs pair with an invite that
+    contains their addresses, find each other again on the local network
+    or through the BitTorrent DHT (which holds only a hub's relay, never
+    its IP address), and connect directly when the network allows it.
+    Nothing is shared until you share it, with one paired hub at a time.
 
-    So that peers can look through your shares (and add to them) while
-    this computer is off, run a relay on a machine that stays on:
+    So that peers can browse and add to your shares while this computer is
+    off, run a relay on a machine that stays on:
 
         tessera relay
 
-    It prints an address; paste it into the Sharing screen — all of it,
-    the part after # included: that is how your hub knows the relay's
-    certificate. What it keeps is sealed to each peer — it can read no
+    It prints an address. Paste the whole address into the Sharing screen,
+    including the part after #, which identifies the relay's certificate.
+    The relay stores shares encrypted for each peer and cannot read any
     photo, place or album name.
+
     The same relay carries live connections between hubs whose routers
-    will not let them meet directly; your hub and your peers use it by
-    themselves. Behind a home router it asks the router to forward its
-    ports; if the router will not, it says so — then forward TCP 3340 and
-    UDP 7842 to it and start it with --host and your public address. Give your hub more
-    than one relay, separated by ;, and your shares are kept on each.
+    block direct connections; your hub and your peers use it automatically.
+    Behind a home router it asks the router to forward its ports. If the
+    router does not support this, the relay says so; in that case forward
+    TCP 3340 and UDP 7842 to it and start it with --host and your public
+    address. You can give your hub more than one relay, separated by ;,
+    and your shares are stored on each.
 
 UNINSTALL
     ~/.local/opt/tessera/uninstall.sh
-    Removes the program. Your library stays until you delete it yourself.
+    Removes the program. Your library stays until you delete it.
 
 LICENSE
-    GNU Affero General Public License v3 — see LICENSE. The source is at
-    the address you got this from; ask for it if you did not. Bundled data
-    and fonts carry their own notices, in licenses/.
+    GNU Affero General Public License v3; see LICENSE. The source code is
+    available from where you obtained this bundle; ask for it if it was
+    not provided. Bundled data and fonts have their own notices in
+    licenses/.

@@ -1,105 +1,111 @@
-# Fifty thousand photos
+# 50,000-photo scale test
 
-Phase 1's milestone is "import a 50k-photo folder… UI browsing smoothly", and
-nothing had ever been run past 831. This is what happened when it was, on a
-12-core desktop with an NVMe disk.
+The Phase 1 milestone is "import a 50k-photo folder… UI browsing smoothly",
+but no library larger than 831 photos had been tested. This report covers
+the first run at that size, on a 12-core desktop with an NVMe disk.
 
-The library was built from the real field library (2,949 photos, two cameras,
-five filename schemes) so the shape of the work is the shape of real work:
-50,000 photos in day-named folders across three years, 15,000 byte-identical
-duplicates in a "Backup copy" tree, bursts of two to four frames seconds apart,
-and 12 files that cannot be read. Two compromises, both deliberate: photos are
-re-encoded smaller so 50,000 fit on the disk (a quarter stay at the cameras'
-full 12 megapixels, which is what anchors the decode cost), and pixels repeat
-across copies, so nothing here measures *perceptual* near-duplicate detection.
+The test library was built from a real field library (2,949 photos, two
+cameras, five file-naming schemes) so that the workload resembles real use:
+50,000 photos in day-named folders over three years, 15,000 byte-identical
+duplicates in a "Backup copy" tree, bursts of two to four frames a few
+seconds apart, and 12 unreadable files. Two deliberate compromises: photos
+were re-encoded at a smaller size so 50,000 fit on the disk (a quarter remain
+at the cameras' full 12 megapixels, which keeps decode cost realistic), and
+pixels repeat across copies, so the test does not measure perceptual
+near-duplicate detection.
 
-## What it cost
+## Results
 
-| | at 50,007 photos |
+| | At 50,007 photos |
 |---|---|
-| Import, before | 4 h 01 m (3.5 photos/s) |
-| Import, after | **49 m** (17 photos/s end to end; 31/s with nothing else running) |
+| Import, before fixes | 4 h 01 m (3.5 photos/s) |
+| Import, after fixes | **49 m** (17 photos/s end to end; 31/s with nothing else running) |
 | Database | 451 MB |
 | Thumbnail cache | 1.6 GB |
 | Daemon memory | 1.06 GB at start, 1.35 GB at 50k, 1.70 GB peak |
 | Duplicates skipped | 15,000 of 15,000 |
-| Unreadable, kept and recorded | 7 |
+| Unreadable files, kept and recorded | 7 |
 
-Enrichment is the long pole and always will be: four real models over 50,000
-photos ran at about 160 photos/minute, so a library this size takes roughly two
-days to enrich fully. That is honest work, it survives restarts, and the
-interface now says which pass is running and how far along it is.
+Enrichment dominates. With four local models enabled, enrichment ran at about
+160 photos per minute, so a library of this size takes roughly two days to
+enrich fully. The work resumes after restarts, and the interface shows which
+pass is running and its progress.
 
-## What broke, and what it cost to fix
+## Issues found and fixed
 
-**The grid drew every tile it had ever been given.** At 4,112 photos that was
-9,276 DOM nodes, growing linearly — about 113,000 at fifty thousand, all laid
-out on every frame while the owner looks at twenty. Rows now carry their offset
-and only those on screen exist: **650 nodes, flat**, with heap and layout time
-flat too, measured over 30 pages at both 16,729 and 50,007 photos.
+**The grid rendered every tile it had loaded.** At 4,112 photos that was 9,276
+DOM nodes, growing linearly (about 113,000 at 50,000), all laid out on every
+frame while about twenty were visible. Rows now store their offset and only
+visible rows are rendered: **650 nodes, constant**, with heap size and layout
+time also constant, measured over 30 pages at both 16,729 and 50,007 photos.
 
-**A timeline page took 509 ms.** Collapsing bursts asks, per page, which frames
-each burst holds and which is the keeper — and `live_photo_pair_id` had no
-index, so each of those questions read all 50,000 rows. With a partial index:
-**3 ms**, a 170× difference, and the first page went 267 → 2 ms.
+**A timeline page took 509 ms.** Collapsing bursts queries, per page, the
+frames in each burst and its best frame, and `live_photo_pair_id` had no
+index, so each query scanned all 50,000 rows. With a partial index a page
+takes **3 ms** (170 times faster), and the first page went from 267 ms to
+2 ms.
 
-**Listing entities took 1,339 ms.** It counted each entity's visible photos by
-fetching its photos and then each photo: a query per photo, per entity. As one
-grouped query: **110 ms**, and it holds up at 30,000 entities.
+**Listing entities took 1,339 ms.** Each entity's visible photos were counted
+by fetching its photos and then each photo, one query per photo per entity.
+A single grouped query takes **110 ms** and holds up at 30,000 entities.
 
-**Importing used one core of twelve.** Decode is 179 ms of a 179 ms photo. The
-job queue already claimed atomically, so workers just share it: **5.6 → 31.0
-photos/s**. Two hazards appear only once it is parallel — two workers racing on
-the same bytes, and two writing one thumbnail — and both are covered by a test
-now. Thumbnails are written beside their name and renamed into place, which
-also means a power cut can no longer leave half a thumbnail cached forever.
+**Import used one of twelve cores.** Decoding accounts for nearly all of the
+179 ms per photo. The job queue already claimed jobs atomically, so workers
+now share it: **5.6 to 31.0 photos/s**. Two race conditions only appear with
+parallel workers (two workers processing the same bytes, and two writing the
+same thumbnail), and both are now covered by tests. Thumbnails are written to
+a temporary name and renamed into place, which also prevents a power failure
+from leaving a partial thumbnail in the cache.
 
-**Progress cost 581 ms to report.** Six passes each scanned the photo table to
-say how much they owed, and the scheduler asked twice a batch. Passes now
-report what they claimed; the tally for the interface is computed at most once
-every three seconds. Worth recording that the scheduler's share of this was
-~1%, not the 30% predicted — the models dominate a slice, and the estimate was
-wrong even though the cost was real.
+**Progress reporting took 581 ms.** Six passes each scanned the photo table
+to report their remaining work, and the scheduler asked twice per batch.
+Passes now report what they claimed, and the totals shown in the interface
+are computed at most once every three seconds. The scheduler's share of this
+cost turned out to be about 1%, not the predicted 30%, because model
+inference dominates each slice.
 
-**The sidebar listed every event.** 317 of them by the time it was noticed, and
-it grows with use. Lists stop at eight with the rest one click away.
+**The sidebar listed every event.** There were 317 by the time this was
+noticed, and the number grows with use. Lists now show eight items, with the
+rest one click away.
 
-## What held up
+## What scaled without changes
 
-Dedup: 15,000 hard-linked copies, every one recognised as the photo it already
-had. Keyset pagination: unchanged at 50k. Search: 7 ms keyword, 82 ms semantic
-across 50,000 embeddings — still a linear scan, and still under the spec's
-"sub-second", but that is the number to watch next. Photo details and thumbnail
-serving: ~1 ms. Memory: grew 300 MB over 50,000 imports and levelled off.
+- Deduplication: all 15,000 hard-linked copies were recognized as existing
+  photos.
+- Keyset pagination: unchanged at 50,000.
+- Search: 7 ms for keyword search and 82 ms for semantic search across 50,000
+  embeddings. Semantic search is still a linear scan; it is within the spec's
+  "sub-second" target but is the next number to watch.
+- Photo details and thumbnail serving: about 1 ms.
+- Memory: grew by 300 MB over 50,000 imports, then leveled off.
 
-## What the new photos taught
+## Findings from the larger source library
 
-The library grew from 831 to 2,949 real photos for this run, and the additions
-carried cases the old set did not:
+The source library grew from 831 to 2,949 real photos for this run, and the
+new photos included cases the earlier set did not:
 
-* **A second photographer** — an Apple camera beside the Samsung, in their own
-  folders, with day names in four formats and a typo (`Ean 07_15_26 photos`).
-  Both capture apps burn an overlay, so identification works on both: 65% of
-  photos across all families.
-* **Before/after work pairs** — `NJUNS-7005116_Pre.jpg` and `_Post.jpg`. The
-  pixels do not say they are one job, and the burnt-in index numbers differed
-  or were missing, so the library had them on two different poles or none. Of
-  14 complete pairs, **0 were together**. Filenames are read now, with camera
-  counters refused, and **all 14** are one thing.
-* **A third of the tree was a copy of itself** — 1,051 redundant files,
-  including a complete nested duplicate of the original library. Every one
-  deduplicated.
-* **A real HEIC**, which imports honestly, is listed under "could not be read"
-  with its reason, and will be picked up when a decoder lands.
+- **A second photographer** using an Apple camera alongside the Samsung, in
+  separate folders, with day names in four formats and a typo
+  (`Ean 07_15_26 photos`). Both capture apps print an overlay, so asset
+  identification works for both: 65% of photos across all naming schemes.
+- **Before and after pairs** named `NJUNS-7005116_Pre.jpg` and `_Post.jpg`.
+  Nothing in the pixels links them, and the printed index numbers differed
+  or were missing, so the library placed them on two different poles or on
+  none. Of 14 complete pairs, **none were grouped together**. File names are
+  now parsed, with camera counters ignored, and **all 14** pairs are grouped.
+- **A third of the tree was duplicated**: 1,051 redundant files, including a
+  complete nested copy of the original library. All were deduplicated.
+- **A HEIC file**, which is imported, listed under "could not be read" with
+  the reason, and will be processed once a HEIC decoder is added.
 
-## Where to look next
+## Next steps
 
-* **Semantic search is a linear scan** of every embedding. 82 ms at 50k, so
-  roughly a second at half a million. An index is the answer, and it can wait
-  until the number says so.
-* **Burst grouping walks the whole library** whenever a fast pass does work.
-  It was not the bottleneck at 50k — the models are — but it is the one piece
-  of the scheduler that still costs more the bigger the library gets.
-* **Enrichment at two days** for a 50k library is the honest cost of four local
-  models. Worth measuring how much of it is decode that the thumbnail cache
-  could have served.
+- **Semantic search is a linear scan** over all embeddings: 82 ms at 50,000,
+  so roughly one second at 500,000. A vector index will be needed, but not
+  until measurements call for it.
+- **Burst grouping scans the whole library** whenever a fast pass does work.
+  It was not the bottleneck at 50,000 (the models are), but it is the one
+  part of the scheduler whose cost still grows with library size.
+- **Enrichment takes two days** for 50,000 photos with four local models. It
+  is worth measuring how much of that is decoding that the thumbnail cache
+  could serve instead.
