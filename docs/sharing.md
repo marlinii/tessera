@@ -30,23 +30,31 @@ The same invite goes three ways, and whichever is used first spends it:
 - **As four words read aloud** — `top tiny clinic proof` (`code.rs`, spec
   §9.3's "short-lived pairing string"). The words are BIP 39's: 2,048, each
   told apart by its first four letters, which is all anyone has to type.
-  The first two say where to look: the inviting hub leaves its address in
+  The first two say where to look: the inviting hub leaves where it is in
   the BitTorrent Mainline DHT under a key made from them (BEP 44, the same
   DHT hubs publish their relays in — no server of anyone's). The four together are a
   SPAKE2 password: the hubs agree on a key only if both used the same words,
   and the inviting hub hands over the invite sealed under it; the invite is
-  then redeemed as if pasted. This record is the one place Tessera puts a
-  hub's own IP addresses in the DHT: it carries the whole address, relay
-  first and then the direct addresses as they fit, because the other hub
-  has nothing else to go on. Nothing takes it back when the code is used or
-  runs out; the DHT's nodes drop it on their own (BEP 44 lets them after two
-  hours). Someone who learns the first two words can
-  read that address, or write over it, but cannot test guesses at the rest on their own: each
-  try is a round with the inviting hub, which allows three per code and
-  writes each in its audit. The DHT's nodes see only the first two words'
+  then redeemed as if pasted. A hub reachable through a relay leaves only
+  the relay and the fingerprint of the certificate it serves — no IP
+  address of its own — and the other hub, which has nothing yet vouching
+  for that relay, trusts the fingerprint only for the code's one exchange,
+  made from an endpoint and key of its own that publish nothing; the hub
+  itself trusts the relay only once the invite the words open vouches for
+  it. A hub with no relay has nothing else to give: its record carries its
+  IP addresses, as many as fit, and is the one place Tessera puts a hub's
+  own addresses in the DHT. Either way the record is written over with
+  nothing as soon as the code is used, runs out of tries or runs out of
+  time. A code given just before the hub stops is not taken back; the
+  DHT's nodes drop it on their own (BEP 44 lets them after two hours).
+  Someone who learns the first two words can read the record, or write
+  over it, but cannot test guesses at the rest on their own: each try is a
+  round with the inviting hub, which allows three per code and writes each
+  in its audit. The DHT's nodes see only the first two words'
   key; the password is never put in the DHT at all, which is why the record
   is not sealed with the code — a seal would be the very test of a guess.
-  `tests/codes.rs` runs it against a DHT of eight nodes on this machine; on
+  `tests/codes.rs` runs it against a DHT of eight nodes on this machine,
+  and `tests/live_relay.rs` through a relay with no direct path at all; on
   the real network a code was made and redeemed between two release hubs in
   under two seconds each way. Codes need the internet: a hub on loopback
   says so, unless given a DHT to use (`Hub::use_dht`,

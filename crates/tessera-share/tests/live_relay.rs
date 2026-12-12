@@ -224,3 +224,78 @@ async fn a_relay_kept_for_its_owners_carries_a_newcomer_only_while_invited() {
     stranger.hub.accept_invite(&invite).await.unwrap();
     relay.shutdown().await;
 }
+
+/// Four words through the relay: the DHT says only where the relay is, and
+/// which certificate it serves — no address of the owner's — and the other
+/// hub, with no direct path, pairs through it.
+#[tokio::test]
+async fn a_code_through_the_relay_names_only_the_relay() {
+    let dht = n0_mainline::Testnet::new(8).await.unwrap();
+    let relay_dir = tempfile::tempdir().unwrap();
+    let relay = Relay::start(
+        relay_dir.path(),
+        iroh::SecretKey::generate(),
+        RelayConfig {
+            network: Network::Relayed,
+            ..RelayConfig::default()
+        },
+    )
+    .await
+    .unwrap();
+    let owner = hub("Office").await;
+    let peer = hub("Aunt Laura").await;
+    owner.hub.use_dht(dht.bootstrap.clone());
+    peer.hub.use_dht(dht.bootstrap.clone());
+    let mut relay_addr = relay.addr();
+    while relay_addr.relay_urls().next().is_none() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        relay_addr = relay.addr();
+    }
+    owner
+        .store
+        .set_relay_addr(Some(&tessera_relay::relay_address(
+            &serde_json::to_string(&relay_addr).unwrap(),
+            relay.live_fingerprint().as_deref(),
+        )))
+        .unwrap();
+    owner.hub.carry_through_relay().await.unwrap().unwrap();
+    assert!(owner
+        .hub
+        .wait_for_home_relay(Duration::from_secs(10))
+        .await
+        .is_some());
+
+    let invite = owner
+        .hub
+        .invite_carried(Duration::from_secs(60))
+        .await
+        .unwrap();
+    let code = owner
+        .hub
+        .offer_code(&invite, Duration::from_secs(60))
+        .await
+        .unwrap();
+    let rendezvous = tessera_share::code::Rendezvous::join(Some(dht.bootstrap.as_slice())).unwrap();
+    let words = tessera_share::code::Code::parse(&code).unwrap();
+    let found = rendezvous.find(&words).await.unwrap().unwrap();
+    assert_eq!(found.addr.ip_addrs().count(), 0, "{found:?}");
+    assert!(found.addr.relay_urls().next().is_some(), "{found:?}");
+    assert_eq!(
+        found.relay_tls.map(|p| p.tls),
+        relay.live_fingerprint(),
+        "the record vouches for the relay's certificate"
+    );
+
+    let seen = peer.hub.accept_code(&code).await.unwrap();
+    assert_eq!(seen.name, "Office");
+    let mut gone = false;
+    for _ in 0..50 {
+        if rendezvous.find(&words).await.unwrap().is_none() {
+            gone = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(gone, "a used code is taken back");
+    relay.shutdown().await;
+}

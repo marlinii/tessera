@@ -1,6 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
+
+// A release is signed with the owner's own key, which never enters the
+// repository: a properties file outside it names the keystore (storeFile,
+// relative to the file, or absolute), its password (storePassword,
+// keyPassword) and the key (keyAlias). Its path is the Gradle property
+// tessera.signing, or TESSERA_SIGNING, or else
+// ~/.config/tessera/android-signing/signing.properties. With none there,
+// a release builds unsigned.
+val signingFile = file(
+    (findProperty("tessera.signing") as String?)
+        ?: System.getenv("TESSERA_SIGNING")
+        ?: "${System.getProperty("user.home")}/.config/tessera/android-signing/signing.properties",
+)
 
 android {
     namespace = "app.tessera.phone"
@@ -21,8 +36,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (signingFile.isFile) {
+            create("release") {
+                val said = Properties().apply { signingFile.inputStream().use { load(it) } }
+                fun setting(name: String) = said.getProperty(name)
+                    ?: throw GradleException("$signingFile names no $name")
+                storeFile = signingFile.parentFile.resolve(setting("storeFile"))
+                storePassword = setting("storePassword")
+                keyAlias = setting("keyAlias")
+                keyPassword = setting("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

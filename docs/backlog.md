@@ -1744,6 +1744,41 @@ Seen, not changed:
   touch due to occlusion" by a dim layer), and was driven by keyboard; a
   finger may fare the same. A ROM matter, not the app's.
 
+### 78. Addresses left in the DHT, and an app no one could install — done
+
+The owner's calls (2026-12-12), from the round before:
+- **A pairing code no longer leaves a hub's IP addresses** when the hub is
+  reachable through a relay: its record names the relay and the
+  fingerprint of the certificate it serves, and nothing else
+  (`code::record`). The other hub needs that fingerprint to talk to a relay
+  with a certificate of its own — without it the exchange fails, as
+  `tests/live_relay.rs` showed with it taken out — but anyone told the first
+  two words can write the record, so it is trusted only for the code's one
+  exchange, from an endpoint and key made for it and dropped after
+  (`Hub::ask_by_code`); the hub itself trusts the relay only on the word of
+  the invite the code opens. A hub with no relay still leaves its
+  addresses: there is nothing else to give.
+- **The record is taken back** — written over with nothing, only if it is
+  still the one this hub left — once the code is used, out of tries or out
+  of time (`Rendezvous::forget`; the last wrong try now spends the code at
+  once, not at the next). Not when the hub stops first: those codes lived
+  in memory only, and the DHT drops the record within about two hours.
+- **The phone publishes nothing**: it looks the library up in the DHT and
+  by mDNS, and is neither in the DHT nor announced on the local network
+  (`tessera_relay::bind_dialler`). The hub's one-off code endpoint is made
+  the same way.
+- **A signed release of the app.** The owner's key — RSA 4096, good for
+  10,000 days, made on their computer — lives in
+  `~/.config/tessera/android-signing/` with a properties file naming it,
+  outside the repository; `assembleRelease` signs with it when it is there
+  and builds unsigned when it is not (`TESSERA_SIGNING` or
+  `-Ptessera.signing` point elsewhere). Losing it means a later release
+  cannot update the app already installed: it is the owner's to back up.
+  The first release APK is 27 MB (the debug one 38 MB), signed with APK
+  Signature Scheme v2, certificate SHA-256 `04c9d223…7322968`. R8 shrank
+  it; the core's bindings and JNA are kept whole (checked in its dex), but
+  the release has not yet been run on a device.
+
 ## Next, from this round
 
 - **The rest of a physical phone.** Not yet seen on real hardware: mDNS on
@@ -1752,8 +1787,6 @@ Seen, not changed:
   working camera), Doze. On the emulator a freshly started app's first large
   send took about 75 s, against 3 s for the same core run on the computer;
   on the tablet the first send took about 24 s.
-- **A phone publishes itself to the DHT for nothing.** It dials; it is never
-  dialled. Its endpoint could skip publishing (`no_publish`).
 - **The DHT carries relay URLs only — kept, and the docs corrected.**
   iroh's address lookup publishes relays by default and never IP addresses,
   so "found across the internet by its key in the DHT, dialled directly"
@@ -1762,17 +1795,10 @@ Seen, not changed:
   the daemon's startup line, the relay and sync crates' docs. A hub without
   a relay is reached at the addresses its peers kept until its network's
   address changes, then by a fresh invite.
-- **A pairing code's DHT record does carry IP addresses.** Four-word codes
-  (`code.rs`) leave the hub's whole address under a key made from the first
-  two words — direct addresses included, since the other hub has nothing
-  else to go on — and nothing takes it back when the code is used or runs
-  out; DHT nodes may keep it about two hours. Found while correcting the
-  docs above, and now said in sharing.md. Leaving out direct addresses when
-  the hub has a relay, or overwriting the record with an empty one once the
-  code is spent, are the owner's call.
 - **iOS**, later, by the same core.
-- **Signing a release.** The app builds as a debug APK; a release needs a
-  signing key the owner keeps, and a way to install it (sideload, F-Droid).
+- **Getting a release onto phones.** The release is signed (78) and
+  installs by hand (`adb install`, or the APK opened on the phone); nothing
+  offers updates yet (F-Droid, or a repository of the owner's own).
 - **Videos from phones.** The library takes photos; a phone's videos wait
   for the library to take videos at all.
 - **Phase 5, the rest.** Studio composites (inpainting is in; composites

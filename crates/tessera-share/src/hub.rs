@@ -203,6 +203,9 @@ struct Offered {
     secret: String,
     until: Instant,
     tries: u8,
+    /// Dropped with the code — used, out of tries, or out of time — which
+    /// takes its record out of the DHT (see [`Hub::offer_code`]).
+    _forget: tokio::sync::oneshot::Sender<()>,
 }
 
 impl<S> std::fmt::Debug for Service<S> {
@@ -318,7 +321,7 @@ impl<S> Service<S> {
 
     /// One try at a pairing code: SPAKE2 with its words, and the invite
     /// sealed under the key that gives. A wrong guess gets a key that opens
-    /// nothing, and costs the code a try.
+    /// nothing, and costs the code a try; the last try spends it.
     fn answer_code(&self, place: &str, msg: &str) -> policy::Reply {
         let mut codes = self.lock_codes();
         codes.retain(|o| o.until > Instant::now() && o.tries > 0);
@@ -326,6 +329,12 @@ impl<S> Service<S> {
             return refusal("no pairing code here starts with those words");
         };
         offered.tries -= 1;
+        let reply = Self::try_code(offered, msg);
+        codes.retain(|o| o.tries > 0);
+        reply
+    }
+
+    fn try_code(offered: &Offered, msg: &str) -> policy::Reply {
         let theirs = match data_encoding::HEXLOWER.decode(msg.as_bytes()) {
             Ok(m) => m,
             Err(_) => return refusal("that is not a pairing message"),
@@ -351,6 +360,25 @@ impl<S> Service<S> {
             allowed: true,
         }
     }
+}
+
+/// One request and its reply on `connection`, which is then closed. A
+/// refusal comes back as [`ShareError::Refused`] with the owner's words.
+async fn exchange(
+    connection: &Connection,
+    request: &Request,
+    body: &[u8],
+) -> Result<(Value, Vec<u8>), ShareError> {
+    let (mut send, mut recv) = connection.open_bi().await.map_err(ShareError::transport)?;
+    let header = serde_json::to_value(request).map_err(|e| ShareError::Invalid(e.to_string()))?;
+    write_frame(&mut send, &header, body).await?;
+    let (reply, bytes) = read_frame(&mut recv, MAX_BODY).await?;
+    connection.close(0u32.into(), b"done");
+    if reply["ok"].as_bool() != Some(true) {
+        let message = reply["error"].as_str().unwrap_or("refused").to_string();
+        return Err(ShareError::Refused(message));
+    }
+    Ok((reply, bytes))
 }
 
 fn refusal(message: &str) -> policy::Reply {
@@ -492,7 +520,9 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
 
     /// Four words that hand over `invite` — one of this hub's own — to
     /// whoever says them back, in place of the invite itself (see `code`).
-    /// Good for as long as the invite, and [`code::TRIES`] tries.
+    /// Good for as long as the invite, and [`code::TRIES`] tries; once it is
+    /// used, out of tries or out of time, its record in the DHT is written
+    /// over with nothing.
     ///
     /// [`code::TRIES`]: crate::code::TRIES
     pub async fn offer_code(&self, invite: &str, ttl: Duration) -> Result<String, ShareError> {
@@ -502,7 +532,21 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         }
         let rendezvous = self.rendezvous().await?;
         let code = crate::code::Code::generate()?;
-        rendezvous.leave(&code, &self.addr()).await?;
+        let (addr, relay_tls) = self.reach();
+        let seq = rendezvous.leave(&code, &addr, relay_tls.as_ref()).await?;
+        let (forget, spent) = tokio::sync::oneshot::channel::<()>();
+        {
+            let (rendezvous, code) = (rendezvous.clone(), code.clone());
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = tokio::time::sleep(ttl) => {}
+                    _ = spent => {}
+                }
+                // As best it can: a record not taken back is dropped by the
+                // DHT's nodes in about two hours anyway.
+                let _ = rendezvous.forget(&code, seq).await;
+            });
+        }
         let mut codes = self.service.lock_codes();
         codes.retain(|o| o.until > Instant::now() && o.tries > 0);
         codes.push(Offered {
@@ -511,6 +555,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             secret: hex(&decoded.secret),
             until: Instant::now() + ttl,
             tries: crate::code::TRIES,
+            _forget: forget,
         });
         Ok(code.to_string())
     }
@@ -521,25 +566,24 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         let code = crate::code::Code::parse(text).ok_or_else(|| {
             ShareError::Invalid("a pairing code is four words from the list".into())
         })?;
-        let addr = self.rendezvous().await?.find(&code).await?.ok_or_else(|| {
+        let found = self.rendezvous().await?.find(&code).await?.ok_or_else(|| {
             ShareError::Refused(
                 "no hub is waiting with that code — check the first two words, or ask for a new one"
                     .into(),
             )
         })?;
+        let addr = found.addr.clone();
         if addr.id == self.router.endpoint().id() {
             return Err(ShareError::Invalid("that code is this hub's own".into()));
         }
         let (state, mine) = code.start();
-        self.lock_unreachable().remove(&addr.id);
-        let (reply, _) = self
-            .ask(
-                addr.clone(),
+        let reply = self
+            .ask_by_code(
+                &found,
                 &Request::Code {
                     place: code.place(),
                     msg: data_encoding::HEXLOWER.encode(&mine),
                 },
-                &[],
             )
             .await?;
         let field = |name: &str| {
@@ -877,6 +921,36 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         self.ask(dial(peer)?, &request, &[]).await.map(|_| ())
     }
 
+    /// A pairing code's exchange, from an endpoint of its own under a key
+    /// of its own, there and gone. Whoever heard the first two words can
+    /// write the record that says where the other hub is, so the relay
+    /// certificate it names is trusted for this exchange alone — never by
+    /// the hub itself, which trusts a relay only on its hub's own word (the
+    /// invite the words open).
+    async fn ask_by_code(
+        &self,
+        found: &crate::code::Whereabouts,
+        request: &Request,
+    ) -> Result<Value, ShareError> {
+        let pins = tessera_relay::tls::Pins::default();
+        if let Some(pin) = &found.relay_tls {
+            pin.vouch_for(&found.addr, &pins);
+        }
+        let endpoint =
+            tessera_relay::bind_dialler(SecretKey::generate(), self.network, &pins).await?;
+        let asked = async {
+            let connection =
+                tokio::time::timeout(DIAL_TIMEOUT, endpoint.connect(found.addr.clone(), ALPN))
+                    .await
+                    .map_err(|_| ShareError::Transport("the other hub did not answer".into()))?
+                    .map_err(ShareError::transport)?;
+            exchange(&connection, request, &[]).await
+        }
+        .await;
+        endpoint.close().await;
+        asked.map(|(reply, _)| reply)
+    }
+
     /// One request, one reply. A refusal comes back as [`ShareError::Refused`]
     /// with the owner's words.
     async fn ask(
@@ -910,17 +984,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
                 return Err(e);
             }
         };
-        let (mut send, mut recv) = connection.open_bi().await.map_err(ShareError::transport)?;
-        let header =
-            serde_json::to_value(request).map_err(|e| ShareError::Invalid(e.to_string()))?;
-        write_frame(&mut send, &header, body).await?;
-        let (reply, bytes) = read_frame(&mut recv, MAX_BODY).await?;
-        connection.close(0u32.into(), b"done");
-        if reply["ok"].as_bool() != Some(true) {
-            let message = reply["error"].as_str().unwrap_or("refused").to_string();
-            return Err(ShareError::Refused(message));
-        }
-        Ok((reply, bytes))
+        exchange(&connection, request, body).await
     }
 
     fn lock_unreachable(&self) -> std::sync::MutexGuard<'_, HashMap<EndpointId, Instant>> {
