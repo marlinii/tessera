@@ -33,3 +33,22 @@ jobs:
       - name: Test
         # Every failure in one run, not only the first test program's.
         run: cargo test --workspace --no-fail-fast
+
+  desktop:
+    # The desktop app's front end, from its lockfile: type-checked and built
+    # as a release would be. (Its Tauri shell is outside the cargo workspace.)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build

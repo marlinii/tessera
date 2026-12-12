@@ -17,6 +17,7 @@ fi
 export ANDROID_NDK_HOME
 
 cd "$repo"
+target="${CARGO_TARGET_DIR:-$repo/target}"
 cargo ndk -t arm64-v8a -t x86_64 -P 26 build --release -p tessera-mobile-ffi
 # Only the core: it carries everything it uses. (cargo-ndk's own -o would
 # also copy the shared libraries some dependencies build, unused here.)
@@ -26,10 +27,10 @@ for pair in arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android; do
   abi="${pair%%:*}"
   triple="${pair#*:}"
   mkdir -p "$jni/$abi"
-  cp "${CARGO_TARGET_DIR:-$repo/target}/$triple/release/libtessera_mobile.so" "$jni/$abi/"
+  cp "$target/$triple/release/libtessera_mobile.so" "$jni/$abi/"
 done
 # The bindings are read from a build for this machine: the same interface.
 cargo build -p tessera-mobile-ffi --lib
 cargo run -q -p tessera-mobile-ffi --features bindgen --bin uniffi-bindgen -- \
-  generate --library target/debug/libtessera_mobile.so --language kotlin \
+  generate --library "$target/debug/libtessera_mobile.so" --language kotlin \
   --no-format --out-dir "$here/app/src/main/java"

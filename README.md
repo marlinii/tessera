@@ -5,7 +5,8 @@ Local-first photo-intelligence hub — *each photo a tile; together, a life.*
 Standalone, it is a private photo library with unusually good search. Connected,
 it is your AI's memory of your life — over MCP, under your rules, on your
 machine. Nothing leaves it unless you say so. Master specification:
-[`../Idea/Tessera-master-spec.md`](../Idea/Tessera-master-spec.md).
+[`docs/spec.md`](docs/spec.md) — every "spec §" in the code and docs is a
+section of it.
 
 ## Install it (Linux)
 
