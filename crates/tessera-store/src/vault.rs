@@ -173,7 +173,7 @@ impl VaultStore for SqliteStore {
         tx.execute("DELETE FROM vault WHERE id = ?1", [id.0])
             .map_err(Error::storage)?;
         // An agent's grant into this vault goes with it. Left behind, it
-        // would be waiting for whatever vault is next given this id — and a
+        // would be waiting for whatever vault is next given this id, and a
         // grant the owner never made for that vault is a leak. Nor does it
         // follow the photos to a vault they are moved into: the owner granted
         // a vault, not its contents.
@@ -184,7 +184,7 @@ impl VaultStore for SqliteStore {
         .map_err(Error::storage)?;
         // So does every share that reaches into it, for the same reason and
         // one more: the photos may have moved to another vault, or back into
-        // the library, and the owner shared a vault — not wherever its
+        // the library, and the owner shared a vault, not wherever its
         // photos went next. Revoked, not deleted, so the audit still says
         // what was once given.
         tx.execute(

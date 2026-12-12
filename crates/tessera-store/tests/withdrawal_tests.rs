@@ -1,5 +1,5 @@
 //! Turning faces off, as `docs/faces.md` promises it (Design Law 7): every
-//! template, box and name gone — from the tables, from the records that
+//! template, box and name removed from the tables, from the records that
 //! named people, from what agents' calls left in the audit log, and from
 //! the database file itself, where a deleted row lingers in free space and
 //! in the write-ahead log until the file is rewritten. And the file was
@@ -167,7 +167,7 @@ fn turning_faces_off_leaves_nothing_of_them_in_the_file() {
     assert_eq!((gone.faces, gone.names), (1, 1));
     assert!(gone.scrubbed, "nothing else held the database open");
 
-    // Out of every table that said who is who — whose a hub is included;
+    // Out of every table that said who is who: whose a hub is included;
     // the hubs themselves stay paired.
     assert!(store.peer_anchors().unwrap().is_empty());
     assert_eq!(store.list_peers().unwrap().len(), 2);
@@ -193,8 +193,8 @@ fn turning_faces_off_leaves_nothing_of_them_in_the_file() {
         }
     }
 
-    // And out of the file: neither template — the live one nor the one
-    // deleted at the re-scan — nor the name, anywhere on disk.
+    // And out of the file: neither template (the live one nor the one
+    // deleted at the re-scan), nor the name, anywhere on disk.
     let after = on_disk(&db);
     for (what, needle) in [
         ("the live template", bytes_of(&second)),

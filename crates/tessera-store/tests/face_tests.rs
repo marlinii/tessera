@@ -77,7 +77,7 @@ fn faces_roundtrip_cluster_and_label() {
 
     // A rescan replaces what the detector alone made of the photo: the
     // unnamed face goes, and what it finds now returns unclustered. Alice's
-    // face, not found again where it was, is kept — earlier, with no
+    // face, not found again where it was, is kept: earlier, with no
     // template, still hers.
     store
         .put_faces(p2, 2, &[face("[30,30,10,10]", &[0.5, 0.5])])
@@ -104,7 +104,7 @@ fn photos_in_a_vault_never_enter_the_face_layer() {
         .insert_photo(&photo_at(4, "/x/hidden.jpg", 2_000, Some(away)))
         .unwrap();
 
-    // The pass never even sees it — and still does not once the vault is
+    // The pass never even sees it, and still does not once the vault is
     // open, because a cluster outlives the unlocking that let it form.
     assert_eq!(store.photos_needing_faces(1, 10).unwrap(), vec![open]);
     store.unlock_vault(away).unwrap();
@@ -181,7 +181,7 @@ fn turning_faces_off_destroys_every_face_and_name_and_stays_off() {
     use tessera_core::BrainStore;
     let store = SqliteStore::open_in_memory().unwrap();
     // On from the start, with nothing agreed to: on this computer, faces
-    // need no agreement — only sharing people does.
+    // need no agreement, only sharing people does.
     assert!(tessera_core::faces_on(&store).unwrap());
     assert!(store.faces_turned_off().unwrap().is_none());
     assert!(store.face_consent().unwrap().is_none());

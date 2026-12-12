@@ -63,7 +63,7 @@ fn a_hub_is_someones_through_a_merge_and_no_ones_once_they_are_unnamed() {
     let who = store.peer_anchors().unwrap()[0].person.clone().unwrap();
     assert_eq!((who.cluster_id, who.name.as_str()), (20, "Aunt L"));
 
-    // Unnamed: the hub is no one's now — not someone else's.
+    // Unnamed: the hub is no one's now, not someone else's.
     store.unname_person(20).unwrap();
     assert!(store.peer_anchors().unwrap().is_empty());
 }

@@ -206,7 +206,7 @@ impl AppearanceStore for SqliteStore {
         let rows: Vec<Row> = {
             let conn = self.lock();
             // The bar: the library's best quarter of photographs, by its own
-            // measure — so "good" means good for this library.
+            // measure, so "good" means good for this library.
             let bar: Option<f64> = conn
                 .query_row(
                     "SELECT aesthetic FROM appearance WHERE kind = 'photo'
@@ -348,7 +348,7 @@ impl AppearanceStore for SqliteStore {
                 .collect::<rusqlite::Result<_>>()
                 .map_err(Error::storage)?
         };
-        // One frame per burst, and the one the timeline shows for it — so
+        // One frame per burst, and the one the timeline shows for it, so
         // the same moment does not fill a year, and looks the same here as
         // everywhere else.
         let mut seen = std::collections::HashSet::new();
@@ -377,7 +377,7 @@ impl AppearanceStore for SqliteStore {
         let visible = self.visible("p");
         let conn = self.lock();
         // `MAX(c.fraction)` makes SQLite take the bare `c.hex` from the row
-        // that matched the aggregate — i.e. the most representative swatch.
+        // that matched the aggregate: i.e. the most representative swatch.
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT c.name, c.hex, COUNT(*) AS n, MAX(c.fraction)

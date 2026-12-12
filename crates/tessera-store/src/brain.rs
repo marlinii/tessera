@@ -1,4 +1,4 @@
-//! SQLite implementation of [`BrainStore`] — the derived knowledge graph.
+//! SQLite implementation of [`BrainStore`]: the derived knowledge graph.
 
 use rusqlite::{params, OptionalExtension, Row};
 use tessera_core::{
@@ -203,7 +203,7 @@ impl BrainStore for SqliteStore {
     }
 
     fn entity_photos(&self, entity: EntityId) -> Result<Vec<PhotoId>> {
-        // Pass 4 indexes every photo, sealed or not — a vault the owner opens
+        // Pass 4 indexes every photo, sealed or not: a vault the owner opens
         // should already know what is in it. What a thing's photos *are*, to
         // anyone asking, is only the ones that can be seen.
         let visible = self.visible("p");

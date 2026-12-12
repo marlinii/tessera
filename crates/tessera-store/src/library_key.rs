@@ -1,7 +1,7 @@
 //! The library key, and the recovery words that are it.
 //!
-//! The whole database — every caption, every place, every name, every
-//! share — and every file the library makes are encrypted under one key:
+//! The whole database (every caption, every place, every name, every
+//! share), and every file the library makes are encrypted under one key:
 //! 256 random bits, shown to the owner once as 24 words to write down
 //! (BIP 39's English list, the last word carrying a checksum, so a word
 //! misheard or mistyped is caught rather than tried).

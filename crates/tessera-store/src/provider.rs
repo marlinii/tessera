@@ -1,4 +1,4 @@
-//! SQLite implementation of [`ProviderStore`] — who did each pass's work.
+//! SQLite implementation of [`ProviderStore`]: who did each pass's work.
 
 use rusqlite::OptionalExtension;
 use tessera_core::{Error, Pass, ProviderStore, Result};
@@ -13,10 +13,10 @@ use crate::sqlite::SqliteStore;
 /// detector's, and survive every provider there will ever be.
 ///
 /// Faces are the exception that is neither: the detector's groupings go,
-/// but what the owner made of the faces — names, confirmations, "not
-/// them" — is carried onto the faces the new detector finds in the same
+/// but what the owner made of the faces (names, confirmations, "not
+/// them") is carried onto the faces the new detector finds in the same
 /// places (`carry`). Unless the earlier faces were a stand-in's and the
-/// new ones will not be — a stand-in's boxes are not anyone's face: then
+/// new ones will not be, a stand-in's boxes are not anyone's face: then
 /// everything goes.
 fn statements(pass: Pass, from: Option<&str>, to: &str) -> Vec<String> {
     let fixed = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
@@ -34,7 +34,7 @@ fn statements(pass: Pass, from: Option<&str>, to: &str) -> Vec<String> {
     }
 }
 
-/// How many photos this pass currently considers done — what a change costs.
+/// How many photos this pass currently considers done: what a change costs.
 fn done_count(conn: &rusqlite::Connection, pass: Pass) -> Result<u64> {
     let sql = match pass {
         Pass::Text => "SELECT COUNT(*) FROM ocr_scan",

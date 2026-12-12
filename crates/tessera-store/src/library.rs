@@ -1,5 +1,5 @@
 //! Opening the library: encrypted under the library key (see
-//! `library_key`), with the key from the keychain — or, when the keychain
+//! `library_key`), with the key from the keychain, or, when the keychain
 //! does not have it, from the owner's recovery words.
 //!
 //! - **A new library** is made encrypted, under a new key the keychain
@@ -9,14 +9,14 @@
 //!   the original, and only then the original overwritten and removed. A
 //!   copy interrupted part-way is thrown away and made again; one that was
 //!   finished is put in place. Nothing is ever left half-done.
-//! - **An encrypted library whose key is not here** — restored from a
-//!   backup, moved from another computer, or a keychain that lost it — is
+//! - **An encrypted library whose key is not here** (restored from a
+//!   backup, moved from another computer, or a keychain that lost it) is
 //!   *locked*: it opens with its recovery words, and the keychain keeps the
 //!   key from then on.
 //!
 //! The key is never the only copy of itself the owner has not seen: when
-//! the keychain cannot keep it, the library stays unencrypted — and says
-//! so — rather than being locked under a key nobody wrote down. It is
+//! the keychain cannot keep it, the library stays unencrypted (and says
+//! so), rather than being locked under a key nobody wrote down. It is
 //! encrypted at the first start where the keychain can.
 //!
 //! Which key the keychain holds for this library is named by a random id
@@ -107,7 +107,7 @@ fn key_id(path: &Path) -> Result<String> {
     Ok(id)
 }
 
-/// Overwrite a file and remove it — for what that is worth on the file
+/// Overwrite a file and remove it, for what that is worth on the file
 /// system it is on: a copy-on-write or flash-translated disk may keep the
 /// old blocks, which is why everything written from now on is encrypted.
 fn shred(path: &Path) -> Result<()> {
@@ -254,8 +254,8 @@ pub fn open_library(path: &Path, keys: &dyn Keyring) -> Result<Opened> {
     let place = keys.place();
     match kind(path)? {
         kind @ (Kind::New | Kind::Plain) => {
-            // A key the keychain already holds for this library — from an
-            // encryption that stopped part-way — else a new one.
+            // A key the keychain already holds for this library (from an
+            // encryption that stopped part-way), or else a new one.
             let secret = match keys.load_library(&id) {
                 Ok(Some(secret)) => secret,
                 Ok(None) => LibrarySecret::generate()?,
@@ -310,7 +310,7 @@ fn unencrypted(path: &Path, place: &str, why: &str) -> Result<Opened> {
 
 /// Open a locked library with its recovery words, and have the keychain
 /// keep its key from now on. `note`: why the keychain could not, when it
-/// could not — the words will be asked for again at the next start.
+/// could not, the words will be asked for again at the next start.
 pub fn unlock_library(
     path: &Path,
     words: &str,
@@ -378,7 +378,7 @@ mod tests {
         assert!(!bytes_of(&db).windows(10).any(|w| w == b"secret-1.j"));
         assert_eq!(kind(&db).unwrap(), Kind::Encrypted);
 
-        // A backup, taken now — the database alone, no key id beside it.
+        // A backup, taken now: the database alone, no key id beside it.
         let backup = dir.path().join("backup.db");
         std::fs::copy(&db, &backup).unwrap();
 

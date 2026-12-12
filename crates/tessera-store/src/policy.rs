@@ -1,4 +1,4 @@
-//! SQLite implementation of [`PolicyStore`] — agent grants and the audit log.
+//! SQLite implementation of [`PolicyStore`]: agent grants and the audit log.
 
 use rusqlite::{params, OptionalExtension};
 use tessera_core::{AgentSummary, AuditEntry, Error, Grant, PolicyStore, Result, Timestamp};
@@ -188,7 +188,7 @@ fn map_audit(row: &rusqlite::Row) -> rusqlite::Result<AuditEntry> {
     })
 }
 
-/// Each agent's own sign-in for MCP over HTTP — kept as a hash of its
+/// Each agent's own sign-in for MCP over HTTP: kept as a hash of its
 /// token, never the token (migration 0033).
 impl SqliteStore {
     /// Give `agent` a sign-in: the hash of its new token, replacing any

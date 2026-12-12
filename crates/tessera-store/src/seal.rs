@@ -1,17 +1,17 @@
 //! Face templates sealed at rest (Design Law 7).
 //!
 //! A face template is the one thing in the library that is a biometric
-//! identifier. Each is sealed — XChaCha20-Poly1305, a fresh random nonce
-//! per template, bound to its photo — under a key the library never
+//! identifier. Each is sealed (XChaCha20-Poly1305, a fresh random nonce
+//! per template, bound to its photo) under a key the library never
 //! writes to its own folder: the daemon keeps it in the system keychain.
 //! A copy of the database, wherever it ends up (a backup, a sync folder,
 //! a disk sold on), holds templates nobody can read; and turning faces off
 //! destroys the key first, so every such copy is unreadable from then on.
 //!
 //! What is sealed is the template alone. Where a face is, whose it is and
-//! what the owner said of it stay readable to the library — they are what
+//! what the owner said of it stay readable to the library (they are what
 //! shares by person, the People screen and carrying people across a new
-//! detector work from — and no template is needed for any of it. Only the
+//! detector work from), and no template is needed for any of it. Only the
 //! face pass needs templates, to tell people apart, so only the face pass
 //! needs the key.
 //!
@@ -113,7 +113,7 @@ pub(crate) fn seal(key: &FaceKey, photo: i64, plain: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Open one sealed template of `photo`. Fails — never guesses — when the
+/// Open one sealed template of `photo`. Fails (never guesses) when the
 /// key is not the one it was sealed under, or the blob is not a template.
 pub(crate) fn open(key: &FaceKey, photo: i64, blob: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let refused =

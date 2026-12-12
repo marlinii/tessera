@@ -57,7 +57,7 @@ fn empty_scan_still_completes() {
     let p = store.insert_photo(&photo(2, "/x/plain.jpg")).unwrap();
 
     store.put_ocr(p, 1, &[]).unwrap();
-    // "Looked, nothing there" is recorded — the photo is not re-scanned.
+    // "Looked, nothing there" is recorded: the photo is not re-scanned.
     assert!(store.photos_needing_ocr(1, 10).unwrap().is_empty());
     assert!(store.ocr_for(p).unwrap().is_empty());
     assert_eq!(store.photos_with_text().unwrap(), 0);

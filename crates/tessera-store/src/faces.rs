@@ -1,4 +1,4 @@
-//! SQLite implementation of [`FaceStore`] — local-only face rows,
+//! SQLite implementation of [`FaceStore`]: local-only face rows,
 //! anonymous clusters, and person labels (Design Law 7).
 
 use rusqlite::{params, OptionalExtension};
@@ -41,7 +41,7 @@ const CONSENT_VERSION: &str = "faces_consent_version";
 const CONSENT_AT: &str = "faces_consent_at";
 /// When the owner turned faces off: faces are on unless this is set.
 const FACES_OFF: &str = "faces_off_at";
-/// Where the owner lives — not face data, so it outlives turning faces off.
+/// Where the owner lives, not face data, so it outlives turning faces off.
 const REGION: &str = "owner_region";
 /// The owner's statement that consent is theirs to get, where the law
 /// needs it.
@@ -181,9 +181,9 @@ impl FaceStore for SqliteStore {
             }
             .map_err(Error::storage)?;
         }
-        // Not found again: kept, earlier, with no template — a template
-        // from another detector, or another reading of the file, is not
-        // this scan's.
+        // Not found again: kept as an earlier face with no template, since
+        // a template from another detector, or from another reading of the
+        // file, does not belong to this scan.
         for (i, (id, bounds)) in shaped.iter().enumerate() {
             if matched[i] {
                 continue;
@@ -231,7 +231,7 @@ impl FaceStore for SqliteStore {
         // A photo in a vault never enters the face layer, whether or not
         // that vault is open (Design Law 6 and 7): clusters are cross-photo,
         // so a face embedded while a vault was unlocked would still be in its
-        // cluster after it was sealed — membership outliving the lock.
+        // cluster after it was sealed, membership outliving the lock.
         let mut stmt = conn
             .prepare(
                 "SELECT p.id FROM photo p
@@ -1063,7 +1063,7 @@ impl FaceStore for SqliteStore {
                 tx.execute("DELETE FROM library_meta WHERE key = ?1", [key])
                     .map_err(Error::storage)?;
             }
-            // Off until the owner turns them on again — in the same
+            // Off until the owner turns them on again: in the same
             // transaction, so faces never come back on by themselves.
             tx.execute(
                 "INSERT OR REPLACE INTO library_meta (key, value) VALUES (?1, ?2)",
@@ -1176,7 +1176,7 @@ fn meta(conn: &rusqlite::Connection, key: &str) -> Result<Option<String>> {
     .map_err(Error::storage)
 }
 
-/// Templates sealed at rest — the key's comings and goings (see `seal`).
+/// Templates sealed at rest: the key's comings and goings (see `seal`).
 impl SqliteStore {
     /// A face-layer note the daemon keeps in the library (`library_meta`).
     pub fn meta(&self, key: &str) -> Result<Option<String>> {
@@ -1231,7 +1231,7 @@ impl SqliteStore {
     ///
     /// A library whose templates are sealed checks that this key opens
     /// them, and refuses it if not. One whose templates are not yet sealed
-    /// — from before sealing — has every template sealed under it now, in
+    /// (from before sealing) has every template sealed under it now, in
     /// one transaction, and then the database rewritten so the templates
     /// as they were are not left behind in it. Returns how many were
     /// sealed now.
@@ -1297,8 +1297,8 @@ impl SqliteStore {
         self.set_face_key(None);
     }
 
-    /// The key is gone — taken out of the keychain, or a keychain that
-    /// lost it — so no template can be read again. What the owner made of
+    /// The key is gone (taken out of the keychain, or a keychain that
+    /// lost it), so no template can be read again. What the owner made of
     /// the faces does not need one and stays: every face they shaped keeps
     /// its person, waiting as an *earlier* face to be found again, exactly
     /// as a new detector would find it; the rest go, and every photo is due
@@ -1323,9 +1323,9 @@ impl SqliteStore {
 }
 
 /// Rewrite the database after faces were turned off, so the templates,
-/// boxes and names it deleted are not left behind in it — in the free pages
+/// boxes and names it deleted are not left behind in it (in the free pages
 /// a delete leaves, in the space a row update leaves inside a page, or in
-/// the write-ahead log — where a tool reading the file could still find
+/// the write-ahead log) where a tool reading the file could still find
 /// them. `VACUUM` builds the database afresh from what remains; a
 /// truncating checkpoint folds that into the file and empties the log.
 ///

@@ -1,5 +1,5 @@
 //! Share scopes (spec §9.2): which photos a scope selects, as storage sees
-//! it. What is held back from sharing at all — vaulted, sensitive — is the
+//! it. What is held back from sharing at all (vaulted, sensitive) is the
 //! policy's to remove, and is tested there.
 
 use tessera_core::{
@@ -59,7 +59,7 @@ struct Library {
     c: PhotoId,
     /// Not in the album, no place, no time, under /jobs/42.
     d: PhotoId,
-    /// Under /jobs/4 — a folder whose name is a prefix of the other's.
+    /// Under /jobs/4: a folder whose name is a prefix of the other's.
     e: PhotoId,
 }
 
@@ -361,7 +361,7 @@ fn a_share_keeps_its_name_scope_and_landing() {
 
 use tessera_core::{FaceId, FaceStore, NewFace};
 
-/// Faces for `photo`, one per cluster given — embeddings are irrelevant
+/// Faces for `photo`, one per cluster given: embeddings are irrelevant
 /// here, so each face's vector is its cluster number.
 fn faces(store: &SqliteStore, photo: PhotoId, clusters: &[i64]) -> Vec<FaceId> {
     let new: Vec<NewFace> = clusters
@@ -544,7 +544,7 @@ fn when_the_faces_go_a_person_share_takes_nobody_in_and_leaves_everything_out() 
         "nothing can say who is in what, so nothing goes"
     );
 
-    // Faces on again, and the same cluster numbers handed out again — to
+    // Faces on again, and the same cluster numbers handed out again: to
     // different people. The old keys never come back, so the shares cannot
     // come to show a stranger.
     faces(store, lib.kid, &[1]);

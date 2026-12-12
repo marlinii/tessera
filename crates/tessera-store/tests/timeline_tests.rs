@@ -1,6 +1,6 @@
 //! The timeline: what the owner sees when they open the app.
 //!
-//! Two properties matter more than they sound. It must start at *now* —
+//! Two properties matter more than they sound. It must start at *now*:
 //! a library bigger than one page that shows its oldest photos is showing the
 //! wrong end of someone's life. And it must show photos with no capture date:
 //! scans, screenshots, downloads and anything whose EXIF was stripped are

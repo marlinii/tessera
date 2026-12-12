@@ -1,4 +1,4 @@
-//! SQLite implementation of [`InsightStore`] — the "you" dashboard (§10.6).
+//! SQLite implementation of [`InsightStore`]: the "you" dashboard (§10.6).
 
 use std::collections::HashMap;
 
@@ -22,8 +22,8 @@ fn rows<T>(
         .map_err(Error::storage)
 }
 
-/// An EXIF string as the reader prints it — `"Canon"`, sometimes padded or
-/// with an empty second value — as a name a person would write.
+/// An EXIF string as the reader prints it (`"Canon"`, sometimes padded or
+/// with an empty second value), cleaned into a name a person would write.
 fn clean(raw: &str) -> String {
     let s: String = raw.chars().filter(|c| *c != '"').collect();
     s.trim().trim_end_matches(',').trim().to_string()
@@ -141,7 +141,7 @@ impl InsightStore for SqliteStore {
             },
         )?;
 
-        // Grouped on the raw strings, then merged once they are cleaned —
+        // Grouped on the raw strings, then merged once they are cleaned:
         // the same camera is written `"iPhone 13"` and `iPhone 13 ` by
         // different apps.
         let raw = rows(

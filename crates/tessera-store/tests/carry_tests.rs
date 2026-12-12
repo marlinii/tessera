@@ -1,6 +1,6 @@
 //! People carried across a re-detection (spec §6 Pass 2, Design Laws 7 and
 //! 10): a new detector, or a new decoder, finds every face again, and what
-//! the owner made of the faces — names, keys, confirmations, "not them" —
+//! the owner made of the faces (names, keys, confirmations, "not them")
 //! lands on the faces found in the same places. Shares by person hold the
 //! same photos before, during and after.
 
@@ -182,7 +182,7 @@ fn a_new_detector_keeps_who_the_owner_named_and_confirmed() {
     // A new detector: everything is found again.
     assert_eq!(s.adopt_provider(Pass::Faces, "detector-b").unwrap(), 4);
 
-    // What the detector alone made — the stranger — goes; what the owner
+    // What the detector alone made (the stranger) goes; what the owner
     // shaped waits, without a template, in its cluster.
     assert!(s.faces_for(l.d).unwrap().is_empty());
     assert_eq!(s.faces_for(l.a).unwrap().len(), 1);
@@ -194,7 +194,7 @@ fn a_new_detector_keeps_who_the_owner_named_and_confirmed() {
     assert_eq!(key_of(s, 1), l.mom);
     assert_eq!(key_of(s, 2), l.dad);
     assert_eq!(s.corrections_for("face:").unwrap().len(), 1);
-    // Every photo is due again — those with faces waiting first — and no
+    // Every photo is due again (those with faces waiting first), and no
     // fresh cluster can take a number someone holds.
     assert_eq!(
         s.photos_needing_faces(1, 10).unwrap(),
@@ -338,7 +338,7 @@ fn a_rescan_by_the_same_detector_keeps_its_people_too() {
 #[test]
 fn a_new_cluster_never_takes_a_held_number() {
     // Every face of Dad's waits to be found again; a face nobody has seen
-    // asks for a fresh cluster — and must not be given Dad's.
+    // asks for a fresh cluster, and must not be given Dad's.
     let l = library();
     let s = &l.store;
     s.adopt_provider(Pass::Faces, "detector-b").unwrap();
