@@ -1,8 +1,8 @@
 //! The owner's side of sharing (spec §9.2–§9.3), over HTTP.
 //!
 //! Two directions, one screen. **Outgoing:** invite a hub, pair with one,
-//! share a scope of photos — albums, places, dates, tags, folders, less
-//! exclusions — with a peer on three dials, take it back, read what each
+//! share a scope of photos (albums, places, dates, tags, folders, less
+//! exclusions) with a peer on three dials, take it back, read what each
 //! peer asked for. **Incoming:** see what a peer shares with this library,
 //! look through it, and add a photo to it when the share allows.
 //!
@@ -11,7 +11,7 @@
 //! refusal comes back in their words, as a 403.
 //!
 //! **When the other hub is offline,** incoming answers come from what it
-//! last left on its relay, collected into this library's mirror — marked
+//! last left on its relay, collected into this library's mirror: marked
 //! `offline` with when it was collected, so the screen never passes an old
 //! answer off as a live one. A contribution is left in its inbox instead,
 //! and marked `queued`.
@@ -176,8 +176,8 @@ pub(crate) async fn peer(st: &AppState, id: i64) -> ApiResult<Peer> {
 /// For a scope that names people, what the owner should be told beside the
 /// count: who each person is now (or that they are no longer known), how
 /// many photos of them wait for the owner to confirm, and how many photos
-/// the people it leaves out hold back — those showing them, and those not
-/// yet checked for faces. `now` is what the scope holds. Nothing for a
+/// the people it leaves out hold back (those showing them, and those not
+/// yet checked for faces). `now` is what the scope holds. Nothing for a
 /// scope that names nobody; never for a peer.
 fn people_note(
     store: &tessera_store::SqliteStore,
@@ -261,7 +261,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                 keep,
             ));
         }
-        // Whose each hub is — face-layer data, kept on this computer and
+        // Whose each hub is: face-layer data, kept on this computer and
         // shown only while faces are on (Design Law 7).
         let people = if tessera_core::faces_on(store.as_ref())? {
             Some((store.peer_anchors()?, store.named_people()?))
@@ -379,7 +379,7 @@ async fn faces_on(st: &AppState) -> ApiResult<()> {
     }
 }
 
-/// Say whose a paired hub is — someone named in the photos, or no one.
+/// Say whose a paired hub is: someone named in the photos, or no one.
 /// Kept here, never sent to that hub or any other, never told to an agent.
 async fn anchor_peer(
     State(st): State<AppState>,
@@ -468,7 +468,7 @@ async fn invite(
 struct CodeRequest {
     /// The invite the words hand over: one this hub just made.
     invite: String,
-    /// Minutes the words stay good — no longer than the invite.
+    /// Minutes the words stay good: no longer than the invite.
     minutes: Option<u64>,
 }
 
@@ -531,8 +531,8 @@ async fn qr_make(Json(req): Json<QrRequest>) -> ApiResult<Response> {
 /// The largest picture read for a QR code, each way.
 const QR_MAX_SIDE: u32 = 4096;
 
-/// The text of the QR code in a picture — a camera frame, or a photo of a
-/// screen — read here, so the picture goes nowhere.
+/// The text of the QR code in a picture (a camera frame, or a photo of a
+/// screen) read here, so the picture goes nowhere.
 async fn qr_read(body: axum::body::Bytes) -> ApiResult<Json<Value>> {
     let text = tokio::task::spawn_blocking(move || -> Result<Option<String>, String> {
         let mut reader = image::ImageReader::new(std::io::Cursor::new(&body[..]))
@@ -676,7 +676,7 @@ async fn edit_scope(
 }
 
 /// What a scope would share right now, before it is granted: how many
-/// photos — after everything held back from sharing is taken out — a few of
+/// photos (after everything held back from sharing is taken out), a few of
 /// them to look at, and the name the peer would see if the owner gives none.
 async fn preview(
     State(st): State<AppState>,
@@ -703,7 +703,7 @@ async fn preview(
         "sample": sample,
         "name": name,
         "people": people,
-        // Sensitive photos it takes in and holds back — the owner's to
+        // Sensitive photos it takes in and holds back: the owner's to
         // send anyway, one by one (spec §9.1).
         "sensitive_held": held.iter().map(|p| p.id.0).collect::<Vec<_>>(),
         // Against the share it would replace, when it would.
@@ -727,7 +727,7 @@ struct AgentsRequest {
     allowed: bool,
 }
 
-/// Let a share's peer's agents search it, or stop them — in place, since it
+/// Let a share's peer's agents search it, or stop them: in place, since it
 /// changes who on their side may ask, not what is shared. Takes effect with
 /// the next question: nothing about it is on the relay, which agents are
 /// never answered from.
@@ -783,7 +783,7 @@ struct RoleRequest {
     role: Role,
 }
 
-/// Change what a space's member may do — view, add, or add and take out.
+/// Change what a space's member may do: view, add, or add and take out.
 async fn set_role(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -876,7 +876,7 @@ fn open_space_of(
 }
 
 /// What a space's members see, for its owner: the album, and in a space of
-/// someone the photos confirmed to show them, less what was taken out — and
+/// someone the photos confirmed to show them, less what was taken out, and
 /// nothing a vault or the sensitive tier holds back from every share.
 async fn space_photos(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let store = st.store.clone();
@@ -983,8 +983,8 @@ struct KeepOffline {
     keep: bool,
 }
 
-/// Keep a peer's share here to look through offline — its originals
-/// collected ahead from the peer's relay, not only when one is opened — or
+/// Keep a peer's share here to look through offline (its originals
+/// collected ahead from the peer's relay, not only when one is opened), or
 /// stop, which takes away the originals only it kept.
 async fn keep_offline(
     State(st): State<AppState>,
@@ -1002,7 +1002,7 @@ async fn keep_offline(
     let mirror = hub.mirror();
     mirror.keep_originals(&peer, share, req.keep)?;
     if req.keep {
-        // Collected at the next turn — asked for now.
+        // Collected at the next turn: asked for now.
         st.relay.nudge();
     }
     Ok(Json(
@@ -1084,7 +1084,7 @@ struct PhotoQuery {
     size: Option<Size>,
 }
 
-/// A photo from a peer's share, streamed through — never stored here, unless
+/// A photo from a peer's share, streamed through and never stored here, unless
 /// it came from the peer's relay, when it is kept in the mirror with the
 /// rest of what was collected.
 async fn remote_photo(
@@ -1129,7 +1129,7 @@ struct Removal {
 }
 
 /// Take a photo out of a peer's space. When the owner is away the request
-/// waits in their inbox, and their hub decides it — by its rules then —
+/// waits in their inbox, and their hub decides it (by its rules then)
 /// when it is next online.
 async fn remote_remove(
     State(st): State<AppState>,
@@ -1186,8 +1186,8 @@ async fn contribute(
     let hub = hub(&st)?;
     match hub.contribute(&peer, share, &name, &bytes).await {
         Ok(hash) => Ok(Json(json!({ "photo": hash, "queued": false }))),
-        // The owner is away: leave it in their inbox, for them to import —
-        // under their rules — when they are next online.
+        // The owner is away: leave it in their inbox, for them to import
+        // (under their rules) when they are next online.
         Err(e) if offline(&e) && peer.relay_hint.is_some() => {
             let hash = hub.queue_contribution(&peer, share, &name, &bytes).await?;
             Ok(Json(json!({ "photo": hash, "queued": true })))

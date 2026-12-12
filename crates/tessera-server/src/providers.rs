@@ -3,7 +3,7 @@
 //! Tessera has no AI of its own: each capability is done by a brain the
 //! owner added, or not at all. At startup the daemon says which, so a
 //! library that shows no text is understood as one with no brain reading
-//! text — not one whose photos have none. And each pass adopts its
+//! text, not one whose photos have none. And each pass adopts its
 //! provider, which makes the library redo work a different one produced,
 //! so a better brain actually re-reads the library instead of trusting
 //! markers left by the last.

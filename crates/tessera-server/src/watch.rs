@@ -2,7 +2,7 @@
 //!
 //! A hub that only changes when you ask it to is a script with a user
 //! interface. The daemon watches the folders the owner pointed it at, and a
-//! photo that lands on disk becomes part of the library on its own —
+//! photo that lands on disk becomes part of the library on its own:
 //! ingested, enriched, and on screen without anyone typing a path.
 //!
 //! Three behaviors are worth stating because they are choices, not defaults:
@@ -157,7 +157,7 @@ fn handle(state: &AppState, paths: Vec<PathBuf>) {
 
     // Arrivals before departures. A move shows up as both halves in one
     // batch, and handling the departure first would announce the photo
-    // missing a moment before announcing it moved — a true end state reached
+    // missing a moment before announcing it moved: a true end state reached
     // through a false one, which is exactly what an owner watching the screen
     // would not forgive.
     let (present, gone): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.exists());
@@ -197,7 +197,7 @@ fn handle(state: &AppState, paths: Vec<PathBuf>) {
                 }
             }
         } else if let Ok(Some(photo)) = state.store.find_by_path(&path.to_string_lossy()) {
-            // Gone from disk. The row stays — an unplugged drive and a
+            // Gone from disk. The row stays: an unplugged drive and a
             // deletion look the same from here, and only one of them means
             // the owner wanted this photo gone.
             if photo.status != PhotoStatus::Missing

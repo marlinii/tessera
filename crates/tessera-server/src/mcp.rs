@@ -3,7 +3,7 @@
 //!
 //! One endpoint, `/mcp`, per the MCP streamable-HTTP transport:
 //! - `POST` carries a JSON-RPC message (or a batch) and returns the response
-//!   as JSON — or `202 Accepted` with no body when the message was only a
+//!   as JSON, or `202 Accepted` with no body when the message was only a
 //!   notification.
 //! - `GET` opens a Server-Sent Events stream for server→client MCP messages.
 //!   It carries only keep-alives so far: nothing in the protocol currently
@@ -12,13 +12,13 @@
 //!
 //! Presentation (spec §8.3) travels the other stream: a tool's view becomes a
 //! `Present` event on `/api/events`, where the GUIs already listen. That keeps
-//! the agent's channel and the owner's screen separate — the agent asks, and
+//! the agent's channel and the owner's screen separate: the agent asks, and
 //! whether a human is watching is answered by whether a GUI is subscribed.
 //!
 //! `initialize` mints a session id returned in `Mcp-Session-Id`; later
 //! requests echo it, and an unknown id gets `404` so the client re-initializes.
 //! The agent identity that keys grants and the audit log comes from the
-//! `X-Tessera-Agent` header at initialize time — so an HTTP harness is the
+//! `X-Tessera-Agent` header at initialize time, so an HTTP harness is the
 //! same first-class, separately-permissioned agent a stdio harness is.
 //!
 //! **Reachability is not authority.** The daemon binds loopback, and every
@@ -52,7 +52,7 @@ use crate::state::AppState;
 /// `Present` events on the live stream, and every connected GUI follows.
 ///
 /// "Attached" means a GUI is actually listening. `broadcast::Sender::send`
-/// reports the number of live receivers, which is exactly that question — so
+/// reports the number of live receivers, which is exactly that question, so
 /// a tool can tell the agent whether its view landed in front of a human or
 /// went nowhere.
 struct Screen {
@@ -229,7 +229,7 @@ impl tessera_mcp::Federation for PeerDesk {
 }
 
 /// The paired hubs, from this library alone: what it shares with each and
-/// the spaces each is in. Live shares only — a revoked one gives nothing.
+/// the spaces each is in. Live shares only: a revoked one gives nothing.
 /// Never a share's scope: an agent learns a share's name and dials, which
 /// is what the peer sees too, not what it was drawn from.
 fn hub_directory(store: &SqliteStore) -> tessera_core::Result<Value> {
@@ -326,7 +326,7 @@ impl McpSessions {
         id
     }
 
-    /// Look up a session, refreshing its liveness. `None` if it is unknown —
+    /// Look up a session, refreshing its liveness. `None` if it is unknown:
     /// the signal that tells a client to re-`initialize`.
     pub fn touch(&self, id: &str) -> Option<McpSession> {
         let mut map = self.lock();
@@ -360,8 +360,8 @@ impl McpSessions {
 ///
 /// Drawn from the OS entropy pool where there is one. The fallback is only
 /// reached on a platform without `/dev/urandom`, and the id is an identifier
-/// rather than a credential — a local process needs no session to talk to a
-/// loopback daemon — so a weaker id there costs nothing an attacker didn't
+/// rather than a credential (a local process needs no session to talk to a
+/// loopback daemon), so a weaker id there costs nothing an attacker didn't
 /// already have.
 fn new_session_id() -> String {
     // Bounded read: `/dev/urandom` is a character device that never reaches
@@ -390,12 +390,12 @@ fn hex(bytes: &[u8]) -> String {
 ///
 /// A browser attaches `Origin` to cross-site requests, so this is what stops
 /// a page on the open web from driving the daemon through the owner's own
-/// machine. Requests with no `Origin` — agent harnesses, `curl`, the Tauri
-/// shell on some platforms — are ordinary local clients and pass through.
+/// machine. Requests with no `Origin` (agent harnesses, `curl`, the Tauri
+/// shell on some platforms) are ordinary local clients and pass through.
 ///
 /// `Host` closes the other way in: DNS rebinding. A page at a name its
 /// owner points at 127.0.0.1 is *same-origin* with the daemon as far as the
-/// browser knows, and a same-origin `GET` carries no `Origin` at all — so
+/// browser knows, and a same-origin `GET` carries no `Origin` at all, so
 /// without this it could read the People screen's names and face crops.
 /// Every browser request names the host it was sent to, and a page served
 /// from somewhere else names that somewhere else.
@@ -442,8 +442,8 @@ fn is_local_origin(origin: &str) -> bool {
     matches!(scheme, "http" | "https" | "tauri") && is_local_authority(rest)
 }
 
-/// `host[:port]`, where the host is loopback — `localhost`, the Tauri
-/// shell's `tauri.localhost`, `::1` in brackets, or `127.x.x.x` — and the
+/// `host[:port]`, where the host is loopback (`localhost`, the Tauri
+/// shell's `tauri.localhost`, `::1` in brackets, or `127.x.x.x`), and the
 /// port, when there is one, is a number. Anything else, refused.
 fn is_local_authority(authority: &str) -> bool {
     let (host, port) = if let Some(v6) = authority.strip_prefix('[') {
@@ -498,7 +498,7 @@ impl IntoResponse for StaleSession {
 ///
 /// Signed in with an agent's own token, it is that agent and no other: a
 /// name in the header that is not the token's, or a session opened by
-/// another agent, is refused — so no harness borrows the grants the owner
+/// another agent, is refused, so no harness borrows the grants the owner
 /// gave someone else (the face tools above all).
 fn agent_of(
     headers: &HeaderMap,
@@ -552,7 +552,7 @@ fn is_initialize(message: &Value) -> bool {
     }
 }
 
-/// `POST /mcp` — one JSON-RPC message (or batch) in, its response out.
+/// `POST /mcp`: one JSON-RPC message (or batch) in, its response out.
 pub async fn post(
     State(st): State<AppState>,
     signed_in: Option<axum::Extension<crate::login::SignedInAs>>,
@@ -627,7 +627,7 @@ pub async fn post(
     out
 }
 
-/// `GET /mcp` — the server→client SSE stream.
+/// `GET /mcp`: the server→client SSE stream.
 pub async fn stream(
     State(st): State<AppState>,
     signed_in: Option<axum::Extension<crate::login::SignedInAs>>,
@@ -637,7 +637,7 @@ pub async fn stream(
     if let Err(refused) = agent_of(&headers, &st, signed_in.as_deref()) {
         return *refused;
     }
-    // Nothing is pushed yet — the stream exists so clients that require it
+    // Nothing is pushed yet: the stream exists so clients that require it
     // connect cleanly, and it is the channel presentation tools will use.
     let empty = tokio_stream::pending::<Result<Event, Infallible>>();
     Sse::new(empty)
@@ -645,7 +645,7 @@ pub async fn stream(
         .into_response()
 }
 
-/// `DELETE /mcp` — end a session.
+/// `DELETE /mcp`: end a session.
 pub async fn end_session(
     State(st): State<AppState>,
     signed_in: Option<axum::Extension<crate::login::SignedInAs>>,
@@ -673,7 +673,7 @@ pub async fn end_session(
     }
 }
 
-/// `GET /api/mcp/sessions` — who is connected right now (owner control,
+/// `GET /api/mcp/sessions`: who is connected right now (owner control,
 /// spec §8.7). Session ids are not returned: the owner needs to see agents,
 /// and an id in a log is a handle someone else could reuse.
 pub async fn list_sessions(State(st): State<AppState>) -> Json<Value> {

@@ -129,7 +129,7 @@ async fn a_connection_from_this_account_is_let_in_and_an_untraced_one_is_not() {
     assert!(login.same_user(), "this computer can trace connections");
     let router = app(state(login));
 
-    // With no trace of who connected, refused — even signed in.
+    // With no trace of who connected, refused, even signed in.
     let resp = router
         .clone()
         .oneshot(
@@ -252,7 +252,7 @@ async fn an_agent_signed_in_as_itself_cannot_borrow_another_agents_grants() {
     // Calling itself `trusted` gets `reader` nothing but a refusal.
     let (status, _, _) = send(mcp(&reader, Some("trusted"), None, init.clone())).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
-    // As itself, it is `reader` — and `reader` was not let see people.
+    // As itself, it is `reader`, and `reader` was not let see people.
     let (status, headers, _) = send(mcp(&reader, None, None, init.clone())).await;
     assert_eq!(status, StatusCode::OK);
     let reader_session = headers["mcp-session-id"].to_str().unwrap().to_string();

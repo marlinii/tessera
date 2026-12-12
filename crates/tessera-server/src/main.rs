@@ -1,4 +1,4 @@
-//! The Tessera daemon binary — the whole application in one process.
+//! The Tessera daemon binary: the whole application in one process.
 //!
 //! Usage: `tessera-server [db-path] [listen-addr] [--ui <dir> | --no-ui]`
 //! Defaults: `tessera.db` in the library folder (`$TESSERA_DATA`, else
@@ -98,7 +98,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // No AI is loaded here, and nothing is fetched: each capability is done
     // by a brain the owner added, read from the library below
-    // (`brains::apply`) — a service at once, a local model from disk in the
+    // (`brains::apply`): a service at once, a local model from disk in the
     // background.
     let encrypted = store.encrypted();
     let thumbs = ThumbnailCache::new(thumb_dir, 384).with_key(store.file_key());
@@ -113,13 +113,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = state
         // Service brains' API keys live in the system keychain.
         .with_secrets(tessera_server::keychain::configured_brains())
-        // Face templates are sealed under a key kept in the system keychain —
-        // or the key file the owner named — never in the library (Design Law 7).
+        // Face templates are sealed under a key kept in the system keychain
+        // (or the key file the owner named), never in the library (Design Law 7).
         .with_face_keyring(tessera_server::keychain::configured_faces())
         .with_library(encrypted.then(|| library_keys.place()), library_note);
 
-    // Photos the library keeps itself — from peers, from screenshots, from
-    // the workshop — are sealed in an encrypted library. Those written
+    // Photos the library keeps itself (from peers, from screenshots, from
+    // the workshop) are sealed in an encrypted library. Those written
     // before are sealed now, before anything else reads them: a photo is
     // moved while no pass is looking at it.
     match tessera_server::held::seal_earlier(&state.store, &library_root) {
@@ -142,7 +142,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     // What was deleted goes from the write-ahead log too, every few
-    // minutes — not only from the database (secure delete does that).
+    // minutes, not only from the database (secure delete does that).
     {
         let store = state.store.clone();
         tokio::spawn(async move {
@@ -166,11 +166,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = state.with_login(login);
 
     // The real face detector, when this build has one. It loads at every
-    // start unless the owner turned faces off (Design Law 7) — in the
+    // start unless the owner turned faces off (Design Law 7): in the
     // background, so the first start's model download holds nothing up.
 
     // When the decoder changes, everything derived from pixels was computed
-    // from the wrong pixels — a format it could not read before, or photos it
+    // from the wrong pixels: a format it could not read before, or photos it
     // was reading sideways. Redo the derived layers; originals and anything a
     // person decided are untouched, and nothing is re-imported.
     {
@@ -312,7 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Look for a built GUI: beside the binary first (how a release is laid out),
 /// then in the source tree (how a developer runs it). Returning `None` is
-/// fine — the daemon is perfectly useful as an API, and says so.
+/// fine: the daemon is perfectly useful as an API, and says so.
 fn find_ui() -> Option<std::path::PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {

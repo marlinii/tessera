@@ -1,6 +1,6 @@
 //! Surfacing on the owner's screen (spec §10.4): what the library thinks
 //! is worth gathering, and the owner's one-tap answer. The face layer is
-//! the owner's own, so their screen reads it — while faces are on by their
+//! the owner's own, so their screen reads it, while faces are on by their
 //! agreement to the consent as it reads now; an agent's does only when the
 //! owner also granted it people (see `tessera-mcp`).
 

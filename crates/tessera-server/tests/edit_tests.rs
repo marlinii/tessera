@@ -106,7 +106,7 @@ async fn an_agent_drafts_the_owner_keeps_and_the_original_is_untouched() {
     let (lib, photo, path) = library();
     let original = std::fs::read(&path).unwrap();
 
-    // The agent composes — nothing is saved, and it says so.
+    // The agent composes: nothing is saved, and it says so.
     let (err, draft) = tool(
         &lib,
         "claude",
@@ -123,7 +123,7 @@ async fn an_agent_drafts_the_owner_keeps_and_the_original_is_untouched() {
     let token = draft["token"].as_str().unwrap().to_string();
     assert_eq!(lib.store.count().unwrap(), 1, "drafting added no photo");
 
-    // "bigger, lower" — iterating costs nothing and keeps nothing.
+    // "bigger, lower": iterating costs nothing and keeps nothing.
     let (err, smaller) = tool(
         &lib,
         "claude",
@@ -156,7 +156,7 @@ async fn an_agent_drafts_the_owner_keeps_and_the_original_is_untouched() {
         "a PNG source drafts losslessly"
     );
 
-    // The owner keeps it — the human half of draft-and-confirm.
+    // The owner keeps it: the human half of draft-and-confirm.
     let resp = lib
         .router
         .clone()
@@ -234,7 +234,7 @@ async fn committing_is_denied_until_the_owner_grants_it() {
     );
     assert_eq!(lib.store.count().unwrap(), 1, "nothing was written");
 
-    // Once the owner grants it, the same agent can keep an edit — and the
+    // Once the owner grants it, the same agent can keep an edit, and the
     // library records that this agent, not the owner, made it.
     lib.store.set_grant("scraper", "commit_edit", true).unwrap();
     let (err, kept) = tool(&lib, "scraper", "commit_edit", json!({ "token": token })).await;

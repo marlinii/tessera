@@ -1,5 +1,5 @@
 //! Security, as the owner sees it: whether the library is encrypted, where
-//! its key is kept, and its recovery words — shown to the owner's own
+//! its key is kept, and its recovery words, shown to the owner's own
 //! screen only (an agent's sign-in reaches `/mcp` alone), and confirmed
 //! written down by typing three of them back.
 

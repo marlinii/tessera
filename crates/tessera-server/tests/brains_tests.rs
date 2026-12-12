@@ -1,7 +1,7 @@
 //! Brains through the owner's API: a library starts with no AI; a brain on
 //! this computer works through everything; a brain off this computer waits
 //! for the warning, is given only what was ticked, and every photo it is
-//! given is recorded — including one that answers on `localhost` and runs
+//! given is recorded, including one that answers on `localhost` and runs
 //! somewhere else.
 
 use std::net::SocketAddr;
@@ -86,7 +86,7 @@ async fn completions(State(asked): State<Asked>, Json(body): Json<Value>) -> Jso
     }))
 }
 
-/// The models a key may use — to a caller with the right key.
+/// The models a key may use: to a caller with the right key.
 async fn models(headers: axum::http::HeaderMap) -> (StatusCode, Json<Value>) {
     if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer the-right-key") {
         return (
@@ -100,7 +100,7 @@ async fn models(headers: axum::http::HeaderMap) -> (StatusCode, Json<Value>) {
     )
 }
 
-/// Embeddings: the words of the input, hashed into a small space — and a
+/// Embeddings: the words of the input, hashed into a small space, and a
 /// record of what words were sent.
 async fn embeddings(State(asked): State<Asked>, Json(body): Json<Value>) -> Json<Value> {
     let text = body["input"].as_str().unwrap_or_default().to_string();
@@ -384,7 +384,7 @@ async fn a_brain_off_this_computer_waits_for_the_warning_and_takes_only_what_was
     let vault = l.state.store.create_vault("Private").unwrap();
     l.state.store.put_in_vault(vaulted, Some(vault)).unwrap();
 
-    // On localhost — and run by Ollama on its own servers.
+    // On localhost, and run by Ollama on its own servers.
     let (_, brain) = call(
         &l,
         "POST",
@@ -418,7 +418,7 @@ async fn a_brain_off_this_computer_waits_for_the_warning_and_takes_only_what_was
         "sk-test-not-a-real-key"
     );
 
-    // Not without the warning — the server says so, whatever the screen did.
+    // Not without the warning: the server says so, whatever the screen did.
     let (status, body) = call(
         &l,
         "PUT",
@@ -492,7 +492,7 @@ async fn a_brain_off_this_computer_waits_for_the_warning_and_takes_only_what_was
         .clone();
     assert_eq!(descriptions["held_back"], 3);
 
-    // Ticked: sensitive photos, screenshots, and vaults — the open ones.
+    // Ticked: sensitive photos, screenshots, and open vaults.
     let (status, _) = call(
         &l,
         "PUT",
@@ -669,7 +669,7 @@ async fn a_service_searches_by_meaning_over_what_the_library_knows_in_words() {
     assert_eq!(found("truck%20under%20power%20lines").await, truck.0);
     assert_eq!(found("lake%20with%20pine%20trees").await, lake.0);
 
-    // What went to the service was words — never a path or a file name.
+    // What went to the service was words, never a path or a file name.
     let sent: Vec<String> = asked
         .0
         .lock()

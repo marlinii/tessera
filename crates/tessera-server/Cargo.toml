@@ -28,7 +28,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 # The face key lives in the system keychain (Design Law 7): Keychain on
 # macOS, Credential Manager on Windows, the Secret Service (GNOME Keyring,
-# KWallet) on Linux — spoken in pure Rust, so no C library is needed.
+# KWallet) on Linux, through pure Rust, so no C library is needed.
 keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 # The login token and its one-time sign-in codes.
 getrandom = "0.3"
@@ -60,7 +60,7 @@ ocr = ["tessera-ai/ocr"]
 faces = ["tessera-ai/faces"]
 # A generative Studio (spec §11): Stable Diffusion 1.5 redrawing photos in
 # painted styles. ~2.1 GB of weights, fetched the first time someone asks for
-# a painted style — not at start. Not part of `ai`: it is the one model that
+# a painted style, not at start. Not part of `ai`: it is the one model that
 # makes pictures rather than reading them, and is chosen on purpose.
 studio = ["tessera-ai/studio"]
 # Everything real: CLIP semantic search + Moondream captions + ocrs OCR.

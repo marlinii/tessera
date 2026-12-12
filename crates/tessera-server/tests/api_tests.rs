@@ -328,7 +328,7 @@ async fn semantic_search_over_scanned_photos() {
         .await
         .unwrap();
 
-    // ScanComplete means the files are in — not that they are enriched. The
+    // ScanComplete means the files are in, not that they are enriched. The
     // embed pass belongs to the scheduler now, and says when it has caught up.
     loop {
         let ev = tokio::time::timeout(Duration::from_secs(20), rx.recv())
@@ -926,8 +926,8 @@ async fn opt_in_face_pass_builds_people_after_scan() {
     assert_eq!(j["people"][0]["display_name"], "Al");
 
     // Renamed twice more, then taken back out of order. The label is always
-    // the last name still on record — never the `before` of whatever was
-    // undone — and with none left the person is anonymous again.
+    // the last name still on record (never the `before` of whatever was
+    // undone), and with none left the person is anonymous again.
     let name = |who: &'static str| {
         let router = router.clone();
         async move {
@@ -1080,7 +1080,7 @@ async fn corrections_apply_immediately_via_rebuild() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
 
-    // The correction applied immediately: BrainUpdated fired (twice — one
+    // The correction applied immediately: BrainUpdated fired (twice: one
     // per rebuild) and the event now carries the corrected title.
     let mut updates = 0;
     while updates < 2 {
@@ -1344,7 +1344,7 @@ async fn appearance_pass_scores_colors_and_classifies_screenshots() {
         .starts_with('#'));
     assert!(j["appearance"]["aesthetic"].as_f64().unwrap() > 0.0);
 
-    // Highlights rank photographs only — the screenshot never headlines.
+    // Highlights rank photographs only: the screenshot never headlines.
     let resp = router
         .clone()
         .oneshot(Request::get("/api/highlights").body(Body::empty()).unwrap())
@@ -1431,7 +1431,7 @@ async fn the_timeline_starts_at_now_and_pages_back_through_everything() {
         .collect();
     assert_eq!(ids.len(), 4);
     // A photo with no EXIF date is still a photo, and its import time puts it
-    // at the top here — the first page must not quietly omit it.
+    // at the top here: the first page must not quietly omit it.
     assert!(ids.contains(&undated.0), "undated photo missing: {ids:?}");
 
     // Walk the whole timeline through the cursors the server hands back.
@@ -1589,7 +1589,7 @@ async fn the_owner_can_see_the_things_the_library_learned_it_has_photos_of() {
     .await;
     assert_eq!(matched["entities"].as_array().unwrap().len(), 1);
 
-    // And one thing, with its photos — the view behind /asset/:id.
+    // And one thing, with its photos: the view behind /asset/:id.
     let one = body_json(
         router
             .clone()
@@ -1643,7 +1643,7 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
     for i in 0..5u8 {
         let mut p = photo(i + 1, &format!("/lib/burst_{i}.jpg"));
         p.taken_at = Some(Timestamp(base + i64::from(i) * 2_000));
-        // The third frame is the sharp one — the keeper is a measurement,
+        // The third frame is the sharp one: the keeper is a measurement,
         // not the first or last frame.
         p.quality = Some(Quality::new(if i == 2 { 0.9 } else { 0.2 }, 0.5, 1.0));
         frames.push(store.insert_photo(&p).unwrap());
@@ -1677,8 +1677,8 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
     )
     .await;
 
-    // Every frame knows how big its burst is — five, not "however many of them
-    // happen to be on this page" — and exactly one is the keeper.
+    // Every frame knows how big its burst is (five, not "however many of them
+    // happen to be on this page"), and exactly one is the keeper.
     let photos = page["photos"].as_array().unwrap();
     let in_burst: Vec<&serde_json::Value> =
         photos.iter().filter(|p| p["group"] == "burst:1").collect();
@@ -1701,7 +1701,7 @@ async fn a_burst_travels_as_one_thing_with_its_keeper_named() {
     assert!(solo["group"].is_null());
     assert!(solo.get("group_size").is_none(), "{solo}");
 
-    // And the frames a collapsed tile stands for can be asked for by name —
+    // And the frames a collapsed tile stands for can be asked for by name:
     // nothing is hidden, it is one click away.
     let group = body_json(
         router
@@ -1741,7 +1741,7 @@ async fn a_thing_says_where_and_when_it_was_last_seen() {
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let pole = store.put_entity(EntityKind::Object, "index 4471").unwrap();
 
-    // One pole, three visits, two towns — and the visits are inserted out of
+    // One pole, three visits, two towns, and the visits are inserted out of
     // order, so nothing can pass by accident of row order.
     let day = 86_400_000i64;
     let base = 1_740_787_200_000i64;
@@ -1894,7 +1894,7 @@ async fn a_correction_can_be_taken_back() {
     let id = j["corrections"][0]["id"].as_i64().unwrap();
 
     // …and takes it back. What returns is what the library read for itself,
-    // because the corrections that are left are folded from scratch — an undo
+    // because the corrections that are left are folded from scratch: an undo
     // is the sentence being withdrawn, not a second one arguing with it.
     let resp = router
         .clone()
@@ -1945,7 +1945,7 @@ async fn a_correction_can_be_taken_back() {
 /// This is the whole point of a vault, and the thing the old boolean got
 /// wrong: it hid a photo's pixels and served its facts. The timeline and
 /// search listed it by path, `/api/photos/:id` returned its location, EXIF
-/// and text in full, and only the thumbnail and the file answered 404 — so
+/// and text in full, and only the thumbnail and the file answered 404, so
 /// the grid drew a tile with a hole in it and anything that could reach the
 /// daemon could read what the library had learned about a photo the owner
 /// had put away.
@@ -2037,7 +2037,7 @@ async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
     }
 
     // Sealed: nothing anywhere mentions it, and nothing hints that anything
-    // is missing — the counts are the counts of what is there.
+    // is missing; the counts are the counts of what is there.
     let seen = sightings(&router, secret_id.0).await;
     assert!(seen.is_empty(), "a sealed vault showed through in {seen:?}");
 
@@ -2081,7 +2081,7 @@ async fn a_locked_vault_is_absent_everywhere_and_an_open_one_is_not() {
     assert!(seen.is_empty(), "locking again left {seen:?} behind");
 }
 
-/// Making, opening, filling, sharing and deleting vaults — and above all,
+/// Making, opening, filling, sharing and deleting vaults, and above all,
 /// what deleting one does to what is inside it.
 ///
 /// There is no default disposition, because the two obvious readings of
@@ -2181,8 +2181,8 @@ async fn the_owner_makes_opens_fills_and_deletes_vaults() {
     }
     assert_eq!(timeline_len(router.clone()).await, 1);
 
-    // The vault is listed while sealed — the owner has to find it to open it
-    // — and says how much it holds, which is the number they need before
+    // The vault is listed while sealed (the owner has to find it to open it),
+    // and says how much it holds, which is the number they need before
     // answering what should become of it. What it does not give up is what
     // is in it.
     let listed = body_json(get("/api/vaults".into()).await).await;
@@ -2268,7 +2268,7 @@ async fn the_owner_makes_opens_fills_and_deletes_vaults() {
     assert_eq!(timeline_len(router.clone()).await, 4);
     assert_eq!(store.count_active().unwrap(), 4);
 
-    // Forget them: out of the library altogether — and the files on disk are
+    // Forget them: out of the library altogether, and the files on disk are
     // not this library's to delete, so they are not touched.
     let scrap = body_json(post("/api/vaults".into(), r#"{"name":"Scrap"}"#.into()).await).await
         ["id"]
@@ -2294,7 +2294,7 @@ async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
 
     let store = Arc::new(SqliteStore::open_in_memory().unwrap());
     let away = store.create_vault("Private").unwrap();
-    // Four frames of one burst. The third is the sharpest — and the owner has
+    // Four frames of one burst. The third is the sharpest, and the owner has
     // put it away, which is the hard case: the frame the library would have
     // chosen is the one it is not allowed to mention.
     let base = 1_740_787_200_000i64;
@@ -2634,8 +2634,8 @@ async fn faces_are_on_without_asking_and_off_stays_off() {
         .unwrap();
     assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 
-    // The daemon starts: faces wait only to know where the owner lives —
-    // the law there decides whether they may start by themselves.
+    // The daemon starts: faces wait only to know where the owner lives,
+    // since the law there decides whether they may start by themselves.
     tessera_server::faces::resume(&state);
     let (_, j) = call(Request::get("/api/faces").body(Body::empty()).unwrap()).await;
     assert_eq!(j["paused"], "region");
@@ -2734,7 +2734,7 @@ async fn faces_are_on_without_asking_and_off_stays_off() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // And it stays off — across a restart too: nothing loads, nothing is
+    // And it stays off, across a restart too: nothing loads, nothing is
     // found in a photo added since.
     tessera_server::faces::resume(&state);
     image::RgbImage::from_pixel(8, 8, image::Rgb([200, 200, 200]))
@@ -3101,7 +3101,7 @@ async fn the_face_layer_is_guarded_at_the_door() {
         async move { router.oneshot(req).await.unwrap() }
     };
 
-    // DNS rebinding: same-origin to the browser, so no Origin header — but
+    // DNS rebinding: same-origin to the browser, so no Origin header, but
     // the Host it was sent to is not this machine.
     for uri in [
         "/api/people",
@@ -3120,7 +3120,7 @@ async fn the_face_layer_is_guarded_at_the_door() {
         assert!(!j.to_string().contains("Al"), "{j}");
     }
 
-    // From this machine, the owner's screen reads them — and nothing that
+    // From this machine, the owner's screen reads them, and nothing that
     // names people or shows a face is kept by the browser.
     let resp = send(
         Request::get("/api/people")
@@ -3185,8 +3185,8 @@ async fn the_face_layer_is_guarded_at_the_door() {
 }
 
 /// The face key across restarts: loaded from the keychain at every start;
-/// a locked keychain pauses faces, and they can still be turned off —
-/// the key then destroyed at the next start it can be; a key the keychain
+/// a locked keychain pauses faces, and they can still be turned off, with
+/// the key destroyed at the next start that can do so; a key the keychain
 /// lost loses only the templates, never the names.
 #[tokio::test]
 async fn the_face_key_lives_in_the_keychain_across_restarts() {
@@ -3291,8 +3291,8 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
         .any(|p| p.display_name.as_deref() == Some("Al")));
     drop((store, state));
 
-    // Locked at start: paused — nothing scanned, nothing written in the
-    // clear — and still deletable.
+    // Locked at start: paused (nothing scanned, nothing written in the
+    // clear), and still deletable.
     keys.unavailable.store(true, Ordering::SeqCst);
     let (store, state) = daemon(keys.clone());
     assert!(state.face_detector().is_none());
@@ -3317,7 +3317,7 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
 }
 
 /// The owner's word on a photo's tier (spec §9.1: automatic, overridable):
-/// set from their screen, on the record, undone back to what it was — and
+/// set from their screen, on the record, undone back to what it was, and
 /// never onto a vaulted photo.
 #[tokio::test]
 async fn the_owner_sets_a_photos_tier_and_takes_it_back() {
@@ -3384,8 +3384,8 @@ async fn the_owner_sets_a_photos_tier_and_takes_it_back() {
 /// Illinois they wait until the owner confirms the consent of the people in
 /// their photos is theirs to get. People never named are destroyed on
 /// schedule; a person is forgotten whole at the owner's word, or exported
-/// without a template; and the record of what was destroyed — dates and
-/// counts, no names — outlives turning faces off.
+/// without a template; and the record of what was destroyed (dates and
+/// counts, no names) outlives turning faces off.
 #[tokio::test]
 async fn faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule() {
     let dir = tempfile::tempdir().unwrap();
@@ -3503,7 +3503,7 @@ async fn faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule() {
         .unwrap();
     store.name_person(al, "Al").unwrap();
 
-    // Exported for them: their name and photos — never a template, never
+    // Exported for them: their name and photos, never a template, never
     // where the face is.
     let (status, export, disposition) = call(
         Request::get(format!("/api/people/{al}/export"))
@@ -3523,7 +3523,7 @@ async fn faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule() {
     let later = tessera_core::Timestamp(tessera_core::Timestamp::now().0 + 86_400_000);
     assert_eq!(store.expire_unnamed_faces(later).unwrap(), 1);
     assert_eq!(store.face_count().unwrap(), 2);
-    // A retention of a year runs it now too — and finds nothing more due.
+    // A retention of a year runs it now too, and finds nothing more due.
     let (_, j, _) = call(post("/api/faces/retention", r#"{"years":1}"#.into())).await;
     assert_eq!(j["retention_years"], 1);
     assert_eq!(j["expired"], 0);
@@ -3539,7 +3539,7 @@ async fn faces_follow_the_law_where_the_owner_lives_and_keep_their_schedule() {
     assert!(store.named_people().unwrap().is_empty());
 
     // Faces off: the statement goes with everything else; the record of
-    // what was destroyed stays — and names no one.
+    // what was destroyed stays, and names no one.
     call(Request::delete("/api/faces").body(Body::empty()).unwrap()).await;
     assert!(store.faces_responsibility().unwrap().is_none());
     let (_, j, _) = call(Request::get("/api/faces").body(Body::empty()).unwrap()).await;

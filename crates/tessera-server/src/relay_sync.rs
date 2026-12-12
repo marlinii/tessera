@@ -3,7 +3,7 @@
 //! One loop per daemon. On each turn it leaves what this library shares on
 //! its relay (and imports what contributors left there), then collects what
 //! each peer left for it on theirs. It turns on a timer, and early whenever
-//! something changes what is shared — so a revocation reaches the relay in
+//! something changes what is shared, so a revocation reaches the relay in
 //! seconds, not at the next tick.
 //!
 //! Nothing here decides anything. What goes up is what `tessera-share`'s
@@ -54,7 +54,7 @@ impl RelaySync {
 }
 
 /// One turn: publish, then collect from every peer that has a relay.
-/// Returns what happened; failures are reported, not raised — one peer's
+/// Returns what happened; failures are reported, not raised: one peer's
 /// relay being down does not stop the others.
 pub(crate) async fn turn(state: &AppState) -> Value {
     let Some(hub) = state.hub.get().cloned() else {
@@ -76,7 +76,7 @@ pub(crate) async fn turn(state: &AppState) -> Value {
     // Live connections through the same relay, when it carries them: this
     // hub is then reachable through it by peers whose routers, or its own,
     // block a direct path. Asked every turn, so a relay that starts
-    // carrying them — or moves — is followed with no setting.
+    // carrying them (or moves) is followed with no setting.
     let live = match hub.carry_through_relay().await {
         Ok(Some(url)) => {
             json!({ "ok": true, "url": url.to_string(), "home": hub.home_relay().map(|u| u.to_string()) })
@@ -121,7 +121,7 @@ pub(crate) fn start(state: AppState) {
             tokio::select! {
                 _ = tokio::time::sleep(every) => {}
                 _ = state.relay.nudge.notified() => {
-                    // A burst of changes — several revocations in a row —
+                    // A burst of changes (several revocations in a row)
                     // is one turn, not several.
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }

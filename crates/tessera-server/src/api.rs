@@ -29,7 +29,7 @@ use crate::state::AppState;
 ///
 /// One process, one address: the owner opens the daemon's own URL and the app
 /// is there. The API lives under `/api` and `/mcp`, so everything else falls
-/// through to the single-page app — including deep links, which is why
+/// through to the single-page app, including deep links, which is why
 /// unknown paths return `index.html` rather than a 404.
 pub fn app_with_ui(state: AppState, ui_dir: Option<std::path::PathBuf>) -> Router {
     let router = app(state);
@@ -149,8 +149,8 @@ pub fn app(state: AppState) -> Router {
 
 /// Keep what the API says out of the browser's cache.
 ///
-/// Its answers name people, list who is in which photo, and — the face
-/// crops — show their faces; a browser (or the app's web view) would
+/// Its answers name people, list who is in which photo, and (the face
+/// crops) show their faces; a browser (or the app's web view) would
 /// otherwise keep copies on disk, outside the library, where turning faces
 /// off cannot reach them (Design Law 7). Every JSON answer, and every face
 /// crop, is marked `no-store`; photos and their thumbnails, which say
@@ -234,7 +234,7 @@ struct PhotoSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     vault: Option<i64>,
     group: Option<String>,
-    /// How many frames the burst has in total — not how many are on this page.
+    /// How many frames the burst has in total, not how many are on this page.
     #[serde(skip_serializing_if = "Option::is_none")]
     group_size: Option<usize>,
     /// Whether this is the frame the library would keep out of that burst.
@@ -323,7 +323,7 @@ impl From<Album> for AlbumDto {
 // Read handlers
 // ---------------------------------------------------------------------------
 
-/// Whether this request is signed in — answered only when it is (see
+/// Whether this request is signed in, answered only when it is (see
 /// `login`): the app asks before it shows anything.
 async fn session() -> Json<Value> {
     Json(json!({ "signed_in": true }))
@@ -441,7 +441,7 @@ struct GemQuery {
 }
 
 /// Forgotten gems (spec §10.4): good photographs from more than a year ago
-/// the owner has never opened here, memories first — each with what makes
+/// the owner has never opened here, memories first, each with what makes
 /// it one.
 async fn forgotten_gems(
     State(st): State<AppState>,
@@ -552,7 +552,7 @@ async fn photo_viewed(
 /// Every frame of one burst, in capture order, with the keeper marked.
 ///
 /// The timeline shows a burst as a single tile; this is what it opens into.
-/// Nothing was hidden — the frames were always there, and this is the route
+/// Nothing was hidden: the frames were always there, and this is the route
 /// back to them.
 async fn group_photos(
     State(st): State<AppState>,
@@ -576,7 +576,7 @@ async fn group_photos(
     Ok(Json(json!({ "photos": out })))
 }
 
-/// The library's dominant colors with photo counts — the palette browser.
+/// The library's dominant colors with photo counts: the palette browser.
 /// Each name is also a plain keyword search.
 async fn colors(
     State(st): State<AppState>,
@@ -714,8 +714,8 @@ async fn photo_details(
     let detail = blocking(move || {
         let pid = PhotoId(id);
         // `get_visible_photo`, not `get_photo`: everything below is what the
-        // library *learned* about this photo — where it was, what text is in
-        // it, what it was described as. Serving that for a photo the owner
+        // library *learned* about this photo (where it was, what text is in
+        // it, what it was described as). Serving that for a photo the owner
         // has sealed away, while refusing its pixels, was the vault hiding
         // the picture and not the facts.
         let Some(photo) = store.get_visible_photo(pid)? else {
@@ -1100,7 +1100,7 @@ fn entity_kind(name: &str) -> Option<tessera_core::EntityKind> {
 }
 
 // ---------------------------------------------------------------------------
-// People (spec §6 Pass 2 faces — on by default, local-only, Design Law 7)
+// People (spec §6 Pass 2 faces: on by default, local-only, Design Law 7)
 // ---------------------------------------------------------------------------
 
 async fn list_people(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -1157,12 +1157,12 @@ struct CirclesQuery {
 }
 
 /// The circles (spec §10.3): people, who appears with whom, and both year by
-/// year for the time scrubber. The owner's own screen only — like the rest of
+/// year for the time scrubber. The owner's own screen only: like the rest of
 /// the face layer, nothing here is shared or offered to an agent.
 ///
 /// Across hubs ("federated mode extends the graph across linked hubs"): the
 /// paired hubs, each with the person the owner said it is, and the spaces
-/// that join them. Drawn from what this hub already knows — nothing is asked
+/// that join them. Drawn from what this hub already knows: nothing is asked
 /// of another hub, and no one's people cross the wire (Design Law 7). Whose
 /// a hub is comes from the face layer, so it is here only while faces are on.
 async fn circles(
@@ -1228,7 +1228,7 @@ async fn circles(
 }
 
 /// The "you" dashboard (spec §10.6): photos a month, the places returned to,
-/// the cameras carried, where the owner has been — and, from the face
+/// the cameras carried, where the owner has been, and, from the face
 /// layer, who they photograph most. Counts only, for the owner's own screen.
 async fn you(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
@@ -1259,15 +1259,16 @@ async fn people_together(
 #[derive(Deserialize)]
 struct NamePerson {
     name: String,
-    /// When someone else already has this name: `true`, they are the same
-    /// person — merge; `false`, two people of one name. Absent, the owner
-    /// is asked, because guessing either way files someone wrongly.
+    /// When someone else already has this name: `true` means they are the
+    /// same person and are merged; `false` means two people share the name.
+    /// Absent, the owner is asked, because guessing either way files someone
+    /// wrongly.
     #[serde(default)]
     merge: Option<bool>,
 }
 
 /// One-tap labeling: the anonymous cluster gets a name (local-only). The
-/// label is also recorded as a correction — user signal for Design Law 10.
+/// label is also recorded as a correction: user signal for Design Law 10.
 async fn name_person(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -1319,7 +1320,7 @@ async fn name_person(
                 )?;
                 Ok(Some(json!({ "status": "merged", "into": other })))
             }
-            // Two people, one name — or nobody else has it.
+            // Two people, one name, or nobody else has it.
             _ => {
                 store.name_person(id, &name)?;
                 store.record_correction(
@@ -1462,7 +1463,7 @@ async fn record_correction(
 /// Take back a correction, then rebuild so the library forgets it at once.
 ///
 /// The corrections are folded from scratch on every rebuild, so removing one
-/// leaves exactly what the library would have believed without it — the
+/// leaves exactly what the library would have believed without it: the
 /// reading it made for itself. That is what makes this an undo rather than a
 /// second correction arguing with the first.
 ///
@@ -1486,8 +1487,8 @@ async fn undo_correction(
         let cluster = naming
             .as_ref()
             .and_then(|c| c.target.strip_prefix("person:")?.parse::<i64>().ok());
-        // The face layer's other corrections — confirming faces, and "not
-        // them" — are undone by putting the faces back as they were.
+        // The face layer's other corrections (confirming faces, and "not
+        // them") are undone by putting the faces back as they were.
         let confirming = store
             .corrections_for("faces:")?
             .into_iter()
@@ -1555,7 +1556,7 @@ async fn undo_correction(
                 .and_then(|f| f.parse::<i64>().ok());
             if let (Some(face), Some(back)) = (face, before["cluster"].as_i64()) {
                 let confirmed = before["confirmed"].as_bool().unwrap_or(false);
-                // The face may be gone since — faces turned off; then
+                // The face may be gone since: faces turned off; then
                 // there is nothing to put back.
                 if store.get_face(tessera_core::FaceId(face))?.is_some() {
                     store.move_face(tessera_core::FaceId(face), Some(back), confirmed)?;
@@ -1593,7 +1594,7 @@ async fn undo_correction(
     })))
 }
 
-/// Put a photo's tier back to what it was before the undone word — unless a
+/// Put a photo's tier back to what it was before the undone word, unless a
 /// later word of the owner's on it still stands, which then holds.
 fn undo_sensitivity<S: PhotoStore + BrainStore>(
     store: &S,
@@ -1634,7 +1635,7 @@ fn undo_sensitivity<S: PhotoStore + BrainStore>(
 /// Put a cluster's label back to what its remaining corrections say.
 ///
 /// Not the undone correction's `before`: that is only right when the undone
-/// one was the latest. Named A, then B, then C — taking back the B leaves C
+/// one was the latest. Named A, then B, then C: taking back the B leaves C
 /// standing, and restoring its `before` would have put A over it. So the
 /// label is the last name still on record, and a cluster with none left is
 /// anonymous again, which is what it was before anyone named it.
@@ -1665,8 +1666,8 @@ fn settle_person_name<S: FaceStore + BrainStore>(
 
 /// A vault as the owner's control surface sees it.
 ///
-/// The list is visible whether or not a vault is open — the owner has to be
-/// able to find one to unlock it — and so is how much it holds, because that
+/// The list is visible whether or not a vault is open (the owner has to be
+/// able to find one to unlock it), and so is how much it holds, because that
 /// is the number they need before answering what should become of it. What a
 /// sealed vault never gives up is what is *in* it.
 fn vault_dto(st: &AppState, v: &tessera_core::Vault) -> tessera_core::Result<Value> {
@@ -1728,7 +1729,7 @@ async fn create_vault(
     Ok(Json(json!({ "id": id.0 })))
 }
 
-/// One vault, and what is in it — the photos only while it is open.
+/// One vault, and what is in it: the photos only while it is open.
 async fn get_vault(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -1859,7 +1860,7 @@ async fn lock_vault(
     Ok(Json(json!({ "status": "locked" })))
 }
 
-/// Seal everything — the one button for "I am done looking".
+/// Seal everything: the one button for "I am done looking".
 async fn lock_all_vaults(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     blocking(move || st.store.lock_all_vaults()).await?;
     Ok(Json(json!({ "status": "locked" })))
@@ -1964,7 +1965,7 @@ async fn mcp_agents(State(st): State<AppState>) -> Result<Json<Value>, ApiError>
 }
 
 /// The agents with a sign-in of their own for MCP over HTTP, and since when
-/// — never the tokens, which are kept only as hashes.
+/// (never the tokens, which are kept only as hashes).
 async fn agent_tokens(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let tokens = blocking(move || store.agent_tokens()).await?;
@@ -2102,7 +2103,7 @@ async fn add_to_album(
     Ok(Json(json!({ "status": "ok" })))
 }
 
-/// Take a photo out of an album — or out of the space the album is. The
+/// Take a photo out of an album, or out of the space the album is. The
 /// photo stays in the library.
 async fn remove_from_album(
     State(st): State<AppState>,
@@ -2170,7 +2171,7 @@ async fn enrichment_status(State(st): State<AppState>) -> Result<Json<Value>, Ap
 
 /// Which files are in the library that this build could not read, and why.
 ///
-/// A count on its own — "12 unreadable" — is a mystery the owner cannot act
+/// A count on its own ("12 unreadable") is a mystery the owner cannot act
 /// on. The names and the reasons turn it into a fact: these twelve are HEICs,
 /// this one is truncated. Nothing here is lost; each will be picked up by the
 /// first build whose decoder can read it (spec §5.1).
@@ -2218,7 +2219,7 @@ async fn scan(State(st): State<AppState>, Json(req): Json<ScanRequest>) -> Json<
     Json(json!({ "status": "started" }))
 }
 
-/// Walk a folder, ingest what is new, then enrich — in the background.
+/// Walk a folder, ingest what is new, then enrich: in the background.
 fn scan_folder(st: AppState, root: String) {
     let store = st.store.clone();
     let events = st.events.clone();
@@ -2265,7 +2266,7 @@ fn scan_folder(st: AppState, root: String) {
 
         let _ = events.send(final_event);
 
-        // The files are in. Enrichment is the worker's job from here — this
+        // The files are in. Enrichment is the worker's job from here: this
         // request does not wait on it, and neither does the next one.
         st.nudge_enrichment();
     });

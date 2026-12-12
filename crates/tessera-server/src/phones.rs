@@ -1,20 +1,20 @@
 //! The owner's phones (spec §5.3, `tessera-sync`): the Phones screen's API,
 //! and how what they send is taken in.
 //!
-//! A phone pairs by scanning the QR code this screen shows — a one-time
-//! invite, good for ten minutes — and sends its new photos to the library
+//! A phone pairs by scanning the QR code this screen shows (a one-time
+//! invite, good for ten minutes), and sends its new photos to the library
 //! from then on, over the hub's own endpoint. What it sends is kept under
 //! the library's `phones/` (sealed, in an encrypted library) and taken in
 //! like a photo from a watched folder: hashed, filed, thumbnailed, looked
 //! at by whatever brains the owner added.
 //!
-//! - `GET /api/phones` — the paired phones, whether the library can be
+//! - `GET /api/phones`: the paired phones, whether the library can be
 //!   reached by them at all (sharing running), the UDP port they reach it
-//!   on, and the firewall known to be on here, if any — one that drops
+//!   on, and the firewall known to be on here, if any: one that drops
 //!   what it was not asked for keeps phones on the local network out
 //!   until that port is let in.
-//! - `POST /api/phones/invite` — a one-time invite, and its QR code.
-//! - `DELETE /api/phones/:id` — unpair: it sends no more; what it sent stays.
+//! - `POST /api/phones/invite`: a one-time invite, and its QR code.
+//! - `DELETE /api/phones/:id`: unpair. It sends no more; what it sent stays.
 
 use std::path::Path;
 use std::sync::Arc;

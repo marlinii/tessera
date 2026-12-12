@@ -4,7 +4,7 @@
 //! A share by person takes in only the photos the owner has confirmed show
 //! them, so confirming has to be quick and exact: each face the library
 //! filed under someone, cropped so the owner sees *which* face in a crowd
-//! it means, and two answers — it is them, it is not. Both are corrections,
+//! it means, and two answers: it is them, or it is not. Both are corrections,
 //! on the record and undoable from the Corrections screen.
 //!
 //! Everything here is the owner's own screen: no route is reachable by a
@@ -56,7 +56,7 @@ async fn faces(State(st): State<AppState>, Path(id): Path<i64>) -> ApiResult<Jso
 #[derive(Deserialize)]
 struct Confirm {
     /// The faces the owner says are this person; absent means every face
-    /// still waiting — "these are all them".
+    /// still waiting: "these are all them".
     #[serde(default)]
     faces: Option<Vec<i64>>,
 }

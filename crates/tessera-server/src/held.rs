@@ -2,7 +2,7 @@
 //!
 //! The owner's own photos stay where they are, as they are: Tessera reads
 //! them and never rewrites them. But some photos have no other home than
-//! the library's folder — sent by peers (`received/`), kept from their
+//! the library's folder: sent by peers (`received/`), kept from their
 //! shares for looking at offline (`mirror/`), cut from screenshots
 //! (`rescued/`), drafted or committed in the workshop (`tessera-edits/`),
 //! and sent by the owner's phones (`phones/`). In an encrypted library each of those folders is
@@ -10,7 +10,7 @@
 //! under the library key, named so the name says nothing, and opened again
 //! wherever a photo is read.
 //!
-//! A library encrypted before this — or files written before it — are
+//! A library encrypted before this, and files written before it, are
 //! sealed at the next start, before anything else reads them: each photo
 //! moved to a sealed copy under a keyed name, its record pointed there,
 //! and the plain file overwritten; everything else sealed where it lies.
