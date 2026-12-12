@@ -3,7 +3,7 @@ name: Android
 # The phone app: its Kotlin, and the Rust core it is built over (build-core.sh).
 # Only when something it is made of changes: the rest of the workspace has its
 # own checks in ci.yml, and this build is the longest of all. A debug build
-# and lint, never a release — the signing key stays with the owner.
+# and lint, never a release: the signing key stays with the owner.
 on:
   push:
     paths:

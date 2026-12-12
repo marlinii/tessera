@@ -90,7 +90,7 @@ for i in range(SCROLLS):
     # The grid's own height is what grows as pages arrive; the tile count no
     # longer does, because only the visible rows exist.
     if len(rows) > 2 and rows[-1][6] == rows[-2][6] == rows[-3][6]:
-        print("(grid stopped growing — end of the library)")
+        print("(grid stopped growing: end of the library)")
         break
 
 json.dump(rows, open("/tmp/scale/ui_scroll.json", "w"))

@@ -12,7 +12,7 @@ import uniffi.tessera_mobile.LocalPhoto
 import uniffi.tessera_mobile.PhotoSource
 
 /**
- * The phone's photos, as Android's MediaStore lists them — and opened for
+ * The phone's photos as Android's MediaStore lists them, opened for
  * the core as file descriptors it reads and closes itself.
  */
 class Gallery(private val context: Context) : PhotoSource {

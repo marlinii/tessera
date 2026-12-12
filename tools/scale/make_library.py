@@ -11,8 +11,8 @@ Two compromises, both deliberate and both stated in the results:
   * Photos are re-encoded at a lower JPEG quality (and three in four at half
     resolution) so 50,000 of them fit. Decode cost tracks pixel count, not
     file size, so the full-resolution quarter anchors the ingest measurement.
-  * Pixels repeat across copies — there are only 2,949 real photos to draw
-    from — so anything measured about *perceptual* near-duplicates at this
+  * Pixels repeat across copies (there are only 2,949 real photos to draw
+    from), so anything measured about *perceptual* near-duplicates at this
     scale is meaningless. Content hashes differ; bursts and dedup are real.
 """
 import os
