@@ -3,8 +3,8 @@
 //!
 //! The agent asks this hub; this hub asks the other; the other's owner's
 //! rules decide the answer, and the other's audit log records the question.
-//! Nothing here filters or widens what comes back — that was decided over
-//! there — and nothing comes from a copy kept here: a share collected from
+//! Nothing here filters or widens what comes back (that was decided over
+//! there), and nothing comes from a copy kept here: a share collected from
 //! a relay was collected for its person to look through, and the owner who
 //! let agents in is the one who should be asked, live, each time.
 //!
@@ -29,18 +29,18 @@ pub trait Federation {
     /// limit}` with times in Unix ms.
     fn search(&self, peer: i64, share: i64, question: &Value) -> Result<Value, String>;
 
-    /// One photo's preview from one share, as `(mime, bytes)` — given only
+    /// One photo's preview from one share, as `(mime, bytes)`: given only
     /// when that hub's owner let agents into the share and it carries
     /// pictures. `photo` is a content hash from a search.
     fn look(&self, peer: i64, share: i64, photo: &str) -> Result<(String, Vec<u8>), String>;
 
-    /// One share in sum — its count, span and photos a month, and its
-    /// places and busiest days when it carries facts — given only when that
+    /// One share in sum (its count, span and photos a month, and its
+    /// places and busiest days when it carries facts) given only when that
     /// hub's owner let agents into the share.
     fn summary(&self, peer: i64, share: i64) -> Result<Value, String>;
 
-    /// The hubs this one is paired with, from what this hub already knows —
-    /// nothing is asked of them: `{hubs: [{peer, name, paired_at, shared:
+    /// The hubs this one is paired with, from what this hub already knows
+    /// (nothing is asked of them): `{hubs: [{peer, name, paired_at, shared:
     /// [{share, name, content, memory, agents, space}], spaces: [name]}]}`.
     /// What each shares back is `shares`'s to ask.
     fn hubs(&self) -> Result<Value, String>;

@@ -1,6 +1,6 @@
 //! The presentation seam (spec §8.3): tools that drive the owner's screen.
 //!
-//! The premise is that the screen is a **shared workspace** — the human
+//! The premise is that the screen is a **shared workspace**: the human
 //! talks, the agent drives, and both are looking at the same thing. That only
 //! works if the agent knows whether anyone is actually looking, so every
 //! presentation tool reports back whether a screen took the view (`shown`).
@@ -21,7 +21,7 @@ use crate::{Connection, Library};
 
 /// What the agent asked the screen to show.
 ///
-/// Views are deliberately coarse — they name places in the GUI the owner
+/// Views are deliberately coarse: they name places in the GUI the owner
 /// already knows, so an agent-driven jump lands somewhere familiar rather
 /// than in a bespoke agent-only surface.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -34,7 +34,7 @@ pub enum View {
     },
     /// Show an arbitrary set of photos as a grid, under a heading.
     Results {
-        /// What this set is — shown as the view's title.
+        /// What this set is: shown as the view's title.
         title: String,
         /// The photos, in the order the agent chose.
         photo_ids: Vec<i64>,
@@ -63,8 +63,8 @@ pub enum View {
         /// The photos to compare, left to right.
         photo_ids: Vec<i64>,
     },
-    /// Show a draft edit for the owner to accept or reject — a proposal, not
-    /// a change: nothing is saved until they say so (spec §8.3).
+    /// Show a draft edit for the owner to accept or reject. It is a proposal,
+    /// not a change: nothing is saved until they say so (spec §8.3).
     EditPreview {
         /// The photo the draft was composed from.
         photo_id: i64,

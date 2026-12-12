@@ -1,6 +1,6 @@
 //! The MCP tool surface (spec §8.1): the granted-by-default read tools.
 //!
-//! Every tool enforces Design Law 6 — vaulted photos never appear in any
+//! Every tool enforces Design Law 6: vaulted photos never appear in any
 //! result, whatever the arguments. Tool descriptions teach the tiered
 //! contract (§7.2): orient with `get_overview`, answer scopes with
 //! `get_summary`, and only then fan out to per-photo tools.
@@ -15,7 +15,7 @@ use tessera_core::{
 
 /// How a tool call failed.
 pub enum ToolError {
-    /// No tool by that name — a protocol-level error.
+    /// No tool by that name: a protocol-level error.
     UnknownTool,
     /// The tool ran and failed; the message is meant for the agent to read.
     Failed(String),
@@ -30,7 +30,7 @@ impl From<tessera_core::Error> for ToolError {
 pub(crate) type ToolResult = Result<Value, ToolError>;
 
 /// Whether a tool is granted when the owner has set no explicit rule.
-/// Reads are granted by default (spec §8.1) — except the face tools, which
+/// Reads are granted by default (spec §8.1): except the face tools, which
 /// are **off unless faces are enabled and the owner grants them** (§8.1,
 /// Design Law 7). Write tools default off, and so do the peer tools, whose
 /// words leave this machine.
@@ -97,7 +97,7 @@ pub fn catalog() -> Vec<Value> {
         .collect()
 }
 
-/// Tool definitions for `tools/list` — the data and write tools here, plus
+/// Tool definitions for `tools/list`: the data and write tools here, plus
 /// the presentation tools (spec §8.3) that drive the owner's screen.
 pub fn definitions() -> Value {
     let mut all = data_and_write_definitions();
@@ -731,7 +731,7 @@ fn answer_suggestion<S: crate::Library>(store: &S, agent: &str, args: &Value) ->
     }
 }
 
-/// The start of the same day a year earlier — 28 February for a 29th.
+/// The start of the same day a year earlier: 28 February for a 29th.
 pub fn a_year_before(year: i32, month: u32, day: u32) -> tessera_core::Timestamp {
     let y = i64::from(year) - 1;
     tessera_core::Timestamp::from_civil(y, month, day)
@@ -819,7 +819,7 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, sight: &Sight, args: &Va
 /// Stricter than what the owner sees, and deliberately so: unlocking a vault
 /// opens it to the person at the keyboard, not to everything that happens to
 /// be connected. The owner can grant one named agent one vault (spec §9.1,
-/// [`tessera_core::vault_grant`]), and even then only while it is unlocked —
+/// [`tessera_core::vault_grant`]), and even then only while it is unlocked:
 /// the grant says *who* may look, the lock says *whether anyone can*.
 ///
 /// Only the read tools take a sight. Writing to, editing, or putting on the
@@ -858,7 +858,7 @@ impl Sight {
     }
 }
 
-/// The photo, if it exists and is not in a vault — what the write, edit and
+/// The photo, if it exists and is not in a vault: what the write, edit and
 /// presentation tools act on, whatever the agent may be allowed to see.
 pub(crate) fn visible<S: PhotoStore>(store: &S, id: PhotoId) -> Result<Option<Photo>, ToolError> {
     Ok(store.get_photo(id)?.filter(|p| !p.is_vaulted()))
@@ -1004,7 +1004,7 @@ fn set_sensitivity<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
 ///
 /// One-way from an agent's side: an agent can hide a photo and can never take
 /// it back out, or see one that is already away (Design Law 6). It cannot
-/// make a vault either — where a photo goes is the owner's arrangement, and
+/// make a vault either: where a photo goes is the owner's arrangement, and
 /// an agent that could invent one could make somewhere the owner never looks.
 fn vault_photo<S: PhotoStore + VaultStore>(store: &S, args: &Value) -> ToolResult {
     let id = PhotoId(i64_arg(args, "photo_id")?);

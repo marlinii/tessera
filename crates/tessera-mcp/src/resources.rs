@@ -1,10 +1,10 @@
-//! MCP resources (spec §8.5) — context dumps for simpler agents.
+//! MCP resources (spec §8.5): context dumps for simpler agents.
 //!
 //! "A dumb agent reads resources and is well-informed; a smart agent
 //! composes tools." Each resource is a JSON snapshot assembled from the same
 //! tiered data the tools serve, and each is governed by the permission
 //! engine under its own URI (so the owner can grant `memory://people` to one
-//! agent and not another). Only resources with data behind them are listed —
+//! agent and not another). Only resources with data behind them are listed:
 //! precision over delight extends to the catalog itself.
 
 use serde_json::{json, Value};

@@ -3,14 +3,14 @@
 //! Hand-rolled on purpose: the handshake subset a library server needs
 //! (`initialize`, `tools/list`, `tools/call`, `resources/*`, `ping`) is small
 //! enough that a dependency-free implementation is simpler to audit than an
-//! SDK — which matters for the AGPL seam this crate sits on.
+//! SDK, which matters for the AGPL seam this crate sits on.
 //!
 //! [`dispatch`] is the whole protocol: JSON in, JSON out, no I/O. The stdio
 //! transport ([`McpServer::serve`]) wraps it in newline framing; the daemon
 //! wraps the same function in streamable HTTP (spec §8). Both therefore share
 //! one permission engine: every `tools/call` checks the connected agent's
-//! grants, denied calls come back as agent-readable errors, and every call —
-//! allowed or denied — lands in the audit log.
+//! grants, denied calls come back as agent-readable errors, and every call
+//! (allowed or denied) lands in the audit log.
 
 use std::io::{BufRead, Write};
 
@@ -25,7 +25,7 @@ use crate::{Connection, Library};
 
 /// The MCP protocol revision this server speaks. `2025-03-26` is the revision
 /// that introduced the streamable HTTP transport the daemon serves, and it
-/// permits JSON-RPC batches — which [`dispatch`] handles on every transport.
+/// permits JSON-RPC batches, which [`dispatch`] handles on every transport.
 pub const PROTOCOL_VERSION: &str = "2025-03-26";
 
 /// An MCP server over any store that offers the full read surface, connected
@@ -52,7 +52,7 @@ impl<S: Library> McpServer<S> {
     }
 
     /// Attach a screen the presentation tools (spec §8.3) can drive. Without
-    /// one they still answer — with `shown: false` — so a headless harness
+    /// one they still answer (with `shown: false`), so a headless harness
     /// describes what it found instead of pointing at it.
     pub fn with_screen(mut self, screen: Box<dyn Presenter + Send + Sync>) -> Self {
         self.screen = screen;
@@ -98,7 +98,7 @@ impl<S: Library> McpServer<S> {
 
 /// Handle one parsed JSON-RPC message (or batch) as `agent`.
 ///
-/// Returns the response value, or `None` when there is nothing to say — a
+/// Returns the response value, or `None` when there is nothing to say: a
 /// notification, or a batch of nothing but notifications. Transport-free by
 /// design: stdio frames the result in a line, HTTP puts it in a body.
 pub fn dispatch<S: Library>(conn: &Connection<'_, S>, message: &Value) -> Option<Value> {
@@ -336,7 +336,7 @@ fn error_response(id: Value, code: i64, message: &str) -> Value {
 /// data base64. Taken out of the text and sent as MCP image content.
 pub(crate) const IMAGE_KEY: &str = "$image";
 
-/// Standard base64, padded — what MCP image content carries.
+/// Standard base64, padded: what MCP image content carries.
 pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);

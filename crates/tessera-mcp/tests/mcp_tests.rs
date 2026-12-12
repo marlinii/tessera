@@ -1,5 +1,5 @@
 //! End-to-end MCP protocol tests: JSON-RPC lines in, JSON-RPC lines out,
-//! against a seeded store — the same path an agent harness exercises.
+//! against a seeded store, the same path an agent harness exercises.
 
 use serde_json::{json, Value};
 use tessera_core::{
@@ -344,7 +344,7 @@ fn grants_gate_tools_and_every_call_is_audited() {
     );
     assert_eq!(resp["error"]["code"], -32602);
 
-    // Audit: newest first — the denied call, then the allowed one.
+    // Audit: newest first, the denied call, then the allowed one.
     let audit = server.store().recent_audit(10).unwrap();
     assert_eq!(audit.len(), 2);
     assert_eq!(audit[0].agent, "watcher");
@@ -424,7 +424,7 @@ fn face_tools_are_off_until_granted() {
     let (err, msg) = call_tool(&server, "get_person", json!({ "cluster_id": 1 }));
     assert!(err);
     assert!(!msg.to_string().contains("Al"));
-    // Agreed once — to words since changed: it still stands.
+    // Agreed once, to words since changed: it still stands.
     server
         .store()
         .record_face_consent("an older wording")
@@ -679,7 +679,7 @@ fn tag_photos_writes_searchable_user_tags() {
     );
     assert!(err);
     assert!(msg.as_str().unwrap().contains("not found"));
-    // The batch was rejected atomically — no partial tag landed.
+    // The batch was rejected atomically: no partial tag landed.
     let (_, found) = call_tool(&server, "search_photos", json!({ "query": "x" }));
     assert!(found["photos"].as_array().unwrap().is_empty());
 }
@@ -765,7 +765,7 @@ fn batches_and_notifications_share_one_dispatch() {
     assert_eq!(resp["error"]["code"], -32700);
 }
 
-/// A screen that records what it was told to show — the test stand-in for a
+/// A screen that records what it was told to show: the test stand-in for a
 /// GUI on the other end of the daemon's event stream.
 #[derive(Default)]
 struct RecordingScreen {
@@ -941,7 +941,7 @@ fn presentation_tools_drive_the_screen_and_report_whether_anyone_looked() {
     .unwrap_err();
     assert!(err.contains("not found"), "{err}");
 
-    // Headless, the same call still answers — and says nobody is looking.
+    // Headless, the same call still answers, and says nobody is looking.
     let views_before = screen.count();
     let conn = tessera_mcp::Connection::new(&store, "claude");
     let message = json!({
@@ -995,7 +995,7 @@ fn show_graph_draws_co_appearance_and_leaves_the_vault_out() {
     assert_eq!(node(truck.0).unwrap()["photos"], 2);
     assert_eq!(node(dog.0).unwrap()["photos"], 1);
     // An entity seen only in a vaulted photo is a node with nothing behind it
-    // and no edges — the vault leaks neither a photo nor a connection.
+    // and no edges: the vault leaks neither a photo nor a connection.
     assert_eq!(node(ghost.0).unwrap()["photos"], 0);
     let edges = out["edges"].as_array().unwrap();
     assert_eq!(edges.len(), 1);
@@ -1037,7 +1037,7 @@ fn show_graph_draws_co_appearance_and_leaves_the_vault_out() {
 #[test]
 fn an_agent_can_name_a_thing_instead_of_guessing_at_text() {
     // "Show me pole 273" through keyword search matches any photo whose text
-    // happens to contain 273 — a coordinate, another number, a misread. The
+    // happens to contain 273: a coordinate, another number, a misread. The
     // thing itself is what the agent should be able to ask for.
     let (server, a, b, vaulted, _) = seeded();
     let store = server.store();
@@ -1083,7 +1083,7 @@ fn ids_of(result: &Value) -> Vec<i64> {
 }
 
 /// Spec §9.1: vaulted photos are hidden from every agent, unless the owner
-/// lets one named agent into one vault — and even then only while it is
+/// lets one named agent into one vault, and even then only while it is
 /// unlocked. The grant says who may look; the lock says whether anyone can.
 #[test]
 fn one_agent_can_be_let_into_one_vault_while_it_is_open() {
@@ -1289,7 +1289,7 @@ fn peer_tools_are_off_until_granted_and_pass_the_question_on_as_asked() {
     assert!(failed && text.contains("YYYY-MM-DD"), "{text}");
     assert_eq!(hub.asked.lock().unwrap().len(), before);
 
-    // Without a hub — the stdio binary — they say so.
+    // Without a hub (the stdio binary) they say so.
     let (failed, text) = peer_call(&store, None, "list_peer_shares", json!({}));
     assert!(failed && text.contains("no hub"), "{text}");
 }
@@ -1441,7 +1441,7 @@ fn an_agent_is_offered_what_to_gather_and_people_only_when_granted() {
     let server = McpServer::with_agent(store, "claude");
 
     // A read, granted: but people are the face layer's, and this agent
-    // was not let see them — so only the trip.
+    // was not let see them, so only the trip.
     let (err, got) = call_tool(&server, "get_suggestions", json!({}));
     assert!(!err, "{got}");
     let titles: Vec<&str> = got["suggestions"]
@@ -1453,7 +1453,7 @@ fn an_agent_is_offered_what_to_gather_and_people_only_when_granted() {
     assert_eq!(titles, vec!["Trip to Fenton, August 2019"]);
     assert!(!got.to_string().contains("Grandpa"));
 
-    // Let it see people — once faces are on by the owner's agreement: Mom
+    // Let it see people, once faces are on by the owner's agreement: Mom
     // and Grandpa come first.
     server
         .store()
@@ -1534,7 +1534,7 @@ fn an_agent_is_offered_what_to_gather_and_people_only_when_granted() {
 
 /// An agent's `record_correction` cannot write what only the owner's own
 /// screen records: undoing one of those acts on the face layer, an album
-/// or a photo, so a planted one would be carried out by the owner's undo —
+/// or a photo, so a planted one would be carried out by the owner's undo:
 /// a face filed into a person, and with it into a share by person.
 #[test]
 fn an_agent_cannot_plant_corrections_the_owners_undo_would_carry_out() {

@@ -1,8 +1,8 @@
 //! The Tessera MCP server binary (stdio transport).
 //!
-//! Usage: `tessera-mcp [db-path] [--agent NAME]` — default the library the
-//! daemon uses (`$TESSERA_DATA`, else `~/.local/share/tessera`) and agent
-//! `default`. Point an agent harness's MCP config at this binary and it
+//! Usage: `tessera-mcp [db-path] [--agent NAME]`. The defaults are the
+//! library the daemon uses (`$TESSERA_DATA`, else `~/.local/share/tessera`)
+//! and agent `default`. Point an agent harness's MCP config at this binary and it
 //! speaks newline-delimited JSON-RPC over stdin/stdout. The agent name keys
 //! the permission engine and the audit log (spec §8), so give each connected
 //! harness its own name.
@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The same library key the daemon opens it with, from the keychain;
     // a locked library is unlocked in the app, where its owner types its
-    // recovery words — never through an agent.
+    // recovery words, never through an agent.
     let keys = tessera_store::keychain::configured_library();
     let store: SqliteStore =
         match tessera_store::open_library(std::path::Path::new(&db), keys.as_ref())? {
