@@ -6,7 +6,7 @@
 //!   with this content was taken in at this time ([`sign`]).
 //! - **Exports**: what the library knows, written out as datasets the
 //!   owner can train on or load elsewhere, under a signed manifest
-//!   ([`export`]).
+//!   ([`export`](mod@export)).
 //!
 //! Both are the owner's, on the owner's machine. Nothing here opens a
 //! socket: an export is a folder beside the library until the owner moves

@@ -15,7 +15,7 @@
 //! Photos Tessera keeps itself (received from peers, kept offline, cut
 //! from screenshots, drafts and committed edits) live in folders the
 //! library names with [`seal_folder`]. Whatever is written there through
-//! [`write`] is sealed; whatever is read through [`read`] is opened, from
+//! [`write`](fn@write) is sealed; whatever is read through [`read`] is opened, from
 //! any of those folders or any other place: a file that is not sealed (the
 //! owner's own photos, which Tessera never rewrites) comes back as it is.
 //! So everything downstream (decoding, hashing, sharing, exports) reads
@@ -119,7 +119,7 @@ const LIBRARY_FILE: &[u8] = b"library file";
 /// The folders whose files are sealed, each with its library's key.
 static FOLDERS: RwLock<Vec<(PathBuf, Arc<FileKey>)>> = RwLock::new(Vec::new());
 
-/// From now on, seal what is written under `dir` through [`write`] with
+/// From now on, seal what is written under `dir` through [`write`](fn@write) with
 /// `key`, and open it again through [`read`]. A library that is not
 /// encrypted names none, and its files are written as they are.
 pub fn seal_folder(dir: &Path, key: Arc<FileKey>) {

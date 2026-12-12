@@ -11,8 +11,9 @@
 //! A brain off this computer is held to two rules, both enforced here and
 //! not only in the interface:
 //!
-//! 1. It is given a capability only with the current [`CLOUD_WARNING`]
-//!    accepted: the request must carry its version.
+//! 1. It is given a capability only with the current
+//!    [`CLOUD_WARNING`](tessera_core::CLOUD_WARNING) accepted: the request
+//!    must carry its version.
 //! 2. It is given only the photos the owner ticked: the store's work lists
 //!    for that capability leave the rest out (`SqliteStore::set_reach`), and
 //!    every photo handed to it is recorded (`passes::recorder`).
