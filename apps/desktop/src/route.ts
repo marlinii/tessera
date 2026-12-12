@@ -8,7 +8,7 @@
  * app for unknown paths, so a link into the library works from anywhere.
  *
  * The photo overlay is a query parameter rather than a path, because it opens
- * *over* whatever view is behind it — `/asset/12?photo=88` is a photo of that
+ * *over* whatever view is behind it: `/asset/12?photo=88` is a photo of that
  * pole, and closing it puts the pole back, not the timeline.
  */
 export type Route =
@@ -115,7 +115,7 @@ export function parse(url: string = window.location.href): Place {
   return { route, photo };
 }
 
-/** The URL for a place — the same function the links and the history use. */
+/** The URL for a place: the same function the links and the history use. */
 export function href(route: Route, photo: number | null = null): string {
   const query = photo === null ? '' : `${route.kind === 'search' ? '&' : '?'}photo=${photo}`;
   switch (route.kind) {

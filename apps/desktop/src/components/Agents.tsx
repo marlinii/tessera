@@ -42,7 +42,7 @@ function when(ms: number | null): string {
  */
 /**
  * Each agent's own sign-in for MCP over HTTP. The token makes a harness
- * that agent, whatever it calls itself, and opens `/mcp` only — so the
+ * that agent, whatever it calls itself, and opens `/mcp` only, so the
  * grants below cannot be borrowed by another harness. Shown once; the
  * library keeps only a hash of it.
  */

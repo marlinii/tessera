@@ -94,7 +94,7 @@ function sentence(c: Correction): { subject: string; said: string } {
 /**
  * Everything the owner has told the library, and the way to take it back.
  *
- * Corrections outlive every rebuild by design — that is what makes them worth
+ * Corrections outlive every rebuild by design: that is what makes them worth
  * saying. It also means a wrong one outlives every rebuild, and until now the
  * only way to answer a mistake was to make another correction on top of it,
  * with both of them on the record for good.

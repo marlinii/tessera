@@ -51,7 +51,7 @@ function whyAside(h: CircleHub, inCircles: boolean): string {
  * sizes and lines and never positions: a person stays where the owner last
  * saw them while their ties bloom and fade around them.
  *
- * A small force simulation, run to rest before anything is drawn — springs
+ * A small force simulation, run to rest before anything is drawn: springs
  * along the ties (stronger for more shared photos), every pair pushing apart,
  * and a pull to the middle. Deterministic, so the same library draws the same
  * picture every time it is opened.
@@ -143,8 +143,8 @@ function layout(people: CirclePerson[], ties: CircleTie[], radius: (p: CirclePer
  * together. Family, crews and friend groups show as clusters; a person who
  * belongs to two of them shows as the bridge between.
  *
- * The scrubber walks the years — each person and each tie drawn as large as
- * that year made them — so the owner can watch people arrive, draw close,
+ * The scrubber walks the years (each person and each tie drawn as large as
+ * that year made them), so the owner can watch people arrive, draw close,
  * and drift. A circle opens the person; a line opens the photos of the two
  * of them together.
  *

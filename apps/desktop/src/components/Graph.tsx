@@ -11,8 +11,8 @@ const ENTITY_ICONS: Record<string, string> = {
 
 /**
  * The library's entities and how often they share a frame (spec §8.3
- * `show_graph`). Laid out as a ring — the focus entity, when there is one,
- * sits in the middle and everything else circles it — because a ring needs no
+ * `show_graph`). Laid out as a ring (the focus entity, when there is one,
+ * sits in the middle and everything else circles it), because a ring needs no
  * simulation to stay readable and the edge weights carry the real information.
  */
 export function Graph({

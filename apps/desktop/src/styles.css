@@ -162,7 +162,7 @@ button:disabled {
   overflow-y: auto;
 }
 
-/* Sidebar entries are links — copyable, openable in a new tab — that look
+/* Sidebar entries are links (copyable, openable in a new tab) that look
    and behave exactly like the buttons they replaced. */
 .navitem {
   display: block;
@@ -561,7 +561,7 @@ button:disabled {
   padding: 2px 0 4px;
 }
 
-/* A colour is a search. Saying so — with the name next to the swatch — is the
+/* A colour is a search. Saying so (with the name next to the swatch) is the
    difference between a control and a decoration. */
 .swatch-link {
   display: flex;
@@ -940,7 +940,7 @@ button:disabled {
   color: var(--accent-2);
 }
 
-/* Assets — everything the library learned it has photos of. */
+/* Assets: everything the library learned it has photos of. */
 .assetfilter {
   width: 100%;
   max-width: 360px;
@@ -987,7 +987,7 @@ button:disabled {
   opacity: 0.8;
 }
 
-/* "+18 unreadable fragments" — the noise is collapsed, never discarded. */
+/* "+18 unreadable fragments": the noise is collapsed, never discarded. */
 .ocr-more {
   display: inline-block;
   margin-top: 4px;
@@ -1200,7 +1200,7 @@ button:disabled {
   color: var(--accent-2);
 }
 
-/* "+312 more" — a sidebar list that stops rather than scrolling forever. */
+/* "+312 more": a sidebar list that stops rather than scrolling forever. */
 .navitem.more-link {
   color: var(--muted);
   font-size: 12px;
@@ -1209,7 +1209,7 @@ button:disabled {
 /*
  * What the owner has told the library.
  *
- * A correction outlives every rebuild, which is what makes it worth saying —
+ * A correction outlives every rebuild, which is what makes it worth saying,
  * and what makes a wrong one worth being able to withdraw.
  */
 .corrections {
@@ -1338,9 +1338,9 @@ button:disabled {
  * Vaults (spec §9.1).
  *
  * The one screen where the lock is the subject rather than a side effect. A
- * sealed vault is listed and says how much it holds — you have to be able to
+ * sealed vault is listed and says how much it holds (you have to be able to
  * find one to open it, and you need the number before you can answer what
- * should become of it — and gives up nothing else.
+ * should become of it), and gives up nothing else.
  */
 .vault-new {
   display: flex;
@@ -1497,7 +1497,7 @@ button.danger {
   font-size: 12px;
 }
 
-/* "🔓 Paperwork open" — never let the owner forget one is standing open. */
+/* "🔓 Paperwork open": never let the owner forget one is standing open. */
 .statlink.vaultopen {
   color: var(--accent-2);
 }

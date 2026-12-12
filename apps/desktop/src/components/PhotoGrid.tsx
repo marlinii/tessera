@@ -35,7 +35,7 @@ interface Tile {
  * A day of field work shot five times at each pole is five photos of each
  * pole; the library already knows which one is sharpest (`group_best`), and
  * showing all five buries the day's actual content. Runs, not a global
- * grouping — the timeline is in capture order, so a burst is contiguous, and
+ * grouping: the timeline is in capture order, so a burst is contiguous, and
  * keeping it that way means a tile never jumps to a different date.
  */
 function collapseBursts(photos: TilePhoto[], expanded: Set<string>): Tile[] {
@@ -104,7 +104,7 @@ function intoRows(tiles: Tile[], width: number): Row[] {
   return rows;
 }
 
-/** The nearest ancestor that scrolls — what the owner is actually moving. */
+/** The nearest ancestor that scrolls: what the owner is actually moving. */
 function scrollParent(node: HTMLElement | null): HTMLElement | null {
   let el = node?.parentElement ?? null;
   while (el) {
@@ -125,7 +125,7 @@ export function PhotoGrid({
   onSelect: (id: number) => void;
   /** What to say when there is nothing to show. */
   empty?: string;
-  /** Called when the bottom comes into view — the timeline reads further back. */
+  /** Called when the bottom comes into view: the timeline reads further back. */
   onReachEnd?: () => void;
 }) {
   const sentinel = useRef<HTMLDivElement | null>(null);
@@ -200,7 +200,7 @@ export function PhotoGrid({
   const total = rows.length > 0 ? rows[rows.length - 1].offset + rows[rows.length - 1].height : 0;
   // Only the rows the owner can see exist as elements. A library of fifty
   // thousand photos is a hundred thousand DOM nodes if every tile is drawn,
-  // and the browser pays for all of them on every layout — while the owner
+  // and the browser pays for all of them on every layout, while the owner
   // is looking at twenty.
   const visible = useMemo(() => {
     const from = window_.top - OVERSCAN;

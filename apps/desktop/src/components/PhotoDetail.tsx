@@ -14,8 +14,8 @@ function formatTime(ms: number | null): string {
 /**
  * Whether a recognised line reads like something a person wrote.
  *
- * The recogniser returns a confidence of exactly 1.0 for everything —
- * measured on a real library — so confidence cannot rank anything. What does
+ * The recogniser returns a confidence of exactly 1.0 for everything
+ * (measured on a real library), so confidence cannot rank anything. What does
  * separate the two, on burnt-in overlays, is case and digits: real lines carry
  * lower-case letters or numbers ("Index number: 985", "Marble Hill", "452"),
  * while misread foliage comes back as runs of capitals ("TEADAEAE", "HNEEWD").
@@ -44,7 +44,7 @@ export function PhotoDetail({
   albums: Album[];
   onClose: () => void;
   onChanged: () => void;
-  /** Open a different photo in place — the burst's other frames. */
+  /** Open a different photo in place: the burst's other frames. */
   onOpen: (id: number) => void;
   /** The vaults this photo could be put away in (spec §9.1). */
   vaults: Vault[];
@@ -62,7 +62,7 @@ export function PhotoDetail({
   const [burst, setBurst] = useState<{ group: string; frames: PhotoSummary[] } | null>(null);
   const here = useRef<HTMLButtonElement | null>(null);
 
-  // A caption from the stand-in captioner describes nothing — it is what the
+  // A caption from the stand-in captioner describes nothing: it is what the
   // library says when no describer is installed, and showing it as a
   // description would be the library claiming to have looked.
   const caption = useMemo(
@@ -131,8 +131,8 @@ export function PhotoDetail({
   }, [id]);
 
   // Whether what is on screen describes the photo on screen. The details of
-  // the frame just left stay up while the next frame's arrive — a blank panel
-  // on every arrow press would be worse — but they are the wrong photo's
+  // the frame just left stay up while the next frame's arrive (a blank panel
+  // on every arrow press would be worse), but they are the wrong photo's
   // facts for a moment, so nothing may be written from them.
   const fresh = details !== null && details.photo.id === id;
 
@@ -211,7 +211,7 @@ export function PhotoDetail({
    * Say what this photo is actually of.
    *
    * An index number is read off a photograph, and about one in sixteen is
-   * read wrong — a 213 seen as a 273 — which files the photo under a pole
+   * read wrong (a 213 seen as a 273), which files the photo under a pole
    * that does not exist. This is the sentence that fixes it, and it outlives
    * every later rebuild: recognition does not get to overrule the owner.
    */
@@ -480,9 +480,9 @@ export function PhotoDetail({
                       {details.location.admin_area ? `, ${details.location.admin_area}` : ''}
                       {/*
                         * Which source named it. The two are good in different
-                        * places — the dataset has never heard of the villages
+                        * places (the dataset has never heard of the villages
                         * this library is full of, and the stamp is read by a
-                        * recogniser — so the owner should be able to weigh
+                        * recogniser), so the owner should be able to weigh
                         * the name rather than take it.
                         */}
                       {details.location.place_source === 'photo' ? (
@@ -541,7 +541,7 @@ export function PhotoDetail({
               {/*
                 * Putting a photo away is one control, not a menu of them:
                 * which vault, or none. A photo can only be put into a vault
-                * that is open — putting it somewhere sealed would mean
+                * that is open: putting it somewhere sealed would mean
                 * watching it vanish with no way to check it landed.
                 */}
               {vaults.length > 0 ? (

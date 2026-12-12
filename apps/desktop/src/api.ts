@@ -213,9 +213,9 @@ export const api = {
   unlockVault: (id: number): Promise<{ status: string }> =>
     postJson(`/api/vaults/${id}/unlock`, {}),
   lockVault: (id: number): Promise<{ status: string }> => postJson(`/api/vaults/${id}/lock`, {}),
-  /** Seal everything — the one button for "I am done looking". */
+  /** Seal everything: the one button for "I am done looking". */
   lockAllVaults: (): Promise<{ status: string }> => postJson('/api/vaults/lock', {}),
-  /** The owner's word on a photo's tier — kept against every later pass. */
+  /** The owner's word on a photo's tier: kept against every later pass. */
   setSensitivity: (photoId: number, tier: string): Promise<{ tier: string; changed: boolean }> =>
     sendJson('PUT', `/api/photos/${photoId}/sensitivity`, { tier }),
   putInVault: (id: number, photoId: number): Promise<{ status: string }> =>
@@ -331,7 +331,7 @@ export const api = {
     getJson(`/api/people/${a}/with/${b}`),
   /**
    * Name a person. When someone else already has the name, nothing changes
-   * and the answer is `same_name` — unless `merge` says whether they are
+   * and the answer is `same_name`, unless `merge` says whether they are
    * the same person (`true`: fold this one into them) or not.
    */
   namePerson: (
@@ -355,7 +355,7 @@ export const api = {
   // The owner's control surface over connected agents (spec §8, §8.7).
   mcpTools: (): Promise<{ tools: ToolInfo[] }> => getJson('/api/mcp/tools'),
   mcpAgents: (): Promise<{ agents: AgentInfo[] }> => getJson('/api/mcp/agents'),
-  /** Agents with a sign-in of their own for MCP over HTTP — names, never tokens. */
+  /** Agents with a sign-in of their own for MCP over HTTP: names, never tokens. */
   agentSignIns: (): Promise<{ tokens: { agent: string; created_at: number }[] }> =>
     getJson('/api/mcp/tokens'),
   /** A new sign-in for an agent: its token, shown this once. */
@@ -386,7 +386,7 @@ export const api = {
    */
   correct: (target: string, after: unknown, before?: unknown): Promise<{ status: string }> =>
     postJson('/api/corrections', { target, after, before }),
-  /** "This photo is of these things" — replaces what was read off it. */
+  /** "This photo is of these things": replaces what was read off it. */
   correctPhotoAssets: (photoId: number, labels: string[]): Promise<{ status: string }> =>
     postJson('/api/corrections', {
       target: `asset-photo:${photoId}`,
@@ -405,7 +405,7 @@ export const api = {
       if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
       return r.json() as Promise<{ status: string }>;
     }),
-  /** "This thing is called that" — and merges it into that thing if it exists. */
+  /** "This thing is called that", and merges it into that thing if it exists. */
   renameAsset: (label: string, to: string): Promise<{ status: string }> =>
     postJson('/api/corrections', {
       target: `asset:${label}`,
@@ -420,7 +420,7 @@ export const api = {
   /** An invite, or the four words of a pairing code: the server tells them apart. */
   pair: (invite: string): Promise<{ peer: Peer }> =>
     sendJson('POST', '/api/share/pair', { invite }),
-  /** Four words that hand over `invite` — the same invite, so it still works once. */
+  /** Four words that hand over `invite`: the same invite, so it still works once. */
   createCode: (invite: string, minutes = 10): Promise<{ code: string; minutes: number }> =>
     sendJson('POST', '/api/share/invites/code', { invite, minutes }),
   /** `text` drawn as a QR code (SVG), on this machine; an object URL to show it by. */
@@ -433,7 +433,7 @@ export const api = {
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     return URL.createObjectURL(await res.blob());
   },
-  /** The text of the QR code in a picture — a camera frame or a file — read on this machine. */
+  /** The text of the QR code in a picture (a camera frame or a file) read on this machine. */
   readQr: (picture: Blob): Promise<{ text: string | null }> =>
     fetch(`${BASE}/api/share/qr/read`, { method: 'POST', body: picture }).then(async (res) => {
       const json = (await res.json().catch(() => ({}))) as { text?: string | null; error?: string };
@@ -484,7 +484,7 @@ export const api = {
     sendJson('DELETE', `/api/share/shares/${share}`),
   remoteShares: (peer: number): Promise<{ shares: RemoteShare[]; kept?: Record<string, Kept> } & Reached> =>
     sendJson('GET', `/api/share/peers/${peer}/remote`),
-  /** Keep a peer's share here to look through offline — originals collected ahead — or stop. */
+  /** Keep a peer's share here to look through offline (originals collected ahead), or stop. */
   keepOffline: (peer: number, share: number, keep: boolean): Promise<{ share: number; kept: Kept }> =>
     sendJson('PUT', `/api/share/peers/${peer}/remote/${share}/offline`, { keep }),
   remotePhotos: (
@@ -546,7 +546,7 @@ export const api = {
     sendJson('POST', `/api/share/spaces/${space}/members`, { peer, role }),
   setMemberRole: (share: number, role: ShareRole): Promise<unknown> =>
     sendJson('PUT', `/api/share/shares/${share}/role`, { role }),
-  /** Take a photo out of an album — or out of the space it is. */
+  /** Take a photo out of an album, or out of the space it is. */
   removeFromAlbum: (album: number, photo: number): Promise<unknown> =>
     sendJson('DELETE', `/api/albums/${album}/photos/${photo}`),
 

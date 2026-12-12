@@ -5,8 +5,8 @@ import { go, href } from '../route';
 
 /**
  * Everything the library knows about one person: exported for them, or
- * forgotten at the owner's word — someone asked to be, or the owner chose
- * to. Forgetting deletes every face, the name, whose hubs are theirs, and
+ * forgotten at the owner's word (someone asked to be, or the owner chose
+ * to). Forgetting deletes every face, the name, whose hubs are theirs, and
  * what agents asked about them; the record of deletions notes only that
  * someone was, and how much.
  */

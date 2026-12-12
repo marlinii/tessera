@@ -16,7 +16,7 @@ const REGIONS: [string, string][] = [
   ['other', 'Somewhere else'],
 ];
 
-/** A first guess from the computer's time zone — only where one is safe to make. */
+/** A first guess from the computer's time zone: only where one is safe to make. */
 function guessRegion(): string {
   try {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
@@ -35,7 +35,7 @@ const DESTROYED: Record<FacesStatus['destroyed'][number]['reason'], string> = {
   faces_off: 'when faces were turned off',
 };
 
-/** Where the owner lives, asked once — and changeable. */
+/** Where the owner lives, asked once, and changeable. */
 function RegionPicker({ status, onSaved }: { status: FacesStatus; onSaved: (s: FacesStatus) => void }) {
   const [region, setRegion] = useState(status.region ?? guessRegion());
   const [error, setError] = useState<string | null>(null);
@@ -119,7 +119,7 @@ function when(ms: number): string {
 }
 
 /**
- * Where faces stand — with `follow`, kept current: re-read every few seconds
+ * Where faces stand, with `follow`, kept current: re-read every few seconds
  * while the pass is finding faces or the detector is loading.
  */
 export function useFaces(follow = true): [FacesStatus | null, (s: FacesStatus) => void, string | null] {
@@ -186,8 +186,8 @@ function Paragraphs({ text }: { text: string }) {
 
 /**
  * The agreement to share people (Design Law 7): asked once, the first time
- * something about people would leave this computer — a share or space that
- * takes someone in, or an agent granted the face tools — and kept until
+ * something about people would leave this computer (a share or space that
+ * takes someone in, or an agent granted the face tools), and kept until
  * faces are turned off. The text is the daemon's, exactly as recorded.
  */
 export function ShareAgreement({
@@ -233,8 +233,8 @@ export function ShareAgreement({
 /**
  * Faces, on and off (Design Law 7). On unless the owner turns them off:
  * nothing about them leaves this computer, so using them here asks nothing.
- * Turning them off destroys every face template and name at once — saying
- * so before, and what went after — and they stay off until turned on again.
+ * Turning them off destroys every face template and name at once (saying
+ * so before, and what went after), and they stay off until turned on again.
  * What does leave waits for the agreement to share people, asked once.
  */
 export function Faces({ onChanged }: { onChanged: () => void }) {
