@@ -1,11 +1,11 @@
-//! The editing seam and its tools (spec §8.3 `preview_edit` → `commit_edit` /
+//! The editing seam and its tools (`preview_edit` → `commit_edit` /
 //! `discard_edit`).
 //!
 //! The shape of these three tools *is* the policy. An agent may compose a
 //! draft and put it on the screen as often as it likes: "bigger, lower" is
 //! cheap and reversible, and nothing about the library changes. Turning a
 //! draft into a photograph the library holds is a different act: it is a
-//! write, it is denied by default (spec §8.2), and when it happens the new
+//! write, it is denied by default, and when it happens the new
 //! file records what it was made from and who asked for it.
 //!
 //! The original is never an operand of any of this. Every edit produces a new
@@ -30,7 +30,7 @@ pub struct Draft {
     pub width: u32,
     /// Draft height in pixels.
     pub height: u32,
-    /// Whether a trained model generated any of it (Design Law 8): said
+    /// Whether a trained model generated any of it: said
     /// with every Studio draft, so nobody is shown a made picture as an
     /// edited one.
     pub generated: bool,
@@ -181,7 +181,7 @@ pub fn definitions() -> Vec<Value> {
 }
 
 /// Drafting and discarding are granted by default: they change nothing the
-/// owner keeps. Committing is a write, and writes ask each time (spec §8.2).
+/// owner keeps. Committing is a write, and writes ask each time.
 pub fn default_granted(tool: &str) -> Option<bool> {
     match tool {
         "preview_edit" | "discard_edit" => Some(true),

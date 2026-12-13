@@ -1,4 +1,4 @@
-//! Studio (spec §11) end to end: the owner drafts, keeps, and the kept
+//! Studio end to end: the owner drafts, keeps, and the kept
 //! picture says what it is (in the library, on its tile, and inside its
 //! own file), while the original stays byte for byte what it was. And a
 //! picture a model generated says *that*, everywhere, for good.

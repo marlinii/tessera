@@ -1,4 +1,4 @@
-//! Stories of spaces (spec §10.5), over HTTP: the owner's of a space it
+//! Stories of spaces, over HTTP: the owner's of a space it
 //! owns, and a member's of a space it is in.
 //!
 //! The owner's is told from the library: the photos the space's members

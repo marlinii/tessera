@@ -1,4 +1,4 @@
-//! Studio (spec §11), over HTTP: the owner's side of it.
+//! Studio, over HTTP: the owner's side of it.
 //!
 //! The owner asks for a draft here; an agent asks through its Studio tools.
 //! Both end in the same workshop and the same draft, and a draft becomes a

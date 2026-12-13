@@ -1,4 +1,4 @@
-//! The presentation seam (spec §8.3): tools that drive the owner's screen.
+//! The presentation seam: tools that drive the owner's screen.
 //!
 //! The premise is that the screen is a **shared workspace**: the human
 //! talks, the agent drives, and both are looking at the same thing. That only
@@ -64,7 +64,7 @@ pub enum View {
         photo_ids: Vec<i64>,
     },
     /// Show a draft edit for the owner to accept or reject. It is a proposal,
-    /// not a change: nothing is saved until they say so (spec §8.3).
+    /// not a change: nothing is saved until they say so.
     EditPreview {
         /// The photo the draft was composed from.
         photo_id: i64,
@@ -109,7 +109,7 @@ impl Presenter for &dyn Presenter {
     }
 }
 
-/// The presentation tools (spec §8.3), for `tools/list`.
+/// The presentation tools, for `tools/list`.
 pub fn definitions() -> Vec<Value> {
     vec![
         json!({
@@ -189,7 +189,7 @@ pub fn definitions() -> Vec<Value> {
 
 /// Presentation tools are granted by default: they show the owner their own
 /// library on the owner's own screen, they cannot read anything the read
-/// tools couldn't, and the vault stays invisible through them (Design Law 6).
+/// tools couldn't, and the vault stays invisible through them.
 /// An owner who doesn't want an agent taking the wheel revokes them by name.
 pub fn is_presentation_tool(name: &str) -> bool {
     definitions()
@@ -319,7 +319,7 @@ fn open_album<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult 
     };
     // An album gathered from a suggestion about people is named for them
     // and holds the photos the face layer picked as theirs: to an agent not
-    // let see people, it does not exist (Design Law 7).
+    // let see people, it does not exist.
     if tessera_core::suggest::gathered_by_faces(conn.store(), album_id)?
         && !tools::sees_people(conn.store(), conn.agent())?
     {

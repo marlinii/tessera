@@ -148,7 +148,7 @@ async fn the_library_reports_what_it_is_still_waiting_on() {
     assert_eq!(before["pending"]["captions"], 5);
     assert_eq!(before["pending"]["appearance"], 5);
     // Faces are off unless the owner opted in, so that pass has no backlog to
-    // report: five photos across five live passes (Design Law 7).
+    // report: five photos across five live passes.
     assert_eq!(before["pending"]["faces"], 0);
     assert_eq!(before["total_pending"].as_u64().unwrap(), 25);
 

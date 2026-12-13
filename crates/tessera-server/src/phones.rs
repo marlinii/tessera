@@ -1,4 +1,4 @@
-//! The owner's phones (spec §5.3, `tessera-sync`): the Phones screen's API,
+//! The owner's phones (`tessera-sync`): the Phones screen's API,
 //! and how what they send is taken in.
 //!
 //! A phone pairs by scanning the QR code this screen shows (a one-time

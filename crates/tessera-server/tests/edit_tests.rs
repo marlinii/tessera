@@ -1,4 +1,4 @@
-//! The draft-and-confirm loop (spec §8.3) through the daemon: an agent
+//! The draft-and-confirm loop through the daemon: an agent
 //! composes, the owner decides, and the original never changes.
 
 use std::sync::Arc;
@@ -225,7 +225,7 @@ async fn committing_is_denied_until_the_owner_grants_it() {
     .await;
     let token = draft["token"].as_str().unwrap().to_string();
 
-    // Drafting is fine; keeping is a write, and writes ask (spec §8.2).
+    // Drafting is fine; keeping is a write, and writes ask.
     let (err, refusal) = tool(&lib, "scraper", "commit_edit", json!({ "token": token })).await;
     assert!(err);
     assert!(
@@ -278,7 +278,7 @@ async fn sensitivity_travels_with_an_edit() {
     let new_id = PhotoId(kept["photo_id"].as_i64().unwrap());
 
     // A caption over a sensitive photo is still sensitive: the edit must not
-    // be a way to launder something out of its tier (spec §9.1).
+    // be a way to launder something out of its tier.
     assert_eq!(
         lib.store
             .get_photo(new_id)

@@ -1,4 +1,4 @@
-//! What is doing the work, said out loud (spec §5.1, §12).
+//! What is doing the work, said out loud.
 //!
 //! Tessera has no AI of its own: each capability is done by a brain the
 //! owner added, or not at all. At startup the daemon says which, so a

@@ -4,7 +4,7 @@
 //! library the daemon uses (`$TESSERA_DATA`, else `~/.local/share/tessera`)
 //! and agent `default`. Point an agent harness's MCP config at this binary and it
 //! speaks newline-delimited JSON-RPC over stdin/stdout. The agent name keys
-//! the permission engine and the audit log (spec §8), so give each connected
+//! the permission engine and the audit log, so give each connected
 //! harness its own name.
 
 use tessera_mcp::McpServer;

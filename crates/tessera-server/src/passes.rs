@@ -1,4 +1,4 @@
-//! The enrichment passes (spec §6), each as **one bounded batch**.
+//! The enrichment passes, each as **one bounded batch**.
 //!
 //! Nothing here decides how much work to do, or when: that is the
 //! scheduler's job ([`crate::enrich`]). These functions take a batch size, do
@@ -23,7 +23,7 @@ use crate::state::AppState;
 
 /// What to do with each photo just before it is handed to `capability`'s
 /// brain: when that brain is off this computer, record that the photo is
-/// leaving (spec §12: every photo sent is logged).
+/// leaving: every photo sent is logged.
 fn recorder(st: &AppState, capability: Capability) -> impl Fn(PhotoId) + '_ {
     let away = st.brains.sending(capability);
     move |id| {
@@ -49,7 +49,7 @@ fn count(pending: tessera_core::Result<u64>) -> u64 {
     pending.unwrap_or(0)
 }
 
-/// Semantic embeddings (spec §6 Pass 1): first, because semantic search is
+/// Semantic embeddings (Pass 1): first, because semantic search is
 /// the first thing anyone tries on a fresh library.
 pub(crate) fn embed(st: &AppState, batch: usize) -> tessera_ai::EmbedReport {
     let Some(embedder) = st.embedder.get() else {
@@ -174,7 +174,7 @@ pub(crate) fn objects_pending(st: &AppState) -> u64 {
     count(ObjectIndex::new(detector.as_ref(), st.store.as_ref()).pending_count())
 }
 
-/// Faces: only when the owner opted in (Design Law 7). With no detector
+/// Faces: only when the owner opted in. With no detector
 /// attached this pass does not exist.
 pub(crate) fn faces(st: &AppState, batch: usize) -> FaceReport {
     let _running = st.face_pass.lock().unwrap_or_else(|e| e.into_inner());
@@ -234,7 +234,7 @@ pub(crate) fn brain(st: &AppState) {
     }
 }
 
-/// Sign a receipt for every photo that has none (spec §14.1): the hub's
+/// Sign a receipt for every photo that has none: the hub's
 /// word that this content was taken in when it was. Returns how many were
 /// signed. Does nothing until the hub has a key.
 pub(crate) fn receipts(st: &AppState) -> u64 {

@@ -1,4 +1,4 @@
-//! Surfacing through the owner's API (spec §10.4): offered, taken, undone.
+//! Surfacing through the owner's API: offered, taken, undone.
 
 use std::sync::Arc;
 

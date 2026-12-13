@@ -1,21 +1,21 @@
-//! The daemon's editing surface (spec §8.3): draft, confirm, commit.
+//! The daemon's editing surface: draft, confirm, commit.
 //!
 //! Commit is where the care goes. A committed edit is a **new** photo, and it
 //! inherits what the original knew about itself:
 //!
 //! - **Sensitivity travels.** An edit of a `sensitive` photo is sensitive. A
 //!   caption over a bank statement is still a bank statement, and the tier is
-//!   what keeps it out of shares (spec §9.1).
+//!   what keeps it out of shares.
 //! - **Time travels.** The edit inherits the original's capture moment, so it
 //!   sits beside it in the timeline instead of claiming to be new.
 //! - **Place travels**, because it is the same scene.
 //! - **Provenance is recorded**, permanently: which photo it came from, what
-//!   was done, and who asked (spec §14.1 provenance, §8.3).
+//!   was done, and who asked.
 //!
 //! - **What made it is recorded, and written into the file.** Every kept
-//!   draft gets a signed C2PA manifest (spec §14.1): what was done, by
+//!   draft gets a signed C2PA manifest: what was done, by
 //!   what, from which original, and, for a Studio draft, whether a
-//!   trained model generated any of it (Design Law 8). The same fact goes
+//!   trained model generated any of it. The same fact goes
 //!   into the library's own record, which is what badges the photo.
 //!
 //! And what never travels: the original itself. It is read, never written.
@@ -43,7 +43,7 @@ pub struct Workshop {
     /// Where committed edits are written: inside the library's own storage.
     edits_dir: PathBuf,
     thumbs: ThumbnailCache,
-    /// What makes Studio drafts (spec §11): pixel arithmetic, unless the
+    /// What makes Studio drafts: pixel arithmetic, unless the
     /// owner added a painting brain. Shared by every clone, so adding one
     /// takes effect everywhere at once.
     studio: Arc<std::sync::RwLock<Arc<dyn Studio>>>,

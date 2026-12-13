@@ -1,4 +1,4 @@
-//! Rescued from screenshots (spec §10.4) through the owner's API: a
+//! Rescued from screenshots through the owner's API: a
 //! screenshot of a chat with a photo in it is offered, shown as the photo
 //! alone, kept as a photo of its own, and the keeping undone; another is
 //! turned down, and that undone too.

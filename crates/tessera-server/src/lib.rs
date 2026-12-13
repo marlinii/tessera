@@ -2,7 +2,7 @@
 //!
 //! The Tessera daemon: an axum HTTP API plus a live SSE event stream over the
 //! local library (`tessera-store` + `tessera-index`). The GUI and agents are
-//! clients of this surface (master spec §3, §4). **Zero AI dependencies.**
+//! clients of this surface. **Zero AI dependencies.**
 #![forbid(unsafe_code)]
 
 mod api;

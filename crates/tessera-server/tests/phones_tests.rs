@@ -1,4 +1,4 @@
-//! The owner's phones through the daemon (spec §5.3): the Phones screen
+//! The owner's phones through the daemon: the Phones screen
 //! makes an invite, a phone scans it and sends a photo over the hub's own
 //! endpoint, and the photo is in the library like any other.
 

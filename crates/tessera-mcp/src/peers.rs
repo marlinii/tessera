@@ -1,5 +1,5 @@
 //! The peer tools: an agent asking what other hubs share with this one
-//! (spec §9.3, "agent passthrough is MCP-to-MCP").
+//! ("agent passthrough is MCP-to-MCP").
 //!
 //! The agent asks this hub; this hub asks the other; the other's owner's
 //! rules decide the answer, and the other's audit log records the question.
@@ -236,7 +236,7 @@ const EVERYWHERE_DEFAULT: u64 = 10;
 const EVERYWHERE_MAX: u64 = 50;
 
 /// The same words asked of this library and of every share open to agents,
-/// answered apart (spec §9.3: passthrough "transparent to the agent").
+/// answered apart, so the passthrough is transparent to the agent.
 ///
 /// This library's part goes through `search_photos` and its grant, so an
 /// agent the owner kept out of local search gets nothing local here either.
@@ -321,7 +321,7 @@ fn everywhere<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult 
 
 /// The directory of paired hubs, from this library alone. Whose each is
 /// comes from the face layer, so it is told only to an agent that may be
-/// told about people (Design Law 7).
+/// told about people.
 fn hubs<S: Library>(conn: &Connection<'_, S>) -> ToolResult {
     let mut out = conn.peers().hubs().map_err(ToolError::Failed)?;
     if tools::sees_people(conn.store(), conn.agent())? {

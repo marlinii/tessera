@@ -152,7 +152,7 @@ pub fn app(state: AppState) -> Router {
 /// Its answers name people, list who is in which photo, and (the face
 /// crops) show their faces; a browser (or the app's web view) would
 /// otherwise keep copies on disk, outside the library, where turning faces
-/// off cannot reach them (Design Law 7). Every JSON answer, and every face
+/// off cannot reach them. Every JSON answer, and every face
 /// crop, is marked `no-store`; photos and their thumbnails, which say
 /// nothing about who is in them, keep whatever caching their routes set.
 async fn no_store(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -241,7 +241,7 @@ struct PhotoSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     group_best: Option<bool>,
     /// Set on a picture the library made rather than took in: `"edited"`,
-    /// or `"generated"` when a trained model made any of it (Design Law 8).
+    /// or `"generated"` when a trained model made any of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     made: Option<&'static str>,
 }
@@ -363,8 +363,8 @@ struct LimitQuery {
     limit: Option<usize>,
 }
 
-/// The best-looking photographs, highest aesthetic score first (spec §6
-/// Pass 2). Screenshots, documents, and vaulted photos never appear.
+/// The best-looking photographs, highest aesthetic score first (Pass
+/// 2). Screenshots, documents, and vaulted photos never appear.
 async fn highlights(
     State(st): State<AppState>,
     Query(query): Query<LimitQuery>,
@@ -392,7 +392,7 @@ struct DayQuery {
     per_year: Option<usize>,
 }
 
-/// Photographs taken on this calendar day in earlier years (spec §10.4),
+/// Photographs taken on this calendar day in earlier years,
 /// grouped by year, newest first. The date comes from the screen, because
 /// "today" is the viewer's today, not the daemon's UTC one.
 async fn on_this_day(
@@ -440,7 +440,7 @@ struct GemQuery {
     limit: Option<usize>,
 }
 
-/// Forgotten gems (spec §10.4): good photographs from more than a year ago
+/// Forgotten gems: good photographs from more than a year ago
 /// the owner has never opened here, memories first, each with what makes
 /// it one.
 async fn forgotten_gems(
@@ -477,7 +477,7 @@ struct SetSensitivity {
     tier: String,
 }
 
-/// The owner's word on a photo's tier (spec §9.1: automatic, overridable).
+/// The owner's word on a photo's tier (automatic, and overridable).
 /// A correction, so it is undone from the Corrections screen; and kept, so
 /// no pass marks sensitive what the owner said is not.
 async fn set_photo_sensitivity(
@@ -698,7 +698,7 @@ struct Details {
 }
 
 /// The burst or Live Photo a frame belongs to, and which frame is the keeper
-/// (spec §6 Pass 1 quality).
+/// (Pass 1 quality).
 #[derive(Serialize)]
 struct Burst {
     id: String,
@@ -776,7 +776,7 @@ async fn photo_details(
 }
 
 /// Serve a draft edit's bytes, so the owner can see what is being proposed
-/// before any of it is kept (spec §8.3).
+/// before any of it is kept.
 async fn edit_draft(
     State(st): State<AppState>,
     Path(token): Path<String>,
@@ -822,7 +822,7 @@ async fn discard_edit(State(st): State<AppState>, Path(token): Path<String>) -> 
     Json(json!({ "discarded": dropped }))
 }
 
-/// Serve a photo's original bytes. Vaulted photos are invisible (Design Law 6).
+/// Serve a photo's original bytes. Vaulted photos are invisible.
 async fn photo_file(State(st): State<AppState>, Path(id): Path<i64>) -> Result<Response, ApiError> {
     let store = st.store.clone();
     let photo = blocking(move || store.get_photo(PhotoId(id))).await?;
@@ -902,7 +902,7 @@ async fn get_album(
 }
 
 // ---------------------------------------------------------------------------
-// Brain reads (spec §7.2 Tier 1): events and pre-written rollups
+// Brain reads (Tier 1): events and pre-written rollups
 // ---------------------------------------------------------------------------
 
 async fn list_brain_events(State(st): State<AppState>) -> Result<Json<Vec<BrainEvent>>, ApiError> {
@@ -912,8 +912,8 @@ async fn list_brain_events(State(st): State<AppState>) -> Result<Json<Vec<BrainE
 }
 
 /// An event plus its rollup and member photos. Membership is derived from the
-/// event's time range (spec §7.1 has no event↔photo join table); vaulted
-/// photos stay invisible (Design Law 6).
+/// event's time range (there is no event↔photo join table); vaulted
+/// photos stay invisible.
 async fn get_brain_event(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -992,7 +992,7 @@ async fn rebuild_brain(State(st): State<AppState>) -> Result<Json<Value>, ApiErr
 }
 
 // ---------------------------------------------------------------------------
-// Entities (spec §6 Pass 4): the things the library learned it has photos of
+// Entities (Pass 4): the things the library learned it has photos of
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -1063,7 +1063,7 @@ async fn get_entity(
         let mut photos = Vec::new();
         for photo_id in store.entity_photos(entity_id)? {
             match store.get_photo(photo_id)? {
-                // The vault is invisible, here as everywhere (Design Law 6).
+                // The vault is invisible, here as everywhere.
                 Some(p) if store.can_see(&p).unwrap_or(false) => photos.push(PhotoSummary::from(p)),
                 _ => {}
             }
@@ -1100,7 +1100,7 @@ fn entity_kind(name: &str) -> Option<tessera_core::EntityKind> {
 }
 
 // ---------------------------------------------------------------------------
-// People (spec §6 Pass 2 faces: on by default, local-only, Design Law 7)
+// People (Pass 2 faces: on by default, local-only)
 // ---------------------------------------------------------------------------
 
 async fn list_people(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -1156,14 +1156,14 @@ struct CirclesQuery {
     min_photos: Option<u64>,
 }
 
-/// The circles (spec §10.3): people, who appears with whom, and both year by
+/// The circles: people, who appears with whom, and both year by
 /// year for the time scrubber. The owner's own screen only: like the rest of
 /// the face layer, nothing here is shared or offered to an agent.
 ///
 /// Across hubs ("federated mode extends the graph across linked hubs"): the
 /// paired hubs, each with the person the owner said it is, and the spaces
 /// that join them. Drawn from what this hub already knows: nothing is asked
-/// of another hub, and no one's people cross the wire (Design Law 7). Whose
+/// of another hub, and no one's people cross the wire. Whose
 /// a hub is comes from the face layer, so it is here only while faces are on.
 async fn circles(
     State(st): State<AppState>,
@@ -1227,7 +1227,7 @@ async fn circles(
     Ok(Json(v))
 }
 
-/// The "you" dashboard (spec §10.6): photos a month, the places returned to,
+/// The "you" dashboard: photos a month, the places returned to,
 /// the cameras carried, where the owner has been, and, from the face
 /// layer, who they photograph most. Counts only, for the owner's own screen.
 async fn you(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -1268,7 +1268,7 @@ struct NamePerson {
 }
 
 /// One-tap labeling: the anonymous cluster gets a name (local-only). The
-/// label is also recorded as a correction: user signal for Design Law 10.
+/// label is also recorded as a correction, which every rebuild applies.
 async fn name_person(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -1344,7 +1344,7 @@ async fn name_person(
 }
 
 // ---------------------------------------------------------------------------
-// Tags (spec §7.1): AI object labels + the owner's own keywords
+// Tags: AI object labels + the owner's own keywords
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -1394,7 +1394,7 @@ async fn remove_photo_tag(
 }
 
 // ---------------------------------------------------------------------------
-// Corrections (Design Law 10): user signal the passes fold back in
+// Corrections: user signal the passes fold back in
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -1421,8 +1421,8 @@ struct NewCorrection {
     after: Value,
 }
 
-/// Record a correction, then rebuild the brain so it applies immediately
-/// (Design Law 10's first leg). The rebuild's result streams as BrainUpdated.
+/// Record a correction, then rebuild the brain so it applies immediately.
+/// The rebuild's result streams as BrainUpdated.
 async fn record_correction(
     State(st): State<AppState>,
     Json(req): Json<NewCorrection>,
@@ -1469,7 +1469,7 @@ async fn record_correction(
 ///
 /// Owner-only, deliberately: agents reach corrections through
 /// `record_correction` and have no way to withdraw one, theirs or anyone
-/// else's (spec §8, "agents propose; you decide").
+/// else's ("agents propose; you decide").
 async fn undo_correction(
     State(st): State<AppState>,
     Path(id): Path<i64>,
@@ -1661,7 +1661,7 @@ fn settle_person_name<S: FaceStore + BrainStore>(
 }
 
 // ---------------------------------------------------------------------------
-// Vaults (spec §9.1): the parts of the library the owner has put away
+// Vaults: the parts of the library the owner has put away
 // ---------------------------------------------------------------------------
 
 /// A vault as the owner's control surface sees it.
@@ -1890,7 +1890,7 @@ async fn take_out_of_vault(
 }
 
 // ---------------------------------------------------------------------------
-// Agent policy (spec §8): the owner's view of grants and the audit trail
+// Agent policy: the owner's view of grants and the audit trail
 // ---------------------------------------------------------------------------
 
 #[derive(Deserialize)]
@@ -2117,7 +2117,7 @@ async fn remove_from_album(
     Ok(Json(json!({ "status": "removed" })))
 }
 
-/// The folders the library watches (spec §5.1).
+/// The folders the library watches.
 async fn list_sources(State(st): State<AppState>) -> Result<Json<Value>, ApiError> {
     let store = st.store.clone();
     let sources = blocking(move || store.list_sources()).await?;
@@ -2174,7 +2174,7 @@ async fn enrichment_status(State(st): State<AppState>) -> Result<Json<Value>, Ap
 /// A count on its own ("12 unreadable") is a mystery the owner cannot act
 /// on. The names and the reasons turn it into a fact: these twelve are HEICs,
 /// this one is truncated. Nothing here is lost; each will be picked up by the
-/// first build whose decoder can read it (spec §5.1).
+/// first build whose decoder can read it.
 async fn unreadable_files(
     State(st): State<AppState>,
     Query(query): Query<LimitQuery>,

@@ -1,4 +1,4 @@
-//! MCP resources (spec §8.5): context dumps for simpler agents.
+//! MCP resources: context dumps for simpler agents.
 //!
 //! "A dumb agent reads resources and is well-informed; a smart agent
 //! composes tools." Each resource is a JSON snapshot assembled from the same
@@ -17,7 +17,7 @@ use crate::tools::ToolError;
 
 /// Whether a resource is readable when the owner has set no explicit rule.
 /// Mirrors the tool defaults: brain/library reads are open; people are off
-/// unless faces are enabled and granted (spec §8.1, Design Law 7).
+/// unless faces are enabled and granted.
 pub fn default_granted(uri: &str) -> bool {
     match uri {
         "memory://people" => false,

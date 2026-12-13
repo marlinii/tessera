@@ -1,4 +1,4 @@
-//! Who may use the API: the owner, signed in (spec §8, "reachability is
+//! Who may use the API: the owner, signed in ("reachability is
 //! not authority").
 //!
 //! The daemon listens on this machine only, but this machine may have other

@@ -26,7 +26,7 @@ tower-http = { version = "0.6", features = ["cors", "fs"] }
 notify = { version = "8", default-features = false, features = ["macos_kqueue"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-# The face key lives in the system keychain (Design Law 7): Keychain on
+# The face key lives in the system keychain: Keychain on
 # macOS, Credential Manager on Windows, the Secret Service (GNOME Keyring,
 # KWallet) on Linux, through pure Rust, so no C library is needed.
 keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
@@ -56,9 +56,9 @@ moondream = ["tessera-ai/moondream"]
 # the daemon uses MockOcrReader for the OCR pass unless this is set.
 ocr = ["tessera-ai/ocr"]
 # Make the real face detector (YuNet + SFace) available. Even built in, it
-# runs only once the owner has consented in the app (Design Law 7).
+# runs only once the owner has consented in the app.
 faces = ["tessera-ai/faces"]
-# A generative Studio (spec §11): Stable Diffusion 1.5 redrawing photos in
+# A generative Studio: Stable Diffusion 1.5 redrawing photos in
 # painted styles. ~2.1 GB of weights, fetched the first time someone asks for
 # a painted style, not at start. Not part of `ai`: it is the one model that
 # makes pictures rather than reading them, and is chosen on purpose.

@@ -7,7 +7,7 @@
 //!
 //! [`dispatch`] is the whole protocol: JSON in, JSON out, no I/O. The stdio
 //! transport ([`McpServer::serve`]) wraps it in newline framing; the daemon
-//! wraps the same function in streamable HTTP (spec §8). Both therefore share
+//! wraps the same function in streamable HTTP. Both therefore share
 //! one permission engine: every `tools/call` checks the connected agent's
 //! grants, denied calls come back as agent-readable errors, and every call
 //! (allowed or denied) lands in the audit log.
@@ -29,7 +29,7 @@ use crate::{Connection, Library};
 pub const PROTOCOL_VERSION: &str = "2025-03-26";
 
 /// An MCP server over any store that offers the full read surface, connected
-/// as a named agent whose grants and audit trail are tracked per spec §8.
+/// as a named agent whose grants and audit trail are tracked.
 pub struct McpServer<S> {
     store: S,
     agent: String,
@@ -51,7 +51,7 @@ impl<S: Library> McpServer<S> {
         }
     }
 
-    /// Attach a screen the presentation tools (spec §8.3) can drive. Without
+    /// Attach a screen the presentation tools can drive. Without
     /// one they still answer (with `shown: false`), so a headless harness
     /// describes what it found instead of pointing at it.
     pub fn with_screen(mut self, screen: Box<dyn Presenter + Send + Sync>) -> Self {

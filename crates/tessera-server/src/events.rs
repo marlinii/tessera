@@ -97,7 +97,7 @@ pub enum ServerEvent {
         scanned: u64,
         /// Photos where text was found.
         with_text: u64,
-        /// Photos auto-promoted to the sensitive tier (spec §9.1).
+        /// Photos auto-promoted to the sensitive tier.
         tiered_sensitive: u64,
     },
     /// The appearance pass has begun over photos lacking an up-to-date
@@ -114,7 +114,7 @@ pub enum ServerEvent {
         screenshots: u64,
         /// Photos classified as documents.
         documents: u64,
-        /// Photos auto-promoted to the sensitive tier (spec §9.1).
+        /// Photos auto-promoted to the sensitive tier.
         tiered_sensitive: u64,
     },
     /// The object pass has begun over photos lacking an up-to-date scan.
@@ -162,7 +162,7 @@ pub enum ServerEvent {
         /// How many photos were captioned.
         captioned: u64,
     },
-    /// An agent asked the GUI to show something (spec §8.3). The payload is
+    /// An agent asked the GUI to show something. The payload is
     /// the MCP `View`, tagged by `view` so the GUI can switch on it.
     Present {
         /// Which agent is driving, so the owner can see who took the wheel.
@@ -170,7 +170,7 @@ pub enum ServerEvent {
         /// The view to show.
         view: serde_json::Value,
     },
-    /// The brain rebuild pass (spec §6 Pass 4) finished.
+    /// The brain rebuild pass (Pass 4) finished.
     BrainUpdated {
         /// Entities resolved.
         entities: u64,
