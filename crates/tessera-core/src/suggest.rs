@@ -286,7 +286,7 @@ where
                         format!("{an} & {bn}"),
                         |n, f, t| {
                             format!(
-                                "{} of {an} and {bn}, {} — you have not opened any of them here. Gather them in an album?",
+                                "{} of {an} and {bn}, {}: you have not opened any of them here. Gather them in an album?",
                                 photos(n),
                                 years(f, t)
                             )
@@ -313,7 +313,7 @@ where
                     name.clone(),
                     |n, f, t| {
                         format!(
-                            "{} of {name}, {} — the last from {}, and none opened here. An album of them?",
+                            "{} of {name}, {}: the last from {}, and none opened here. An album of them?",
                             photos(n),
                             years(f, t),
                             year(t)
@@ -353,7 +353,7 @@ where
             title,
             |n, _, _| {
                 format!(
-                    "{} from {named} — never opened here. Make it an album?",
+                    "{} from {named}, never opened here. Make it an album?",
                     photos(n)
                 )
             },

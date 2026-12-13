@@ -94,7 +94,7 @@ fn library() -> Lib {
     l.store
         .put_event(
             EventKind::Gathering,
-            "Gathering — Oct 3",
+            "Gathering · Oct 3",
             Timestamp(recent),
             Timestamp(recent + 9 * 60_000),
             None,
@@ -108,7 +108,7 @@ fn library() -> Lib {
     l.store
         .put_event(
             EventKind::Job,
-            "Work — Mar 2",
+            "Work · Mar 2",
             Timestamp(job),
             Timestamp(job + 9 * 60_000),
             None,
@@ -159,7 +159,7 @@ fn what_is_offered_is_what_the_library_is_sure_of() {
     let all = suggestions(&l.store, NOW, true, 10).unwrap();
     assert_eq!(
         all[1].sentence,
-        "8 photos of Mom and Grandpa, 2015–2019 — you have not opened any of them here. Gather them in an album?"
+        "8 photos of Mom and Grandpa, 2015–2019: you have not opened any of them here. Gather them in an album?"
     );
     assert!(all[0].from_faces && all[1].from_faces && !all[2].from_faces);
     // Without the face layer, only the occasion.
