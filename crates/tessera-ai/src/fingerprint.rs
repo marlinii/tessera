@@ -39,7 +39,7 @@ pub fn check(path: &Path, sha256: &str) -> Result<()> {
     } else {
         Err(Error::InvalidData(format!(
             "{} is not the model file Tessera pins (SHA-256 {found}, expected {sha256}); \
-             refusing it — delete it to fetch it again",
+             refusing it: delete it to fetch it again",
             path.display()
         )))
     }

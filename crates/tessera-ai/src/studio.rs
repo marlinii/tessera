@@ -322,7 +322,7 @@ fn stylize(mut rgb: RgbImage, style: &str) -> Result<RgbImage> {
         }
         other => {
             return Err(Error::InvalidData(format!(
-                "no style called \"{other}\" here — there are mono, sepia, vivid, ink and poster"
+                "no style called \"{other}\" here: there are mono, sepia, vivid, ink and poster"
             )))
         }
     }

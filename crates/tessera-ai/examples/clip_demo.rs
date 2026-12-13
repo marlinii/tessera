@@ -16,7 +16,7 @@ fn cos(a: &[f32], b: &[f32]) -> f32 {
 fn main() -> tessera_core::Result<()> {
     eprintln!("loading CLIP ViT-B/32 (first run downloads the weights)…");
     let clip = ClipEmbedder::load()?;
-    eprintln!("loaded — embedding dim {}", clip.dim());
+    eprintln!("loaded: embedding dim {}", clip.dim());
 
     let texts = [
         "a photo of a cat",
