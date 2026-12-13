@@ -18,7 +18,14 @@ export ANDROID_NDK_HOME
 
 cd "$repo"
 target="${CARGO_TARGET_DIR:-$repo/target}"
-cargo ndk -t arm64-v8a -t x86_64 -P 26 build --release -p tessera-mobile-ffi
+# The library must not depend on where it was built, so that F-Droid's
+# build of a release matches the published one byte for byte. Dependency
+# sources are recorded under /cargo instead of this machine's cargo home,
+# and the checkout under /tessera. Set for this build only, so ordinary
+# builds on this machine keep their cache.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo"$'\x1f'"--remap-path-prefix=$repo=/tessera" \
+  cargo ndk -t arm64-v8a -t x86_64 -P 26 build --release -p tessera-mobile-ffi
 # Only the core: it carries everything it uses. (cargo-ndk's own -o would
 # also copy the shared libraries some dependencies build, unused here.)
 jni="$here/app/src/main/jniLibs"
