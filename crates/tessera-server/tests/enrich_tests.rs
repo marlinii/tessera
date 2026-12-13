@@ -116,7 +116,7 @@ async fn a_new_photo_overtakes_a_backlog_of_slow_captions() {
     }
     assert!(
         analyzed,
-        "a new photo waited on the caption backlog — captions done: {}",
+        "a new photo waited on the caption backlog (captions done: {})",
         captioned.load(Ordering::Relaxed)
     );
     assert!(
@@ -236,7 +236,7 @@ async fn bursts_are_grouped_after_the_work_is_done_not_during_it() {
     let last_pass_at = last_pass_at.expect("the cheap passes finished");
     assert!(
         grouped_at > last_pass_at,
-        "grouping ran at event {grouped_at}, before the passes finished at {last_pass_at} — \
+        "grouping ran at event {grouped_at}, before the passes finished at {last_pass_at}: \
          a frame arriving after that walk is never put in its burst"
     );
 

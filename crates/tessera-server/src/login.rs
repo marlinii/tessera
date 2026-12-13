@@ -462,7 +462,7 @@ pub(crate) fn sign_in_with(login: &Login, req: SignIn) -> Response {
     if !ok {
         return refuse(
             StatusCode::UNAUTHORIZED,
-            "that sign-in link was used already, or is not this library's — run `tessera open` again",
+            "that sign-in link was used already, or is not this library's: run `tessera open` again",
         );
     }
     (

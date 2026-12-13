@@ -954,7 +954,7 @@ async fn assign(State(st): State<AppState>, Json(req): Json<Assign>) -> ApiResul
         let leaves = brain.locality.leaves();
         if leaves && req.accepted_warning.as_deref() != Some(warning_version().as_str()) {
             return Err(tessera_core::Error::InvalidData(format!(
-                "warning: photos given to {} leave this computer — read and accept the warning \
+                "warning: photos given to {} leave this computer; read and accept the warning \
                  first (version {})",
                 brain.name,
                 warning_version()
@@ -1145,7 +1145,7 @@ async fn app_sign_in(
         use std::io::BufRead;
         let program = app.find().ok_or_else(|| {
             tessera_core::Error::InvalidData(format!(
-                "`{}` is not installed on this computer — install it first",
+                "`{}` is not installed on this computer: install it first",
                 app.program()
             ))
         })?;
