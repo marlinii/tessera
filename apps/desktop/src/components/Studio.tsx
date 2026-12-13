@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { EditDraft, StudioInfo, StudioOp } from '../types';
 
 /**
- * Studio, on a photo (spec §11): restore it, redraw it in a style, give it
+ * Studio, on a photo: restore it, redraw it in a style, give it
  * more room. Each makes a draft to look at; nothing is kept until the owner
  * says so on the draft, and the original is never changed.
  */

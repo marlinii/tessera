@@ -15,7 +15,7 @@ function basename(path: string): string {
  * pretended otherwise would be lying about what it holds. Nothing here is
  * work: no pass will ask for them again until a decoder that can read them
  * arrives, and then every one of them is picked up without the owner doing
- * anything (spec §5.1).
+ * anything.
  */
 export function Unreadable() {
   const [files, setFiles] = useState<UnreadableFile[] | null>(null);

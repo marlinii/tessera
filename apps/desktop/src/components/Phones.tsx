@@ -19,7 +19,7 @@ function when(ms: number | null): string {
 }
 
 /**
- * The owner's phones (spec §5.3): pair one by scanning a QR code with the
+ * The owner's phones: pair one by scanning a QR code with the
  * Tessera app, see what each has sent, unpair one.
  */
 export function Phones() {

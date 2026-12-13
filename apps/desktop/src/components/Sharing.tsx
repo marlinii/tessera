@@ -1004,7 +1004,7 @@ function useScopeSuggestions(): { places: string[]; tags: string[]; folders: str
 
 /**
  * Give a peer a scope of photos (albums, places, months, tags, folders,
- * less anything left out) on the three dials of spec §9.2. Says how many
+ * less anything left out) on the three dials. Says how many
  * photos that is before anything is shared; the peer sees only the name.
  */
 function NewShare({
@@ -1042,7 +1042,7 @@ function NewShare({
     sensitive_held: number[];
     change: { before: number; after: number; gained: number; lost: number } | null;
   } | null>(null);
-  // Sensitive photos the owner chose to send anyway, one by one (§9.1).
+  // Sensitive photos the owner chose to send anyway, one by one.
   const [chosen, setChosen] = useState<number[]>(editing?.scope.sensitive ?? []);
   const people = useNamedPeople();
   const [faces, setFaces] = useFaces(false);
@@ -1065,7 +1065,7 @@ function NewShare({
   const key = JSON.stringify(scope);
   const empty = scope.include.length === 0;
   // A share that takes someone in goes only by a name the owner writes: the
-  // names they gave people never leave this hub (Design Law 7).
+  // names they gave people never leave this hub.
   const takesSomeoneIn = scope.include.some((s) => s.person !== undefined);
   const unnamed = takesSomeoneIn && name.trim() === '';
   // What leaves this computer about people waits for the owner's agreement,
@@ -1895,7 +1895,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
           onChange={(e) => {
             // Not named for them by itself: its members see the name, and
             // the names given to people never leave this hub unless the
-            // owner writes one (Design Law 7).
+            // owner writes one.
             setPerson(e.target.value);
           }}
         >
@@ -1954,7 +1954,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
   );
 }
 
-/** The spaces this library owns (spec §9.4). */
+/** The spaces this library owns. */
 function Spaces({
   spaces,
   peers,
@@ -1984,7 +1984,7 @@ function Spaces({
 }
 
 /**
- * Whose hub a peer is (spec §9.3, "a pairing anchors naturally to a
+ * Whose hub a peer is ("a pairing anchors naturally to a
  * contact"). Face-layer data: said by the owner, kept here, never sent to
  * that hub or any other and never told to an agent; shown only while faces
  * are on. A hub whose name matches someone named is asked about, not
@@ -2322,7 +2322,7 @@ function PeerCard({
 }
 
 /**
- * Sharing between hubs (spec §9.2–§9.3).
+ * Sharing between hubs.
  *
  * Nothing leaves this library unless it is shared here, with one named peer,
  * on three dials the owner sets, and what is in a vault never leaves through

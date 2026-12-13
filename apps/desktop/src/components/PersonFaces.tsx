@@ -6,7 +6,7 @@ import type { PersonFace } from '../types';
 const SHOWN = 48;
 
 /**
- * Checking who the library filed under someone (spec §9.2).
+ * Checking who the library filed under someone.
  *
  * A share by person sends only the photos confirmed to show them, so this
  * is where a share of "Mom" is decided: each face the library matched to

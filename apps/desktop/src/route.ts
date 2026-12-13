@@ -20,19 +20,19 @@ export type Route =
   | { kind: 'vaults' }
   | { kind: 'sharing' }
   | { kind: 'unreadable' }
-  // The circles (spec §10.3), and a tie in them opened: two people together.
+  // The circles, and a tie in them opened: two people together.
   | { kind: 'circles' }
-  // The "you" dashboard (spec §10.6).
+  // The "you" dashboard.
   | { kind: 'you' }
-  // Faces on and off, and the agreement to share people (Design Law 7).
+  // Faces on and off, and the agreement to share people.
   | { kind: 'faces' }
   // The library's encryption and recovery words.
   | { kind: 'security' }
-  // What the library knows, written out and signed (spec §13.2).
+  // What the library knows, written out and signed.
   | { kind: 'exports' }
   // The AI brains the owner added, and what each does (no AI ships built in).
   | { kind: 'brains' }
-  // The owner's phones, sending their photos (spec §5.3).
+  // The owner's phones, sending their photos.
   | { kind: 'phones' }
   | { kind: 'together'; a: number; b: number }
   | { kind: 'search'; query: string; semantic: boolean }

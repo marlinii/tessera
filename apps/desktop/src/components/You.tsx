@@ -348,7 +348,7 @@ function People({ people }: { people: YouStats['people'] }) {
 }
 
 /**
- * The "you" dashboard (spec §10.6) reads the library back as a life:
+ * The "you" dashboard reads the library back as a life:
  * how much was photographed and when, the places returned to, the cameras
  * carried, where the owner has been, and who they photograph most.
  *

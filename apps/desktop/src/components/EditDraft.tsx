@@ -4,7 +4,7 @@ import { api } from '../api';
 import type { DraftAbout, EditDraft as Draft } from '../types';
 
 /**
- * A draft waiting on the owner (spec §8.3, §11): composed by an agent, or
+ * A draft waiting on the owner: composed by an agent, or
  * asked of Studio. Nothing has been saved yet: Keep writes a *new* photo and
  * leaves the original alone, Discard throws the draft away. The choice is
  * always the owner's, and when a model generated the picture, that is said

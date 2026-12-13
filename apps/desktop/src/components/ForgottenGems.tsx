@@ -18,7 +18,7 @@ function why(g: Gem): string {
 }
 
 /**
- * "Forgotten gems" (spec §10.4): good photographs from more than a year ago
+ * "Forgotten gems": good photographs from more than a year ago
  * that have never been opened here, the ones from a trip or gathering or
  * with people in them first. Opening one takes it off the list. Says
  * nothing when there is nothing.

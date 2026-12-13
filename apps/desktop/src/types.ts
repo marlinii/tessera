@@ -121,7 +121,7 @@ export interface VaultShare {
 }
 
 /**
- * A part of the library the owner has put away (spec §9.1).
+ * A part of the library the owner has put away.
  *
  * The list is visible whether or not a vault is open (you have to be able
  * to find one to unlock it), and so is how much it holds. What a sealed
@@ -144,7 +144,7 @@ export type VaultContents =
   | { contents: 'move_to'; to: number }
   | { contents: 'forget' };
 
-/** A folder the library watches (spec §5.1). */
+/** A folder the library watches. */
 export interface SourceFolder {
   path: string;
   added_at: number;
@@ -181,7 +181,7 @@ export interface GeoLocation {
   place_source: 'geocoder' | 'photo' | null;
 }
 
-/** Technical quality measured at ingest (spec §6 Pass 1). */
+/** Technical quality measured at ingest (Pass 1). */
 export interface Quality {
   sharpness: number;
   exposure: number;
@@ -249,7 +249,7 @@ export interface PhotoDetails {
   /** Every time this photo was sent off this computer to a brain. */
   sent?: SentRecord[];
   group: Burst | null;
-  /** What the library thinks this photo is a photo of (spec §6 Pass 4). */
+  /** What the library thinks this photo is a photo of (Pass 4). */
   entities: Entity[];
 }
 
@@ -348,7 +348,7 @@ export interface YearCount {
   photos: number;
 }
 
-/** A person in the circles (spec §10.3). */
+/** A person in the circles. */
 export interface CirclePerson {
   cluster_id: number;
   display_name: string | null;
@@ -365,7 +365,7 @@ export interface CircleTie {
 }
 
 /**
- * A paired hub, as the circles draw it (spec §10.3, federated mode): from
+ * A paired hub, as the circles draw it (federated mode): from
  * what this hub knows, never asked of the other. `person` is the cluster the
  * owner said it is: null for "no one here", absent when not said or while
  * faces are off.
@@ -392,7 +392,7 @@ export interface Circles {
   spaces: CircleSpace[];
 }
 
-/** The "you" dashboard (spec §10.6). Times are unix millis. */
+/** The "you" dashboard. Times are unix millis. */
 export interface YouStats {
   photos: number;
   dated: number;
@@ -424,7 +424,7 @@ export interface BrainEventDetails {
   photo_ids: number[];
 }
 
-/** A node in the agent-drawn entity graph (spec §8.3 `show_graph`). */
+/** A node in the agent-drawn entity graph (`show_graph`). */
 export interface GraphNode {
   id: number;
   kind: string;
@@ -485,7 +485,7 @@ export interface Correction {
   created_at: number;
 }
 
-/** One operation in an edit (spec §8.3). */
+/** One operation in an edit. */
 export interface EditOpSpec {
   op: string;
   text?: string;
@@ -509,13 +509,13 @@ export interface Derivation {
   created_at: number;
   /** What made it, when Studio did. */
   model: string | null;
-  /** A trained model generated some or all of it (Design Law 8). */
+  /** A trained model generated some or all of it. */
   generated: boolean;
   /** The file carries a signed content credential saying so. */
   credentialed: boolean;
 }
 
-/** What Studio is in this library (spec §11). */
+/** What Studio is in this library. */
 export interface StudioInfo {
   provider: string;
   /** Whether it uses a trained model at all. */
@@ -563,7 +563,7 @@ export interface PhotoProvenance {
   by_peer?: string | null;
 }
 
-/** What an agent asked the screen to show (spec §8.3). */
+/** What an agent asked the screen to show. */
 export type PresentView =
   | { view: 'photo'; photo_id: number }
   | { view: 'results'; title: string; photo_ids: number[] }
@@ -617,7 +617,7 @@ export type ServerEvent =
   | { type: 'present'; agent: string; view: PresentView };
 
 // ---------------------------------------------------------------------------
-// Sharing between hubs (spec §9.2–§9.3)
+// Sharing between hubs
 // ---------------------------------------------------------------------------
 
 /**
@@ -718,11 +718,11 @@ export interface PersonFace {
   earlier: boolean;
 }
 
-/** What a share holds: any `include`, less any `exclude` (spec §9.2). */
+/** What a share holds: any `include`, less any `exclude`. */
 export interface Scope {
   include: Selection[];
   exclude: Selection[];
-  /** Sensitive photos the owner chose, one by one, to send anyway (§9.1). */
+  /** Sensitive photos the owner chose, one by one, to send anyway. */
   sensitive?: number[];
 }
 
@@ -744,7 +744,7 @@ export interface OutgoingShare {
   role: ShareRole;
   content: ContentLevel;
   memory: MemoryLevel;
-  /** Whether their agents may search it through this hub (spec §8.7). */
+  /** Whether their agents may search it through this hub. */
   agents: boolean;
   /** Whether originals keep where they were taken; they leave without it unless so. */
   keep_location: boolean;
@@ -762,7 +762,7 @@ export interface SpaceMember {
 }
 
 /**
- * A space this library owns (spec §9.4): one of its albums, which every
+ * A space this library owns: one of its albums, which every
  * member looks at and (as their role allows) adds to and takes out of.
  */
 export interface OwnedSpace {
@@ -951,7 +951,7 @@ export interface PeerAuditEntry {
   created_at: number;
 }
 
-/** A screenshot holding a photograph, still to decide (spec §10.4). */
+/** A screenshot holding a photograph, still to decide. */
 export interface Rescuable {
   screenshot: number;
   /** Where the photograph is: [x, y, w, h] as fractions of the frame. */
@@ -959,7 +959,7 @@ export interface Rescuable {
   taken_at: number | null;
 }
 
-/** A set of photos the library thinks is worth gathering (spec §10.4). */
+/** A set of photos the library thinks is worth gathering. */
 export interface Suggestion {
   /** What an answer is recorded against. */
   key: string;
@@ -989,7 +989,7 @@ export interface SecurityStatus {
   face_key_place: string | null;
 }
 
-/** One of the datasets an export can hold (spec §13.2). */
+/** One of the datasets an export can hold. */
 export type ExportKind = 'captions' | 'graph' | 'questions' | 'corrections' | 'receipts';
 
 /** The use the owner allows of an export; signed with it. */
@@ -1058,7 +1058,7 @@ export interface ReceiptTally {
   hub: string | null;
 }
 
-/** One photo's receipt, checked (spec §14.1). */
+/** One photo's receipt, checked. */
 export interface PhotoReceipt {
   receipt: { content_hash: string; received_at: number; hub: string; signature: string } | null;
   signed?: boolean;
@@ -1199,7 +1199,7 @@ export interface BrainApp {
   failed: string | null;
 }
 
-/** A phone the owner paired, sending its photos to the library (spec §5.3). */
+/** A phone the owner paired, sending its photos to the library. */
 export interface PairedPhone {
   id: number;
   name: string;

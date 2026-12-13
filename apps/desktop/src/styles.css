@@ -627,7 +627,7 @@ button:disabled {
   letter-spacing: 0.06em;
 }
 
-/* Presentation views an agent can drive (spec §8.3). */
+/* Presentation views an agent can drive. */
 .comparison {
   display: flex;
   gap: 12px;
@@ -698,7 +698,7 @@ button:disabled {
   color: var(--muted);
 }
 
-/* A draft edit awaiting the owner's decision (spec §8.3). */
+/* A draft edit awaiting the owner's decision. */
 .draft-badge {
   border-color: var(--accent);
   color: var(--accent);
@@ -735,7 +735,7 @@ button:disabled {
   font-size: 12px;
 }
 
-/* The owner's control room over connected agents (spec §8.7). */
+/* The owner's control room over connected agents. */
 .agents {
   display: grid;
   grid-template-columns: minmax(180px, 240px) 1fr;
@@ -886,7 +886,7 @@ button:disabled {
   word-break: break-all;
 }
 
-/* Watched folders (spec §5.1). */
+/* Watched folders. */
 .watched {
   display: flex;
   align-items: center;
@@ -934,7 +934,7 @@ button:disabled {
   color: var(--accent-2);
 }
 
-/* The frame worth keeping, out of a burst (spec §6 Pass 1). */
+/* The frame worth keeping, out of a burst (Pass 1). */
 .kindbadge.best {
   border-color: var(--accent-2);
   color: var(--accent-2);
@@ -1335,7 +1335,7 @@ button:disabled {
 }
 
 /*
- * Vaults (spec §9.1).
+ * Vaults.
  *
  * The one screen where the lock is the subject rather than a side effect. A
  * sealed vault is listed and says how much it holds (you have to be able to
@@ -1510,7 +1510,7 @@ button.danger {
   font-size: 11px;
 }
 
-/* Sharing between hubs (spec §9.2–§9.3). */
+/* Sharing between hubs. */
 .sharing {
   display: flex;
   flex-direction: column;
@@ -2010,7 +2010,7 @@ button.danger {
   font-size: 13px;
 }
 
-/* The circles (spec §10.3). */
+/* The circles. */
 .circles svg {
   width: 100%;
   max-width: 820px;
@@ -2160,7 +2160,7 @@ button.danger {
   transition: opacity 0.6s ease;
 }
 
-/* The "you" dashboard (spec §10.6). */
+/* The "you" dashboard. */
 .you {
   max-width: 860px;
 }
@@ -2341,7 +2341,7 @@ button.danger {
   margin: 6px 0 0;
 }
 
-/* Faces: consent and the switch (Design Law 7). */
+/* Faces: consent and the switch. */
 .faces {
   max-width: 680px;
 }
@@ -2442,7 +2442,7 @@ button.danger {
   color: #f2a29c;
 }
 
-/* Checking who is who (§9.2): a share by person sends only confirmed faces. */
+/* Checking who is who: a share by person sends only confirmed faces. */
 .person-faces {
   margin: 0 0 18px;
 }
@@ -2838,7 +2838,7 @@ ul.destroyed {
   margin: 6px 0 10px;
 }
 
-/* Exports: what the library knows, written out and signed (spec §13.2). */
+/* Exports: what the library knows, written out and signed. */
 .exports {
   max-width: 760px;
   font-size: 14px;
@@ -2895,7 +2895,7 @@ ul.destroyed {
   font-size: 12px;
 }
 
-/* A photo's receipt, in its detail panel (spec §14.1). */
+/* A photo's receipt, in its detail panel. */
 .receipt {
   font-size: 12px;
   color: var(--muted);
@@ -2906,7 +2906,7 @@ ul.destroyed {
   color: #f0b35b;
 }
 
-/* Made, not taken (spec §11, Design Law 8): on the tile, top right, always. */
+/* Made, not taken: on the tile, top right, always. */
 .tile .madebadge {
   position: absolute;
   top: 6px;
@@ -3181,7 +3181,7 @@ button.danger:disabled {
   margin: 0 0 10px;
 }
 
-/* The owner's phones (spec §5.3). */
+/* The owner's phones. */
 .phones {
   max-width: 760px;
   font-size: 14px;

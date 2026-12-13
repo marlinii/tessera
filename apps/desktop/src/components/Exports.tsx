@@ -71,7 +71,7 @@ function usageSays(usage: ExportUsage): string {
 }
 
 /**
- * Exports (spec §13.2): what the library knows, written out as files the
+ * Exports: what the library knows, written out as files the
  * owner can train on or load elsewhere, signed by the library. They are
  * written beside the library and go nowhere unless the owner moves them.
  */
