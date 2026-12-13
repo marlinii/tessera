@@ -32,7 +32,7 @@ export function WordsReminder() {
   if (!status.encrypted || status.words_confirmed !== null) return null;
   return (
     <p className="security-banner">
-      🔐 Your library is encrypted. Write down its recovery words — they are the only way to open it from a
+      🔐 Your library is encrypted. Write down its recovery words: they are the only way to open it from a
       backup, on another computer, or if this one’s keychain loses its key.{' '}
       <Link to={href({ kind: 'security' })}>Show them</Link>
     </p>
@@ -85,8 +85,8 @@ export function Security() {
     <div className="security">
       {status.encrypted ? (
         <div className="faces-state on">
-          <strong>Your library is encrypted.</strong> Everything Tessera knows — captions, places, names, albums,
-          shares, what agents asked — is in a database encrypted under a key kept in {status.key_place}.{' '}
+          <strong>Your library is encrypted.</strong> Everything Tessera knows (captions, places, names, albums,
+          shares, what agents asked) is in a database encrypted under a key kept in {status.key_place}.{' '}
           {status.thumbnails_sealed ? 'Thumbnails are encrypted too. ' : ''}A copy of the library’s folder, wherever
           it ends up, can be opened only with its recovery words.
           {status.note ? <p className="faces-carry">{status.note}</p> : null}
@@ -102,8 +102,8 @@ export function Security() {
           <h3>Recovery words</h3>
           <p>
             24 words that are your library’s key. With them, it opens from any backup ever made of it, on another
-            computer, or here if the keychain loses its key. Without them, none of that can be done — not by you,
-            and not by anyone. Write them on paper and keep it somewhere safe; anyone holding them and a copy of
+            computer, or here if the keychain loses its key. Without them, none of that can be done, by you
+            or by anyone. Write them on paper and keep it somewhere safe; anyone holding them and a copy of
             the library can read it.
           </p>
           {status.words_confirmed !== null ? (
@@ -176,7 +176,7 @@ export function Unlock({ why }: { why: string | null }) {
     <main className="signin">
       <h1>Your library is locked</h1>
       <p>
-        Tessera cannot open it without its recovery words{why ? `: ${why}` : ''}. Type the 24 words — in any case,
+        Tessera cannot open it without its recovery words{why ? `: ${why}` : ''}. Type the 24 words in any case,
         numbered or not; the first four letters of each are enough.
       </p>
       <form

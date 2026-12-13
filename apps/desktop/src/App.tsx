@@ -530,7 +530,7 @@ export default function App() {
         case 'results':
           setPhotos(v.photo_ids.map((id) => ({ id })));
           setView({ kind: 'results', title: v.title });
-          say(`showed ${v.photo_ids.length} photos — “${v.title}”`);
+          say(`showed ${v.photo_ids.length} photos: “${v.title}”`);
           break;
         case 'comparison':
           setPhotos(v.photo_ids.map((id) => ({ id })));
@@ -564,7 +564,7 @@ export default function App() {
         case 'edit_preview':
           // A proposal, not a change: it waits here until the owner decides.
           setDraft({ photo_id: v.photo_id, preview_url: v.preview_url, ops: v.ops });
-          say('proposed an edit — nothing is saved yet');
+          say('proposed an edit: nothing is saved yet');
           break;
       }
       window.setTimeout(() => setScan(null), 6000);
@@ -583,13 +583,13 @@ export default function App() {
       } else if (e.type === 'photo_unreadable') {
         setScan({
           active: true,
-          text: `Kept ${basename(e.path)} — its format cannot be read yet`,
+          text: `Kept ${basename(e.path)}; its format cannot be read yet`,
         });
         loadPending();
       } else if (e.type === 'photo_missing') {
         setScan({
           active: false,
-          text: `${basename(e.path)} is no longer on disk — kept, marked missing`,
+          text: `${basename(e.path)} is no longer on disk; kept and marked missing`,
         });
         window.setTimeout(() => setScan(null), 6000);
       } else if (e.type === 'scan_complete') {
@@ -610,14 +610,14 @@ export default function App() {
         setRunningPass('text');
         setScan({ active: true, text: `Reading text in ${e.pending} photos…` });
       } else if (e.type === 'photo_text_found') {
-        setScan({ active: true, text: `Found text — “${e.text}”` });
+        setScan({ active: true, text: `Found text: “${e.text}”` });
       } else if (e.type === 'ocr_complete') {
         setRunningPass(null);
         loadPending();
         setScan({
           active: false,
           text:
-            `Text pass done — ${e.with_text} of ${e.scanned} photos have text` +
+            `Text pass done: ${e.with_text} of ${e.scanned} photos have text` +
             (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
         });
         window.setTimeout(() => setScan(null), 5000);
@@ -631,7 +631,7 @@ export default function App() {
         setScan({
           active: false,
           text:
-            `Appearance done — ${e.analyzed} analyzed` +
+            `Appearance done: ${e.analyzed} analyzed` +
             (strays > 0 ? `, ${e.screenshots} screenshots, ${e.documents} documents` : '') +
             (e.tiered_sensitive > 0 ? `, ${e.tiered_sensitive} marked sensitive` : ''),
         });
@@ -646,7 +646,7 @@ export default function App() {
         loadPending();
         setScan({
           active: false,
-          text: `Objects done — ${e.labels} labels across ${e.tagged} photos`,
+          text: `Objects done: ${e.labels} labels across ${e.tagged} photos`,
         });
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'faces_started') {
@@ -657,7 +657,7 @@ export default function App() {
         loadPending();
         setScan({
           active: false,
-          text: `Faces done — ${e.faces} faces across ${e.clusters} people`,
+          text: `Faces done: ${e.faces} faces across ${e.clusters} people`,
         });
         loadPeople();
         window.setTimeout(() => setScan(null), 5000);
@@ -665,13 +665,13 @@ export default function App() {
         setRunningPass('captions');
         setScan({ active: true, text: `Describing ${e.pending} photos…` });
       } else if (e.type === 'photo_captioned') {
-        setScan({ active: true, text: `Described — “${e.caption}”` });
+        setScan({ active: true, text: `Described: “${e.caption}”` });
       } else if (e.type === 'caption_complete') {
         setRunningPass(null);
         loadPending();
         setScan({
           active: false,
-          text: `Descriptions ready — ${e.captioned} photos captioned`,
+          text: `Descriptions ready: ${e.captioned} photos captioned`,
         });
         window.setTimeout(() => setScan(null), 5000);
       } else if (e.type === 'present') {
@@ -681,7 +681,7 @@ export default function App() {
       } else if (e.type === 'brain_updated') {
         setScan({
           active: false,
-          text: `Memory updated — ${e.events} events, ${e.entities} entities`,
+          text: `Memory updated: ${e.events} events, ${e.entities} entities`,
         });
         refreshOverview();
         loadEvents();
@@ -831,7 +831,7 @@ export default function App() {
             value={queryInput}
             onChange={(e) => setQueryInput(e.target.value)}
             placeholder={
-              semantic ? 'Semantic search — “a dog on the beach”…' : 'Search — names, places, text…'
+              semantic ? 'Semantic search: “a dog on the beach”…' : 'Search names, places, text…'
             }
           />
           <label className="semtoggle" title="Semantic (CLIP) search">
@@ -908,7 +908,7 @@ export default function App() {
                 className="statlink vaultopen"
                 title={`Open: ${openVaults
                   .map((v) => v.name)
-                  .join(', ')} — click to seal everything`}
+                  .join(', ')}: click to seal everything`}
                 onClick={() => {
                   api
                     .lockAllVaults()
@@ -992,7 +992,7 @@ export default function App() {
                 person?
               </p>
               <button type="button" onClick={() => renamePerson(nameClash.person, nameClash.name, true)}>
-                Same person — merge them
+                Same person: merge them
               </button>{' '}
               <button type="button" onClick={() => renamePerson(nameClash.person, nameClash.name, false)}>
                 Two different people
@@ -1011,7 +1011,7 @@ export default function App() {
                   <Link to={href({ kind: 'sharing' })}>{h.name}</Link>
                 </span>
               ))}{' '}
-              — paired; what you share with them is on the Sharing screen.
+              (paired; what you share with them is on the Sharing screen).
             </p>
           ) : null}
           {view.kind === 'person' ? (

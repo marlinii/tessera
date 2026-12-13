@@ -48,17 +48,17 @@ export function EditDraft({
       <div className="modal draft" onClick={(e) => e.stopPropagation()}>
         <img className="detail-img" src={`${api.base}${draft.preview_url}`} alt="" />
         <div className="detail-side">
-          <span className="kindbadge draft-badge">draft — not saved</span>
+          <span className="kindbadge draft-badge">draft, not saved</span>
           <p className="draft-summary">{summary}</p>
           {about?.generated ? (
             <p className="made-note generated">
               <strong>A model generated this picture.</strong> It is not a photograph of anything that happened.
-              If you keep it, it is marked as generated for good — on its tile, in its file, and wherever it is
+              If you keep it, it is marked as generated for good: on its tile, in its file, and wherever it is
               shared.
             </p>
           ) : about?.studio ? (
             <p className="made-note">
-              Made by adjusting the photo itself — nothing in it was invented. If you keep it, it is marked as
+              Made by adjusting the photo itself: nothing in it was invented. If you keep it, it is marked as
               edited.
             </p>
           ) : null}

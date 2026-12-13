@@ -55,7 +55,7 @@ function sentence(c: Correction): { subject: string; said: string } {
       const n = Array.isArray(after.confirmed) ? after.confirmed.length : 0;
       return {
         subject: `${n} ${n === 1 ? 'face' : 'faces'}`,
-        said: `are ${text(after.name) ?? `person ${key}`} — confirmed`,
+        said: `are ${text(after.name) ?? `person ${key}`}: confirmed`,
       };
     }
     case 'face':
@@ -68,7 +68,7 @@ function sentence(c: Correction): { subject: string; said: string } {
         ? { subject: `The suggestion “${text(after.title) ?? key}”`, said: 'is not wanted' }
         : {
             subject: `The suggestion “${text(after.title) ?? key}”`,
-            said: 'is taken — its album made (undoing takes its photos back out)',
+            said: 'is taken and its album made (undoing takes its photos back out)',
           };
     case 'rescue':
       return after.dismissed === true
@@ -81,7 +81,7 @@ function sentence(c: Correction): { subject: string; said: string } {
       const word: Record<string, string> = {
         'public-ish': 'not sensitive',
         personal: 'personal',
-        sensitive: 'sensitive — held back from every share',
+        sensitive: 'sensitive (held back from every share)',
       };
       const tier = text(after.tier) ?? '?';
       return { subject: `Photo #${key}`, said: `is ${word[tier] ?? tier}` };
@@ -153,7 +153,7 @@ export function Corrections({ onChanged }: { onChanged: () => void }) {
               className="correction-undo"
               disabled={undoing === c.id}
               onClick={() => undo(c.id)}
-              title="Withdraw this — the library goes back to what it read for itself"
+              title="Withdraw this: the library goes back to what it read for itself"
             >
               {undoing === c.id ? 'undoing…' : 'undo'}
             </button>

@@ -119,7 +119,7 @@ export function PhotoGrid({
   photos,
   onSelect,
   onReachEnd,
-  empty = 'No photos here yet — watch a folder to begin.',
+  empty = 'No photos here yet: watch a folder to begin.',
 }: {
   photos: TilePhoto[];
   onSelect: (id: number) => void;
@@ -238,8 +238,8 @@ export function PhotoGrid({
                 title={tile.photo.file_path ?? String(tile.photo.id)}
               >
                 {/* Unreadable only when the library says so: no size *recorded*.
-                    A list handed over as bare ids — an album, a person, an
-                    agent's results — has no sizes yet, and its photos are
+                    A list handed over as bare ids (an album, a person, an
+                    agent's results) has no sizes yet, and its photos are
                     perfectly readable. */}
                 {tile.photo.width !== null && tile.photo.height !== null ? (
                   <img
@@ -278,7 +278,7 @@ export function PhotoGrid({
                   <span
                     className="badge burst"
                     role="button"
-                    title={`${tile.count - 1} more frames of this — click to show them`}
+                    title={`${tile.count - 1} more frames of this: click to show them`}
                     onClick={(e) => {
                       // Opening the burst is not opening the photo.
                       e.stopPropagation();
@@ -294,8 +294,8 @@ export function PhotoGrid({
                     role="button"
                     title={
                       tile.photo.group_best
-                        ? 'the sharpest frame of this burst — click to collapse'
-                        : 'one frame of a burst — click to collapse'
+                        ? 'the sharpest frame of this burst: click to collapse'
+                        : 'one frame of a burst: click to collapse'
                     }
                     onClick={(e) => {
                       e.stopPropagation();

@@ -44,7 +44,7 @@ export function PersonFaces({
     return (
       <section className="person-faces">
         <p className="event-summary">
-          Who is this? Name them above to share photos of them — and only photos you then confirm
+          Who is this? Name them above to share photos of them, and only photos you then confirm
           show them are ever sent.
         </p>
         <div className="person-faces-grid">
@@ -88,7 +88,7 @@ export function PersonFaces({
         <>
           <div className="person-faces-head">
             <strong>
-              {waiting.length} to check — is this {name}?
+              {waiting.length} to check: is this {name}?
             </strong>
             <button
               type="button"
@@ -129,7 +129,7 @@ export function PersonFaces({
                   <button
                     type="button"
                     disabled={busy}
-                    title={`This is not ${name} — take it out`}
+                    title={`This is not ${name}: take it out`}
                     onClick={() => act(api.notThem(f.id))}
                   >
                     ✗

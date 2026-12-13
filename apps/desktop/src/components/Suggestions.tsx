@@ -59,7 +59,7 @@ export function Suggestions({ onSelect }: { onSelect: (id: number) => void }) {
           <div className="suggestion-acts">
             {made[s.key] !== undefined ? (
               <span className="rescue-kept">
-                Made “{s.title}” — <Link to={href({ kind: 'album', id: made[s.key] })}>open the album</Link>
+                Made “{s.title}”: <Link to={href({ kind: 'album', id: made[s.key] })}>open the album</Link>
               </span>
             ) : (
               <>
