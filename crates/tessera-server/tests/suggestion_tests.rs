@@ -87,7 +87,7 @@ async fn a_suggestion_is_offered_taken_and_taken_back() {
     assert_eq!(s["title"], "Grandpa");
     assert_eq!(
         s["sentence"],
-        "9 photos of Grandpa, 2012–2016 — the last from 2016, and none opened here. An album of them?"
+        "9 photos of Grandpa, 2012–2016: the last from 2016, and none opened here. An album of them?"
     );
     let key = s["key"].as_str().unwrap().to_string();
 

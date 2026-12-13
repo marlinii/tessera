@@ -136,7 +136,7 @@ export function AlbumsPanel({
                 key={c.name}
                 to={href({ kind: 'search', query: c.name, semantic: false })}
                 className="swatch-link"
-                title={`Search for ${c.name} — ${c.photos} photos`}
+                title={`Search for ${c.name}: ${c.photos} photos`}
                 onNavigate={() => onSearch(c.name)}
               >
                 <span className="swatch" style={{ background: c.hex }} aria-hidden="true" />
@@ -247,7 +247,7 @@ export function AlbumsPanel({
             <div className="watched" key={s.path} title={s.path}>
               {/* The whole path, ellipsised at the front: two folders both
                   called "photos" are otherwise indistinguishable. The <bdi>
-                  keeps the leading slash where it belongs — without it the
+                  keeps the leading slash where it belongs: without it the
                   right-to-left trick moves it to the end of the line. */}
               <span className="watched-path">
                 <bdi>{s.path}</bdi>

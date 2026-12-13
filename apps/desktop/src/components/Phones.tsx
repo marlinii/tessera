@@ -98,7 +98,7 @@ export function Phones() {
   return (
     <div className="phones">
       <p className="phones-lead">
-        The Tessera app on your phone sends the photos you take to this library — only the new ones,
+        The Tessera app on your phone sends the photos you take to this library: only the new ones,
         the originals byte for byte, on Wi-Fi while it charges unless you tell it otherwise. It
         finds this computer at home directly, and away the same way your sharing does: no one
         else&apos;s server in between.
@@ -191,7 +191,7 @@ export function Phones() {
           </ul>
         )}
         <p className="phones-muted">
-          What your phones send is kept with the library, in its <code>phones</code> folder —
+          What your phones send is kept with the library, in its <code>phones</code> folder:
           encrypted, when the library is. Deleting a photo here does not make the phone send it
           again.
         </p>

@@ -568,7 +568,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
         })?;
         let found = self.rendezvous().await?.find(&code).await?.ok_or_else(|| {
             ShareError::Refused(
-                "no hub is waiting with that code — check the first two words, or ask for a new one"
+                "no hub is waiting with that code: check the first two words, or ask for a new one"
                     .into(),
             )
         })?;
@@ -598,7 +598,7 @@ impl<S: ShareLibrary + Send + Sync + 'static> Hub<S> {
             .map_err(|e| ShareError::Invalid(format!("{e:?}")))?;
         let invite = crate::code::open_invite(&key, &sealed).map_err(|_| {
             ShareError::Refused(
-                "those are not the words that hub gave — check the last two, or ask for a new code"
+                "those are not the words that hub gave: check the last two, or ask for a new code"
                     .into(),
             )
         })?;

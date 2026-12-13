@@ -65,7 +65,7 @@ function SignIns({ onChanged }: { onChanged: () => void }) {
       <h3>Agents over HTTP</h3>
       <p className="agent-signins-note">
         An agent harness that speaks MCP over HTTP signs in at <code>{endpoint}</code> with a token of its own.
-        The token makes it that agent and no other, and reaches nothing but MCP — so what you allow each agent
+        The token makes it that agent and no other, and reaches nothing but MCP, so what you allow each agent
         below holds. (A harness that runs <code>tessera mcp --agent NAME</code> needs none.)
       </p>
       <form
@@ -93,7 +93,7 @@ function SignIns({ onChanged }: { onChanged: () => void }) {
       {made ? (
         <div className="agent-signins-made">
           <p>
-            <strong>{made.agent}</strong>’s token — shown only now; Tessera keeps a hash of it. Put it in the
+            <strong>{made.agent}</strong>’s token: shown only now; Tessera keeps a hash of it. Put it in the
             harness’s MCP settings:
           </p>
           <pre>{`URL:    ${endpoint}
@@ -208,8 +208,8 @@ export function Agents() {
       <>
         <SignIns onChanged={loadAgents} />
         <p className="empty">
-          No agent has connected yet. When one does — over stdio or at{' '}
-          <code>/mcp</code> — it appears here with everything it is allowed to do
+          No agent has connected yet. When one does (over stdio or at{' '}
+          <code>/mcp</code>), it appears here with everything it is allowed to do
           and everything it has done.
         </p>
       </>
@@ -273,7 +273,7 @@ export function Agents() {
                           </span>
                           <span className="source">
                             {rule === null
-                              ? `default${t.default_granted ? '' : ' — off unless you allow it'}`
+                              ? `default${t.default_granted ? '' : ' (off unless you allow it)'}`
                               : 'your choice'}
                           </span>
                         </div>
@@ -307,12 +307,12 @@ export function Agents() {
                       <ShareAgreement
                         status={faces}
                         onAgreed={setFaces}
-                        why="What an agent is told goes wherever it runs. Allowed or not, these tell nothing until you agree to share people — Tessera asks you this once."
+                        why="What an agent is told goes wherever it runs. Allowed or not, these tell nothing until you agree to share people: Tessera asks you this once."
                       />
                     ) : (
                       <p className="tool-desc">
-                        Allowed, these still tell nothing until you agree to share people. Tessera asks you once — here
-                        when you allow one, or under Faces.
+                        Allowed, these still tell nothing until you agree to share people. Tessera asks you once,
+                        here when you allow one or under Faces.
                       </p>
                     )
                   ) : null}
@@ -324,7 +324,7 @@ export function Agents() {
               <section className="tool-group">
                 <div className="side-h">Your vaults</div>
                 <p className="tool-desc">
-                  Hidden from every agent unless you let this one in — and even then only
+                  Hidden from every agent unless you let this one in, and even then only
                   while the vault is unlocked. Letting it in means it can find and read those
                   photos; it still cannot change them, edit them or put them on your screen.
                 </p>
@@ -336,7 +336,7 @@ export function Agents() {
                       <div className="tool-name">
                         <code>{v.name}</code>
                         <span className={`state ${letIn && v.unlocked ? 'allowed' : 'refused'}`}>
-                          {letIn ? (v.unlocked ? 'can see in' : 'let in — vault locked') : 'hidden'}
+                          {letIn ? (v.unlocked ? 'can see in' : 'let in (vault locked)') : 'hidden'}
                         </span>
                       </div>
                       <div className="tool-actions">

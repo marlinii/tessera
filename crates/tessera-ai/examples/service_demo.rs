@@ -26,7 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let api = ServiceApi::parse(api)?;
     let (locality, destination) = locate(api, endpoint, model);
-    println!("runs: {locality:?} — photos would go to {destination}");
+    println!("runs: {locality:?}; photos would go to {destination}");
     if locality.leaves() && !allowed {
         println!("not asking: that is off this computer (add --send-off-this-computer)");
         return Ok(());

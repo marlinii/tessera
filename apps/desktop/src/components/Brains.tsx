@@ -16,13 +16,13 @@ import type {
 
 const CAPABILITIES: Record<Capability, { name: string; what: string }> = {
   descriptions: { name: 'Descriptions', what: 'a sentence or two saying what each photo shows' },
-  text: { name: 'Reading text', what: 'signs, tags, papers — anything written in a photo, made searchable' },
+  text: { name: 'Reading text', what: 'anything written in a photo (signs, tags, papers), made searchable' },
   tags: { name: 'Tags', what: 'what is in each photo: a dog, a beach, a utility pole' },
   search: {
     name: 'Search by meaning',
-    what: '“a red truck at a job site”, not just the words in a file — by a picture model on this computer, or by a service’s embedding model over each photo’s description, tags and text',
+    what: '“a red truck at a job site”, not just the words in a file, by a picture model on this computer, or by a service’s embedding model over each photo’s description, tags and text',
   },
-  faces: { name: 'Faces', what: 'finding faces and telling people apart — only ever on this computer' },
+  faces: { name: 'Faces', what: 'finding faces and telling people apart, only ever on this computer' },
   painting: { name: 'Painted styles', what: 'Studio redrawing a photo as watercolour, oil, pencil' },
 };
 
@@ -37,7 +37,7 @@ function Where({ brain }: { brain: BrainInfo }) {
     <span className={`where ${brain.locality}`}>
       {brain.locality === 'this_computer' ? '● ' : '☁ '}
       {WHERE[brain.locality]}
-      {brain.locality === 'this_computer' ? '' : ` — ${brain.destination}`}
+      {brain.locality === 'this_computer' ? '' : ` · ${brain.destination}`}
     </span>
   );
 }
@@ -85,7 +85,7 @@ function CloudWarning({
           <input type="checkbox" checked={sensitive} onChange={(e) => setSensitive(e.target.checked)} />{' '}
           <span>
             <strong>Also send photos marked sensitive, screenshots and documents</strong>
-            {' — '}
+            {': '}
             {(warning.held.sensitive + warning.held.screenshots_and_documents).toLocaleString()} now. IDs, bank
             letters, conversations, medical papers: what the library itself kept back from sharing.
           </span>
@@ -93,7 +93,7 @@ function CloudWarning({
         <label className="cloud-tick vault">
           <input type="checkbox" checked={vaulted} onChange={(e) => setVaulted(e.target.checked)} />{' '}
           <span>
-            <strong>Also send photos in my vaults</strong> — {warning.held.vaulted.toLocaleString()} now, and only
+            <strong>Also send photos in my vaults</strong>: {warning.held.vaulted.toLocaleString()} now, and only
             while their vault is open. You put these away so that nobody would see them. Sending them means
             whoever runs {warning.destination} can.
           </span>
@@ -180,7 +180,7 @@ function PlanSignIn({ provider, onAdded }: { provider: BrainProvider; onAdded: (
             ✓ Signed in with {app.signed_in}, in a store only Tessera uses.{' '}
             {app.confined
               ? 'Each photo is handed over inside a sandbox: the model can see that one picture and nothing else on this computer.'
-              : 'This system has no sandbox to confine it with, so only Claude Code — held to the one picture by its own rule — can be used.'}
+              : 'This system has no sandbox to confine it with, so only Claude Code (held to the one picture by its own rule) can be used.'}
           </p>
           <label>
             Model{' '}
@@ -229,7 +229,7 @@ function PlanSignIn({ provider, onAdded }: { provider: BrainProvider; onAdded: (
           <button type="button" className="primary" disabled={busy} onClick={() => act(api.appSignIn(id))}>
             {busy ? 'Starting…' : 'Sign in with your plan'}
           </button>
-          {app.failed ? <p className="faces-warn">{app.failed} — try again.</p> : null}
+          {app.failed ? <p className="faces-warn">{app.failed}. Try again.</p> : null}
         </>
       )}
       {error ? <p className="faces-error">{error}</p> : null}
@@ -240,11 +240,11 @@ function PlanSignIn({ provider, onAdded }: { provider: BrainProvider; onAdded: (
 /** What Ollama says a model does, in a few words for the model list. */
 function modelNote(about: OllamaModel | undefined): string {
   if (!about) return '';
-  if (about.retired) return ' — retired';
+  if (about.retired) return ' (retired)';
   const does = [about.sees_pictures ? 'sees pictures' : null, about.embeds ? 'search by meaning' : null].filter(
     Boolean,
   );
-  return does.length ? ` — ${does.join(', ')}` : ' — text only';
+  return does.length ? ` (${does.join(', ')})` : ' (text only)';
 }
 
 /** Models that can do Tessera's work first, retired ones last. */
@@ -402,8 +402,8 @@ function AddService({
             {viaApp
               ? '✓ The app is installed and signed in with your plan.'
               : signedIn.key_checked || (!key && !signedIn.used_kept_key)
-              ? `✓ Signed in — ${signedIn.models.length.toLocaleString()} models.`
-              : `${signedIn.models.length.toLocaleString()} models listed — but this provider shows its list to anyone, so your key is not checked yet. Use “Test it” after adding the brain.`}{' '}
+              ? `✓ Signed in: ${signedIn.models.length.toLocaleString()} models.`
+              : `${signedIn.models.length.toLocaleString()} models listed, but this provider shows its list to anyone, so your key is not checked yet. Use “Test it” after adding the brain.`}{' '}
             This runs{' '}
             {signedIn.locality === 'this_computer' ? 'on this computer' : `off this computer, at ${signedIn.destination}`}.
           </p>
@@ -411,7 +411,7 @@ function AddService({
             Model{' '}
             {signedIn.models.length > 0 ? (
               <select value={model} onChange={(e) => setModel(e.target.value)}>
-                <option value="">Choose a model — one that sees pictures, or an embedding model for search…</option>
+                <option value="">Choose a model: one that sees pictures, or an embedding model for search…</option>
                 {byUse(signedIn.models, signedIn.about).map((m) => (
                   <option key={m} value={m} disabled={!!signedIn.about[m]?.retired}>
                     {m}
@@ -623,7 +623,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
           [b.id]: r.answer
             ? `It answered: “${r.answer}”`
             : r.embeds
-              ? `It makes embeddings (${r.embeds} numbers) — usable for search by meaning, not for looking at photos.`
+              ? `It makes embeddings (${r.embeds} numbers): usable for search by meaning, not for looking at photos.`
               : r.ok
                 ? 'Its files are here.'
                 : 'Its files are not here.',
@@ -644,7 +644,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
       <p className="brains-lead">
         Tessera has no AI of its own. Your timeline, places, albums, sharing, Studio’s plain styles and exports work
         without any. For the rest, add a <strong>brain</strong>: a model that runs on this computer, or a service you
-        connect — on this computer, or on the internet with your own key. It is your choice for each capability, and
+        connect: on this computer, or on the internet with your own key. It is your choice for each capability, and
         anything that would send photos off this computer asks you first.
       </p>
       {overview.off_this_computer ? (
@@ -664,7 +664,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
               <li key={c.capability} className={brain ? 'on' : 'off'}>
                 <div className="cap-head">
                   <strong>{CAPABILITIES[c.capability].name}</strong>
-                  <span className="brains-muted"> — {CAPABILITIES[c.capability].what}</span>
+                  <span className="brains-muted">: {CAPABILITIES[c.capability].what}</span>
                 </div>
                 {brain ? (
                   <div>
@@ -675,7 +675,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
                         {c.status === 'loading'
                           ? 'loading…'
                           : c.status === 'missing'
-                            ? 'its files are not on this computer — get it again below'
+                            ? 'its files are not on this computer: get it again below'
                             : 'not working'}
                       </span>
                     ) : null}
@@ -698,7 +698,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
                     ) : null}
                   </div>
                 ) : (
-                  <div className="brains-muted">Off — no brain.</div>
+                  <div className="brains-muted">Off: no brain.</div>
                 )}
                 <div className="cap-actions">
                   {can.length > 0 ? (
@@ -717,7 +717,7 @@ export function Brains({ onChanged }: { onChanged: () => void }) {
                     </select>
                   ) : (
                     <span className="brains-muted">
-                      {c.by_service ? 'Add a model or a service below.' : 'Add a model below — this one runs only on this computer.'}
+                      {c.by_service ? 'Add a model or a service below.' : 'Add a model below; this one runs only on this computer.'}
                     </span>
                   )}{' '}
                   {brain ? (

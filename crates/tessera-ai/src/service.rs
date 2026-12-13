@@ -59,7 +59,7 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 
 const DESCRIBE: &str = "Describe this photograph in one or two plain sentences: what is in it \
 and what is happening. Say only what you can see. Do not guess who anyone is or name them. \
-Do not mention the image itself — no \"this image shows\".";
+Do not mention the image itself (no \"this image shows\").";
 
 const READ: &str = "Transcribe every piece of legible text in this image, exactly as written, \
 one line of the image per line of your answer. Do not add, explain, translate or correct \
@@ -222,7 +222,7 @@ impl Service {
         let result = (|| {
             if self.api != ServiceApi::Openai {
                 return Err(bad(
-                    "this kind of brain makes no embeddings — search by meaning needs an \
+                    "this kind of brain makes no embeddings: search by meaning needs an \
                      embedding model from an OpenAI-compatible service, or a local model",
                 ));
             }
@@ -240,7 +240,7 @@ impl Service {
             )?;
             let vector: Vec<f32> = answer["data"][0]["embedding"]
                 .as_array()
-                .ok_or_else(|| bad("the service gave no embedding — is this an embedding model?"))?
+                .ok_or_else(|| bad("the service gave no embedding: is this an embedding model?"))?
                 .iter()
                 .filter_map(|v| v.as_f64().map(|f| f as f32))
                 .collect();
@@ -327,11 +327,11 @@ impl Service {
                 return Err(bad(match code {
                     401 | 403 => format!("the service refused the key ({code})"),
                     400 if said.contains("key") => "the service refused the key (400)".to_string(),
-                    404 => "this service does not list its models — type the model's name \
+                    404 => "this service does not list its models: type the model's name \
                             instead; the key is checked the first time the brain is tested"
                         .to_string(),
                     _ => format!(
-                        "the service answered {code} when asked for its models — check the address"
+                        "the service answered {code} when asked for its models: check the address"
                     ),
                 }));
             }
@@ -751,12 +751,12 @@ impl OllamaModel {
         }
         match need {
             Need::Pictures if !self.sees_pictures => Some(
-                "Ollama says this model cannot see pictures — choose one marked \u{201c}sees \
+                "Ollama says this model cannot see pictures: choose one marked \u{201c}sees \
                  pictures\u{201d}"
                     .to_string(),
             ),
             Need::Embeddings if !self.embeds => Some(
-                "Ollama says this is not an embedding model — search by meaning needs one \
+                "Ollama says this is not an embedding model: search by meaning needs one \
                  (embeddinggemma, for one, runs on this computer)"
                     .to_string(),
             ),
@@ -931,7 +931,7 @@ impl ServiceTagger {
             .collect();
         let prompt = format!(
             "Which of these labels name something clearly visible in this photo? Answer with \
-             the matching labels only, exactly as written, separated by commas — at most five. \
+             the matching labels only, exactly as written, separated by commas, at most five. \
              If none fit, answer NONE.\n\nLabels: {}",
             labels.join(", ")
         );

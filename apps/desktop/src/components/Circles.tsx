@@ -36,7 +36,7 @@ function yearOf(ms: number): number {
 
 function hubTitle(h: CircleHub): string {
   const shares = h.shares === 0 ? 'nothing shared with it' : `${h.shares} ${h.shares === 1 ? 'share' : 'shares'}`;
-  return `${h.name} — a paired hub, ${shares}`;
+  return `${h.name}: a paired hub, ${shares}`;
 }
 
 /** Why a paired hub is listed rather than drawn on someone's circle. */
@@ -331,7 +331,7 @@ export function Circles() {
               onFocus={() => setHover(p.cluster_id)}
               onBlur={() => setHover(null)}
             >
-              <title>{`${nameOf(p)} — ${n} ${n === 1 ? 'photo' : 'photos'}`}</title>
+              <title>{`${nameOf(p)}: ${n} ${n === 1 ? 'photo' : 'photos'}`}</title>
               <circle cx={pt.x} cy={pt.y} style={{ r }} r={r} />
               <text className="circles-label" x={pt.x} y={pt.y + r + 14} textAnchor="middle">
                 {nameOf(p)}
@@ -355,7 +355,7 @@ export function Circles() {
               y2={pb.y}
               style={{ opacity: hubShown(ha) && hubShown(hb) ? 1 : 0 }}
             >
-              <title>{`${space.name ?? 'A space'} — ${ha.name} and ${hb.name} are both in it`}</title>
+              <title>{`${space.name ?? 'A space'}: ${ha.name} and ${hb.name} are both in it`}</title>
             </line>
           );
         })}
@@ -463,7 +463,7 @@ export function Circles() {
       ) : null}
       <p className="circles-note">
         Only on this computer. The circles come from your face layer, which is never shared or
-        shown to an agent. Linked hubs are drawn from what this computer knows — nothing is
+        shown to an agent. Linked hubs are drawn from what this computer knows: nothing is
         asked of them, and their people never reach you.
       </p>
     </div>

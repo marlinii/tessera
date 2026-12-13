@@ -86,7 +86,7 @@ async fn confirmed(State(st): State<AppState>, Json(req): Json<Typed>) -> ApiRes
         let right = typed == *word || (typed.len() >= 4 && word.starts_with(&typed));
         if !right {
             return Err(ShareApiError::Bad(format!(
-                "word {} is not that — look at what you wrote down again",
+                "word {} is not that: look at what you wrote down again",
                 i + 1
             )));
         }

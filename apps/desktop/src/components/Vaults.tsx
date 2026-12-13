@@ -48,7 +48,7 @@ function DeleteVault({
       <p className="vault-delete-q">
         Delete <strong>{vault.name}</strong>?{' '}
         {vault.photos > 0
-          ? `It holds ${vault.photos} ${vault.photos === 1 ? 'photo' : 'photos'} — what should happen to them?`
+          ? `It holds ${vault.photos} ${vault.photos === 1 ? 'photo' : 'photos'}. What should happen to them?`
           : 'It is empty.'}
         {vault.shared_with.length > 0
           ? ` Sharing it with ${vault.shared_with.map((s) => s.peer ?? 'a peer').join(', ')} ends with it.`
@@ -63,7 +63,7 @@ function DeleteVault({
               checked={choice === 'release'}
               onChange={() => setChoice('release')}
             />
-            Put them back in the library — visible like any other photo.
+            Put them back in the library: visible like any other photo.
           </label>
           <label className={others.length === 0 ? 'disabled' : ''}>
             <input
@@ -97,7 +97,7 @@ function DeleteVault({
               checked={choice === 'forget'}
               onChange={() => setChoice('forget')}
             />
-            Forget them — out of the library. The files on your disk are not touched.
+            Forget them: out of the library. The files on your disk are not touched.
           </label>
         </div>
       ) : null}
@@ -193,7 +193,7 @@ function VaultRow({
               <span
                 className="sharechip"
                 key={s.share}
-                title={`“${s.name}” — they see into it only while it is unlocked, and only while Tessera is running`}
+                title={`“${s.name}”: they see into it only while it is unlocked, and only while Tessera is running`}
               >
                 {s.peer ?? 'a peer'}
                 <button
@@ -278,7 +278,7 @@ export function Vaults({ onChanged }: { onChanged: () => void }) {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="New vault — “Paperwork”, “Before the move”…"
+          placeholder="New vault: “Paperwork”, “Before the move”…"
         />
         <button type="submit" disabled={!name.trim()}>
           Make it

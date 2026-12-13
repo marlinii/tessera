@@ -48,7 +48,7 @@ export function Rescued({ onSelect }: { onSelect: (id: number) => void }) {
       <h3>Rescued from screenshots</h3>
       <p className="gems-note">
         {total > 0
-          ? `${total} ${total === 1 ? 'screenshot holds a photo' : 'screenshots hold a photo'} you may want to keep on its own — a picture someone sent, a frame of a call. Only the photo is shown here, never what was around it.`
+          ? `${total} ${total === 1 ? 'screenshot holds a photo' : 'screenshots hold a photo'} you may want to keep on its own: a picture someone sent, a frame of a call. Only the photo is shown here, never what was around it.`
           : 'Kept. They are in your library now, dated when you took the screenshot.'}
       </p>
       {failed ? <p className="share-failed">{failed}</p> : null}

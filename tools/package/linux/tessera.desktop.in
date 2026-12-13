@@ -2,7 +2,7 @@
 Type=Application
 Name=Tessera
 GenericName=Photo library
-Comment=Your photos, understood — on this machine
+Comment=A local photo library with search and agent access
 Exec=@PREFIX@/tessera
 Icon=tessera
 Terminal=false

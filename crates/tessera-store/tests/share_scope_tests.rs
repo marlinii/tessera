@@ -135,7 +135,7 @@ fn each_kind_of_selection_takes_in_what_it_names() {
             ..sel()
         }),
         vec![l.a, l.c, l.e],
-        "May — and a photo with no time is in no range"
+        "May; a photo with no time is in no range"
     );
     assert_eq!(
         got(Selection {

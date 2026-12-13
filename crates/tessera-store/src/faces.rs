@@ -1138,7 +1138,7 @@ impl Sealing {
 
     fn locked() -> Error {
         Error::InvalidData(
-            "face templates are sealed and their key is not loaded — faces are paused".into(),
+            "face templates are sealed and their key is not loaded: faces are paused".into(),
         )
     }
 

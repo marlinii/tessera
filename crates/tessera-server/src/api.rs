@@ -609,7 +609,7 @@ async fn search(
     let semantic = query.mode.as_deref() == Some("semantic");
     if semantic && embedder.is_none() && words.is_none() {
         return Err(ApiError::BadRequest(
-            "Search by meaning needs a brain — add one on the Brains screen. Searching by words \
+            "Search by meaning needs a brain: add one on the Brains screen. Searching by words \
              works without one."
                 .into(),
         ));

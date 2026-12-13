@@ -23,8 +23,8 @@ export function ForgetPerson({ cluster, name, onForgotten }: { cluster: number; 
       {confirming ? (
         <>
           <span className="faces-warn">
-            Delete every face of {who}, {name ? 'their name, ' : ''}and whose hubs you said are theirs — now and for
-            good? Photos stay. Shares of them stop sending their photos.
+            Delete every face of {who}, {name ? 'their name, ' : ''}and whose hubs you said are theirs, now and
+            for good? Photos stay. Shares of them stop sending their photos.
           </span>{' '}
           <button
             type="button"

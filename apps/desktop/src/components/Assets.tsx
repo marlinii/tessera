@@ -107,7 +107,7 @@ export function Assets({ entities }: { entities: Entity[] }) {
   if (entities.length === 0) {
     return (
       <div className="empty">
-        Nothing identified yet — labels are read from photos as they are enriched.
+        Nothing identified yet: labels are read from photos as they are enriched.
       </div>
     );
   }

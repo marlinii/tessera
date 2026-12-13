@@ -15,22 +15,22 @@ const KINDS: { kind: ExportKind; name: string; what: string }[] = [
   {
     kind: 'captions',
     name: 'Photos and their descriptions',
-    what: 'one photo and its description a line — for tuning a vision model',
+    what: 'one photo and its description a line, for tuning a vision model',
   },
   {
     kind: 'graph',
     name: 'The knowledge graph',
-    what: 'places, things, events and months, and the photos each holds — for search and other tools',
+    what: 'places, things, events and months, and the photos each holds, for search and other tools',
   },
   {
     kind: 'questions',
     name: 'Questions and answers',
-    what: 'written from the graph in the library’s own words — for teaching a small model to know your photos',
+    what: 'written from the graph in the library’s own words, for teaching a small model to know your photos',
   },
   {
     kind: 'corrections',
     name: 'What you put right',
-    what: 'place names and event titles you corrected — for retraining',
+    what: 'place names and event titles you corrected, for retraining',
   },
   {
     kind: 'receipts',
@@ -41,7 +41,7 @@ const KINDS: { kind: ExportKind; name: string; what: string }[] = [
 
 /** Why a dataset can have nothing in it yet. */
 const NOT_YET: Record<ExportKind, string> = {
-  captions: 'no photo has a description yet — they come from the description model, which this build may not have',
+  captions: 'no photo has a description yet; they come from the description model, which this build may not have',
   graph: 'there are no photos to draw on',
   questions: 'the library has not yet summed up any event, place or month, and no photo has a description',
   corrections: 'you have not corrected a place name or an event title',
@@ -146,7 +146,7 @@ export function Exports() {
             <li key={k.kind}>
               <label>
                 <input type="checkbox" checked={kinds.includes(k.kind)} onChange={() => toggle(k.kind)} />{' '}
-                <strong>{k.name}</strong> <span className="exports-muted">— {k.what}</span>
+                <strong>{k.name}</strong> <span className="exports-muted">({k.what})</span>
               </label>
             </li>
           ))}
@@ -154,13 +154,13 @@ export function Exports() {
         <label className="exports-option">
           <input type="checkbox" checked={pictures} onChange={(e) => setPictures(e.target.checked)} /> Copy the
           original photos that have descriptions into the export{' '}
-          <span className="exports-muted">— it can get large</span>
+          <span className="exports-muted">(it can get large)</span>
         </label>
         <label className="exports-option">
           <input type="checkbox" checked={sensitive} onChange={(e) => setSensitive(e.target.checked)} /> Include
           photos marked sensitive{' '}
           <span className="exports-muted">
-            — left out unless you tick this, along with any summary written over them
+            (left out unless you tick this, along with any summary written over them)
           </span>
         </label>
         <label className="exports-option">
@@ -172,10 +172,10 @@ export function Exports() {
               </option>
             ))}
           </select>{' '}
-          <span className="exports-muted">— signed into the export, so it travels with it</span>
+          <span className="exports-muted">(signed into the export, so it travels with it)</span>
         </label>
         <p className="exports-muted">
-          Your library is encrypted where it lies; an export is not — it is plain files only you can open on this
+          Your library is encrypted where it lies; an export is not. It is plain files only you can open on this
           computer.
         </p>
         <button type="button" disabled={busy || kinds.length === 0} onClick={make}>
@@ -198,7 +198,7 @@ export function Exports() {
             ) : null}
             {last.report.empty.map((kind) => (
               <p className="faces-carry" key={kind}>
-                Not written — {KINDS.find((k) => k.kind === kind)?.name.toLowerCase()}: {NOT_YET[kind]}.
+                Not written ({KINDS.find((k) => k.kind === kind)?.name.toLowerCase()}): {NOT_YET[kind]}.
               </p>
             ))}
             {last.report.pictures_missing > 0 ? (
@@ -240,7 +240,7 @@ export function Exports() {
                     </>
                   ) : (
                     <div>
-                      <strong>{entry.name}</strong> — {entry.problem}
+                      <strong>{entry.name}</strong>: {entry.problem}
                     </div>
                   )}
                   <div className="exports-muted">
@@ -280,7 +280,7 @@ export function Exports() {
           <p>
             For every photo, this library signs a receipt: this exact file was taken in at this time.{' '}
             {tally.hub === null
-              ? 'They start once the library has its own key — made when sharing first starts.'
+              ? 'They start once the library has its own key, which is made when sharing first starts.'
               : `${tally.receipts.toLocaleString()} photos have one${
                   tally.owed > 0 ? `, ${tally.owed.toLocaleString()} are waiting` : ''
                 }.`}

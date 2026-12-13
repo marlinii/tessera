@@ -35,7 +35,7 @@ pub fn report(st: &AppState) {
     for (what, provider) in &doing {
         match provider {
             Some(p) => eprintln!("  {what:<13}{p}"),
-            None => eprintln!("  {what:<13}— no brain"),
+            None => eprintln!("  {what:<13}(no brain)"),
         }
     }
     if none > 0 {
@@ -76,11 +76,11 @@ pub fn adopt(st: &AppState) {
             Ok(0) => {}
             Ok(reopened) => match previous {
                 Some(old) => eprintln!(
-                    "  {} is now read by {provider} (was {old}) — redoing {reopened} photos",
+                    "  {} is now read by {provider} (was {old}): redoing {reopened} photos",
                     pass.as_str()
                 ),
                 None => eprintln!(
-                    "  {} is now read by {provider} — redoing {reopened} photos whose \
+                    "  {} is now read by {provider}: redoing {reopened} photos whose \
                      previous reader is unknown",
                     pass.as_str()
                 ),

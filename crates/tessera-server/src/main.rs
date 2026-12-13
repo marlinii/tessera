@@ -284,7 +284,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             dir.display()
         ),
         None => eprintln!(
-            "tessera-server listening on http://{addr}  (db: {db}, API only — \
+            "tessera-server listening on http://{addr}  (db: {db}, API only; \
              build the GUI with `npm run build` in apps/desktop, or pass --ui <dir>)"
         ),
     }
@@ -293,8 +293,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         library_root.join("login.code").display()
     );
     eprintln!(
-        "  MCP (streamable HTTP): http://{addr}/mcp  — give each agent its own sign-in on \
-         the Agents screen, sent as `Authorization: Bearer <token>`"
+        "  MCP (streamable HTTP): http://{addr}/mcp (give each agent its own sign-in on \
+         the Agents screen, sent as `Authorization: Bearer <token>`)"
     );
     if !same_user {
         eprintln!(

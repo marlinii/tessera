@@ -108,7 +108,7 @@ fn destroy_leftover_key(st: &AppState) {
 fn start(st: &AppState) -> Result<bool, String> {
     let loader = st
         .face_loader()
-        .ok_or("there is no faces brain — add one on the Brains screen")?;
+        .ok_or("there is no faces brain: add one on the Brains screen")?;
     if st.face_keys.is_none() {
         return Err("this Tessera has nowhere to keep the face key".into());
     }
@@ -309,7 +309,7 @@ async fn status(State(st): State<AppState>) -> ApiResult<Json<Value>> {
 async fn turn_on(State(st): State<AppState>) -> ApiResult<Json<Value>> {
     if st.face_loader().is_none() {
         return Err(ShareApiError::Bad(
-            "there is no faces brain — add one on the Brains screen".into(),
+            "there is no faces brain: add one on the Brains screen".into(),
         ));
     }
     if st.face_keys.is_none() {
@@ -344,7 +344,7 @@ async fn turn_on(State(st): State<AppState>) -> ApiResult<Json<Value>> {
                     Ok(false) => {}
                     Err(e) => {
                         return Err(tessera_core::Error::InvalidData(format!(
-                            "{e}; faces are on but paused until it does — try again"
+                            "{e}; faces are on but paused until it does, so try again"
                         )))
                     }
                 }

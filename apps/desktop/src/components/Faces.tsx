@@ -109,9 +109,9 @@ const PAUSED: Record<NonNullable<FacesStatus['paused']>, string> = {
     'You live in Illinois, where the law needs the written consent of each person whose face is scanned. Faces stay off until you take that on.',
   loading: 'Faces are starting. The first time, Tessera downloads the face models (about 39 MB).',
   key_unavailable:
-    'The key the face templates are sealed under could not be read from the system keychain — is it locked? Faces stay paused until it can; restart Tessera once it is unlocked.',
+    'The key the face templates are sealed under could not be read from the system keychain: is it locked? Faces stay paused until it can; restart Tessera once it is unlocked.',
   not_loaded: 'The face detector did not load (see Tessera’s log).',
-  no_brain: 'There is no faces brain yet, so nothing looks for faces. Add one on the Brains screen — it runs on this computer.',
+  no_brain: 'There is no faces brain yet, so nothing looks for faces. Add one on the Brains screen: it runs on this computer.',
 };
 
 function when(ms: number): string {
@@ -154,7 +154,7 @@ export function FacesReminder() {
   if (!status || status.off !== null || status.paused !== 'region') return null;
   return (
     <p className="security-banner">
-      👤 Faces are waiting for you to say where you live — the law there decides whether they may start.{' '}
+      👤 Faces are waiting for you to say where you live: the law there decides whether they may start.{' '}
       <Link to={href({ kind: 'faces' })}>Faces</Link>
     </p>
   );
@@ -277,7 +277,7 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
   };
-  const turnOnLabel = busy ? 'Turning on — the first time downloads the models (about 39 MB)…' : 'Turn faces on';
+  const turnOnLabel = busy ? 'Turning on (the first time downloads the models, about 39 MB)…' : 'Turn faces on';
 
   return (
     <div className="faces">
@@ -290,14 +290,14 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
           {status.sealed && status.key_place ? (
             <p className="faces-carry">
               🔒 Face templates are stored encrypted. Their key is kept in {status.key_place}, apart from the
-              library, and is destroyed first when you turn faces off — so no copy of the database can be read
+              library, and is destroyed first when you turn faces off, so no copy of the database can be read
               for them after that.
             </p>
           ) : null}
           {status.earlier.waiting > 0 ? (
             <p className="faces-carry">
               Finding faces again with a new detector. Everyone you named, every face you confirmed
-              and every “not them” is kept — {status.earlier.waiting.toLocaleString()}{' '}
+              and every “not them” is kept: {status.earlier.waiting.toLocaleString()}{' '}
               {status.earlier.waiting === 1 ? 'face waits' : 'faces wait'} for it to reach their photos,
               and shares by person send what they sent before meanwhile.
             </p>
@@ -313,7 +313,7 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
         </div>
       ) : status.off !== null ? (
         <div className="faces-state">
-          <strong>Faces are off</strong> — since {when(status.off)}. No face is looked for, and none is kept.
+          <strong>Faces are off</strong> since {when(status.off)}. No face is looked for, and none is kept.
           {status.available ? (
             <div className="faces-actions">
               <button type="button" disabled={busy} onClick={turnOn}>
@@ -396,7 +396,7 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
       <section className="faces-sharing">
         <h3>How long faces are kept</h3>
         <p>
-          People you have not named are forgotten — their faces and templates deleted — {status.retention_years}{' '}
+          People you have not named are forgotten, with their faces and templates deleted, {status.retention_years}{' '}
           {status.retention_years === 1 ? 'year' : 'years'} after Tessera last found them in a photo. Name someone to
           keep them. Forget anyone, any time, from their page.
         </p>
@@ -417,7 +417,7 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
         </label>
         {status.destroyed.length > 0 ? (
           <>
-            <p>What has been deleted — dates and counts only, kept so the schedule can be shown to have run:</p>
+            <p>What has been deleted (dates and counts only, kept so the schedule can be shown to have run):</p>
             <ul className="destroyed">
               {status.destroyed.map((d, i) => (
                 <li key={i}>
@@ -458,7 +458,7 @@ export function Faces({ onChanged }: { onChanged: () => void }) {
             <ShareAgreement
               status={status}
               onAgreed={setStatus}
-              why="Nothing about people has left this computer. Before a share takes someone in, or an agent you grant the face tools is told about people, Tessera asks you this — once. You can agree now, or when you first share."
+              why="Nothing about people has left this computer. Before a share takes someone in, or an agent you grant the face tools is told about people, Tessera asks you this once. You can agree now, or when you first share."
             />
           )}
         </section>

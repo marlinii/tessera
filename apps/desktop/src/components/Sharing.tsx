@@ -41,11 +41,11 @@ const ROLE: Record<ShareRole, string> = {
 const MEMBER_ROLES: ShareRole[] = ['view', 'contribute', 'curate'];
 
 function memberRole(role: ShareRole): string {
-  return `${role === 'view' ? 'Share' : 'Collaboration'} — ${ROLE[role]}`;
+  return `${role === 'view' ? 'Share' : 'Collaboration'}: ${ROLE[role]}`;
 }
 
 const SPACE_HINT =
-  'A space is one of your albums that several peers see. Everyone in it sees every photo in it — yours, and whatever members add — at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos and take out their own, or add and remove any). Members see each other by the names their hubs paired under, and who added each photo. A space can be of someone you have named — a reel of Grandpa from everyone’s photos: it then also holds every photo you have confirmed shows them. Removing takes a photo out of the space, never out of your library; a removal asked for while you are offline happens when you are next online.';
+  'A space is one of your albums that several peers see. Everyone in it sees every photo in it (yours, and whatever members add) at the same picture and memory settings. Each member is a share (can look) or a collaboration (can add photos and take out their own, or add and remove any). Members see each other by the names their hubs paired under, and who added each photo. A space can be of someone you have named, a reel of Grandpa from everyone’s photos: it then also holds every photo you have confirmed shows them. Removing takes a photo out of the space, never out of your library; a removal asked for while you are offline happens when you are next online.';
 
 const CONTENT: Record<ContentLevel, string> = {
   none: 'no pictures',
@@ -60,16 +60,16 @@ const MEMORY: Record<MemoryLevel, string> = {
 };
 
 const LOCATION_HINT =
-  'Phones write the exact spot a photo was taken into the file — to a few metres. Tessera takes it out of every original it sends, since a share tells at most the town. Tick this to send originals with it: anyone who has them can see where each was taken, and so can anyone they pass them to.';
+  'Phones write the exact spot a photo was taken into the file: to a few metres. Tessera takes it out of every original it sends, since a share tells at most the town. Tick this to send originals with it: anyone who has them can see where each was taken, and so can anyone they pass them to.';
 
 const KEPT_LOCATION_NOTE =
-  '📍 The originals go with the exact spot each was taken — closer than any town. Whoever has them can see it, and so can anyone they pass them to.';
+  '📍 The originals go with the exact spot each was taken: closer than any town. Whoever has them can see it, and so can anyone they pass them to.';
 
 const IMAGE_RIGHTS_NOTE =
-  'In some places — France, Germany, Quebec among them — showing photos of someone to others needs their consent. If someone in these photos would mind, ask them first.';
+  'In some places (France, Germany, Quebec among them) showing photos of someone to others needs their consent. If someone in these photos would mind, ask them first.';
 
 const AGENTS_HINT =
-  'Let their AI agents search this share by place, date and description — only what the memory setting already lets them read — and, when the share carries pictures, look at a photo’s preview (never the original). Answered by this hub while it is running; every question and every look is shown under what they have asked.';
+  'Let their AI agents search this share by place, date and description (only what the memory setting already lets them read), and, when the share carries pictures, look at a photo’s preview (never the original). Answered by this hub while it is running; every question and every look is shown under what they have asked.';
 
 function dials(s: {
   role: ShareRole;
@@ -140,7 +140,7 @@ function bytes(n: number): string {
 
 /** What a run of fetches sent: "24 previews, 1 original · 3.1 MB". */
 function fetchSummary(entries: PeerAuditEntry[]): string {
-  if (!entries[0].allowed) return `${entries.length} refused — ${entries[0].detail}`;
+  if (!entries[0].allowed) return `${entries.length} refused: ${entries[0].detail}`;
   let previews = 0;
   let originals = 0;
   let total = 0;
@@ -286,7 +286,7 @@ function RelayCard({
       <div className="side-h">While this computer is off</div>
       <p className="share-note">
         A relay keeps what you share sealed, so peers can still look through it and add to it. The
-        relay can read none of it — not the photos, not where they were taken, not the album
+        relay can read none of it: not the photos, not where they were taken, not the album
         names. Give more than one, separated by <code>;</code>, and your shares are kept on each:
         when one is down, your peers collect from another.
       </p>
@@ -299,7 +299,7 @@ function RelayCard({
       >
         <input
           className="relay-addr"
-          placeholder="Relay address from tessera relay — several, separated by ;"
+          placeholder="Relay address from tessera relay (several, separated by ;)"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -318,7 +318,7 @@ function RelayCard({
         <p className="share-note">
           {status.live.ok
             ? status.live.home
-              ? 'It also carries live connections: peers whose routers — or yours — block a direct path reach you through it, with nothing for them to set.'
+              ? 'It also carries live connections: peers whose routers (or yours) block a direct path reach you through it, with nothing for them to set.'
               : 'It also carries live connections; connecting to it now…'
             : `It carries live connections, but not from here: ${status.live.error}.`}
         </p>
@@ -418,7 +418,7 @@ function Invite({ peersBefore, onPaired }: { peersBefore: number; onPaired: () =
     <div className="share-invite open">
       <p>
         Give this to the person you want to pair with, by a channel you trust. It works{' '}
-        <strong>once</strong>, for <strong>ten minutes</strong> — whichever form they use. Whoever
+        <strong>once</strong>, for <strong>ten minutes</strong>, whichever form they use. Whoever
         uses it first becomes a peer; nobody sees anything until you share something with them.
       </p>
       <div className="share-invite-forms">
@@ -702,7 +702,7 @@ function PeopleSay({ note, people }: { note: PeopleNote; people: NamedPerson[] }
     <>
       {gone.length > 0 ? (
         <p className="share-note share-warn">
-          ⚠ This names someone the library no longer knows — faces were turned off since it was shared.
+          ⚠ This names someone the library no longer knows: faces were turned off since it was shared.
           Taking them in, it sends no photos of them; leaving them out, it sends nothing at all.
           Share again to choose them anew.
         </p>
@@ -715,13 +715,13 @@ function PeopleSay({ note, people }: { note: PeopleNote; people: NamedPerson[] }
               {i > 0 ? ', ' : ''}
               <Link to={href({ kind: 'person', id: p.cluster_id })}>{p.name}</Link>
             </span>
-          ))}{' '}
-          — they go only once you confirm them.
+          ))}
+          : they go only once you confirm them.
         </p>
       ) : null}
       {note.held_back > 0 ? (
         <p className="share-note">
-          {plural(note.held_back, 'photo')} held back by who it leaves out — they show them, or
+          {plural(note.held_back, 'photo')} held back by who it leaves out: they show them, or
           have not been checked for faces yet.
         </p>
       ) : null}
@@ -867,7 +867,7 @@ function SelectionRow({
           </optgroup>
         ) : null}
         {vaults.length > 0 ? (
-          <optgroup label="Vaults — while unlocked">
+          <optgroup label="Vaults (while unlocked)">
             {vaults.map((v) => (
               <option key={v.id} value={`v${v.id}`}>
                 🔒 {v.name}
@@ -881,7 +881,7 @@ function SelectionRow({
           className="scope-cond"
           title={
             leavingOut
-              ? 'Leaves out every photo the library matched to them, confirmed or not — and every photo not yet checked for faces'
+              ? 'Leaves out every photo the library matched to them, confirmed or not, and every photo not yet checked for faces'
               : 'Only photos you confirmed show them, unless you tick the box'
           }
         >
@@ -890,7 +890,7 @@ function SelectionRow({
             <option value="">someone…</option>
             {people.map((p) => (
               <option key={p.key} value={p.key}>
-                {p.name} — {leavingOut ? plural(p.photos, 'photo') : `${p.confirmed} of ${p.photos} confirmed`}
+                {p.name}: {leavingOut ? plural(p.photos, 'photo') : `${p.confirmed} of ${p.photos} confirmed`}
               </option>
             ))}
           </select>
@@ -929,7 +929,7 @@ function SelectionRow({
         </span>
       ) : null}
       {shown.tag ? (
-        <span className="scope-cond" title={leavingOut ? 'Any tag' : 'Only tags you added count — not ones a detector guessed'}>
+        <span className="scope-cond" title={leavingOut ? 'Any tag' : 'Only tags you added count, not ones a detector guessed'}>
           tagged
           <input
             list="share-tags"
@@ -1206,7 +1206,7 @@ function NewShare({
                 } held back. `
               : ''}
             {chosen.length > 0 ? `${chosen.length} chosen to send anyway. ` : ''}
-            Choose one to send it to {peer.name} too — only that one, and only through this share.
+            Choose one to send it to {peer.name} too: only that one, and only through this share.
           </p>
           <div className="share-sensitive-grid">
             {[...chosen, ...preview.sensitive_held].map((id) => {
@@ -1216,7 +1216,7 @@ function NewShare({
                   key={id}
                   type="button"
                   className={`share-sensitive-tile ${on ? 'on' : ''}`}
-                  title={on ? 'Will be sent — choose again to hold it back' : 'Held back — choose to send it anyway'}
+                  title={on ? 'Will be sent; choose again to hold it back' : 'Held back; choose to send it anyway'}
                   onClick={() => setChosen(on ? chosen.filter((c) => c !== id) : [...chosen, id])}
                 >
                   <img src={api.thumbUrl(id)} alt="" loading="lazy" />
@@ -1230,12 +1230,12 @@ function NewShare({
       {preview?.people ? <PeopleSay note={preview.people} people={people} /> : null}
       {scope.include.some((s) => s.person !== undefined) ? (
         <p className="share-note">
-          👤 {peer.name} receives the photos — never the faces, where in each photo they are, or your
+          👤 {peer.name} receives the photos, never the faces, where in each photo they are or your
           name for them. They see this share only by the name you write{name.trim() ? `: “${name.trim()}”` : ''}.
           {scope.include.some((s) => s.unconfirmed)
             ? ' You chose to send photos the library matches before you confirm them: a mistaken match goes too.'
             : ''}{' '}
-          In some places — France, Germany, Quebec among them — showing photos of someone to others needs their
+          In some places (France, Germany, Quebec among them) showing photos of someone to others needs their
           consent; ask them if you are not sure.
         </p>
       ) : !editing && content !== 'none' ? (
@@ -1245,7 +1245,7 @@ function NewShare({
       {scope.include.some((s) => s.vault !== undefined) ? (
         <p className="share-note">
           🔒 {peer.name} sees into a vault only while you have it unlocked, and only while Tessera is
-          running — never from the relay. Nothing else you share reaches into a vault.
+          running, and never from the relay. Nothing else you share reaches into a vault.
         </p>
       ) : null}
 
@@ -1262,7 +1262,7 @@ function NewShare({
           className="share-name"
           placeholder={
             takesSomeoneIn
-              ? 'Name it — they see only what you write'
+              ? 'Name it: they see only what you write'
               : preview
                 ? `Called “${preview.name}”`
                 : 'What they see it called'
@@ -1272,8 +1272,8 @@ function NewShare({
           onChange={(e) => setName(e.target.value)}
           title={
             takesSomeoneIn
-              ? `${peer.name} sees only the name you write here — never the name you gave the person, nor which faces are whose`
-              : `${peer.name} sees only this name — not what is left out, nor which folders it reads`
+              ? `${peer.name} sees only the name you write here, never the name you gave the person, nor which faces are whose`
+              : `${peer.name} sees only this name, not what is left out, nor which folders it reads`
           }
         />
         {editing ? null : (
@@ -1328,14 +1328,14 @@ function NewShare({
             : `${peer.name} would gain ${plural(preview.change.gained, 'photo')} and lose ${plural(
                 preview.change.lost,
                 'photo',
-              )} — ${preview.change.after} in all. What they already received stays with them.`}
+              )}: ${preview.change.after} in all. What they already received stays with them.`}
         </p>
       ) : null}
       {role === 'contribute' ? (
         <p className="share-note">
           {landingName
             ? `What ${peer.name} adds goes into ${landingName}.`
-            : `What ${peer.name} adds needs an album to go into — choose one above.`}
+            : `What ${peer.name} adds needs an album to go into; choose one above.`}
         </p>
       ) : null}
       {failed ? <span className="share-failed">{failed}</span> : null}
@@ -1426,7 +1426,7 @@ function RemoteAlbum({
     if (sent) done.push(`Sent ${plural(sent, 'photo')}.`);
     if (queued) {
       done.push(
-        `Left ${plural(queued, 'photo')} for ${peer.name} — added when they are next online, if the share still allows it.`,
+        `Left ${plural(queued, 'photo')} for ${peer.name}: added when they are next online, if the share still allows it.`,
       );
     }
     setSending(done.join(' ') || 'Nothing to send.');
@@ -1491,7 +1491,7 @@ function RemoteAlbum({
                 {p.caption ? <span className="remote-caption">{p.caption}</span> : null}
                 {p.made ? (
                   <span className={`remote-made ${p.made}`}>
-                    {p.made === 'generated' ? '✦ generated by a model — not a photograph' : 'edited'}
+                    {p.made === 'generated' ? '✦ generated by a model, not a photograph' : 'edited'}
                   </span>
                 ) : null}
                 {share.space ? (
@@ -1547,9 +1547,9 @@ function RemoteAlbum({
 }
 
 const STORY_KINDS: [StoryKind, string][] = [
-  ['event', 'An event — everyone’s photos as one timeline'],
-  ['progress', 'Progress — day by day'],
-  ['year', 'A year — month by month'],
+  ['event', 'An event: everyone’s photos as one timeline'],
+  ['progress', 'Progress: day by day'],
+  ['year', 'A year: month by month'],
 ];
 
 /**
@@ -1891,7 +1891,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
       {people.length > 0 ? (
         <select
           value={person}
-          title="A space of someone also holds every photo you have confirmed shows them — and only those."
+          title="A space of someone also holds every photo you have confirmed shows them, and only those."
           onChange={(e) => {
             // Not named for them by itself: its members see the name, and
             // the names given to people never leave this hub unless the
@@ -1937,7 +1937,7 @@ function NewSpace({ albums, taken, onMade }: { albums: Album[]; taken: number[];
       {person !== '' ? (
         <p className="share-note space-of-note">
           Members see every photo you have confirmed shows{' '}
-          {people.find((p) => p.key === person)?.name ?? 'them'}, beside the album’s and what they add —
+          {people.find((p) => p.key === person)?.name ?? 'them'}, beside the album’s and what they add:
           photos waiting for you to confirm go only once you do. Their face, and your name for them, stay
           here; the space is called whatever you name it.
         </p>
@@ -2288,10 +2288,10 @@ function PeerCard({
                 keep its originals on this computer
                 {kept[String(s.id)]?.keep
                   ? kept[String(s.id)].missing > 0
-                    ? ` — ${kept[String(s.id)].originals} of ${
+                    ? `: ${kept[String(s.id)].originals} of ${
                         kept[String(s.id)].originals + kept[String(s.id)].missing
                       } here, collecting the rest`
-                    : ` — all ${kept[String(s.id)].originals} here, ${bytes(kept[String(s.id)].bytes)}`
+                    : `: all ${kept[String(s.id)].originals} here, ${bytes(kept[String(s.id)].bytes)}`
                   : ''}
               </label>
             ) : null}

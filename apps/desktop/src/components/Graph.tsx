@@ -25,7 +25,7 @@ export function Graph({
   edges: GraphEdge[];
 }) {
   if (nodes.length === 0) {
-    return <p className="empty">No entities yet — run a scan so the brain pass has something to connect.</p>;
+    return <p className="empty">No entities yet: run a scan so the brain pass has something to connect.</p>;
   }
 
   const size = 520;

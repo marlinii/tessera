@@ -15,7 +15,7 @@ const PASSES: { key: keyof EnrichmentStatus['pending']; label: string; note: str
   { key: 'appearance', label: 'Looking at colour and kind', note: '' },
   { key: 'objects', label: 'Naming what is in them', note: '' },
   { key: 'faces', label: 'Finding faces', note: '' },
-  { key: 'captions', label: 'Describing them', note: 'the slow one — a model runs on each photo' },
+  { key: 'captions', label: 'Describing them', note: 'the slow one: a model runs on each photo' },
 ];
 
 /**
@@ -50,7 +50,7 @@ export function Enrichment({
   const offRow =
     off.length > 0 ? (
       <div className="enrich-row note">
-        Off — no brain: {off.map((p) => p.label.toLowerCase()).join(', ')}.{' '}
+        Off (no brain): {off.map((p) => p.label.toLowerCase()).join(', ')}.{' '}
         <Link to={href({ kind: 'brains' })}>Add one</Link>
       </div>
     ) : null;
@@ -76,7 +76,7 @@ export function Enrichment({
               {p.label}
               {provider?.stand_in ? (
                 <span className="enrich-note stand-in" title={`running on ${provider.name}`}>
-                  no model installed — this pass finds nothing
+                  no model installed: this pass finds nothing
                 </span>
               ) : p.note ? (
                 <span className="enrich-note">{p.note}</span>
@@ -95,7 +95,7 @@ export function Enrichment({
       {status.unreadable > 0 ? (
         <div className="enrich-row note">
           {status.unreadable} {status.unreadable === 1 ? 'file' : 'files'} cannot be read by this
-          build — not pending, nothing waiting on them.
+          build. They are not pending, and nothing waits on them.
         </div>
       ) : null}
     </div>

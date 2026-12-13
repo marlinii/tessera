@@ -40,7 +40,7 @@ export function Studio({ photo, onDraft }: { photo: number; onDraft: (draft: Edi
       <p className="studio-says">
         {info.generates
           ? 'This library’s Studio uses a model that generates pictures. What it makes is marked as generated, for good.'
-          : 'This library’s Studio adjusts the photo itself — it invents nothing, and what it makes is marked as edited.'}{' '}
+          : 'This library’s Studio adjusts the photo itself: it invents nothing, and what it makes is marked as edited.'}{' '}
         You see a draft first; the original is never changed.
       </p>
       <div className="studio-row">
@@ -56,7 +56,7 @@ export function Studio({ photo, onDraft }: { photo: number; onDraft: (draft: Edi
           <option value="">Redraw as…</option>
           {info.styles.map((s) => (
             <option key={s.name} value={s.name}>
-              {s.name} — {s.what}
+              {s.name}: {s.what}
             </option>
           ))}
         </select>

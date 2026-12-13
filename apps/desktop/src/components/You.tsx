@@ -118,7 +118,7 @@ function MonthChart({ months }: { months: YouStats['months'] }) {
                 y={0}
                 width={step}
                 height={H}
-                onMouseMove={(e) => tip.show(e, `${label(r.month)} — ${plural(r.photos, 'photo')}`)}
+                onMouseMove={(e) => tip.show(e, `${label(r.month)}: ${plural(r.photos, 'photo')}`)}
               />
             </g>
           );
@@ -198,7 +198,7 @@ function Devices({ devices, first, last }: { devices: YouStats['devices']; first
           const y = i * row + 6;
           const a = d.first === null ? L : x(d.first);
           const b = d.last === null ? a : x(d.last);
-          const text = `${d.name} — ${plural(d.photos, 'photo')}${
+          const text = `${d.name}: ${plural(d.photos, 'photo')}${
             d.first ? `, ${span(d.first, d.last)}` : ''
           }`;
           return (
@@ -368,7 +368,7 @@ export function You() {
 
   if (failed) return <p className="empty">The numbers could not be loaded.</p>;
   if (!you) return <p className="empty">Counting…</p>;
-  if (you.photos === 0) return <p className="empty">No photos yet — watch a folder to begin.</p>;
+  if (you.photos === 0) return <p className="empty">No photos yet: watch a folder to begin.</p>;
 
   const years = span(you.first, you.last);
   const tiles: { value: string; label: string }[] = [

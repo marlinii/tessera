@@ -257,7 +257,7 @@ export function PhotoDetail({
                     aria-current={f.id === id}
                     title={
                       f.group_best
-                        ? `Frame ${i + 1} — the sharpest of this burst`
+                        ? `Frame ${i + 1}: the sharpest of this burst`
                         : `Frame ${i + 1}`
                     }
                   >
@@ -303,7 +303,7 @@ export function PhotoDetail({
                   </span>
                   <p className="derived">
                     {details.derived_from.generated
-                      ? 'A model generated this picture — it is not a photograph of anything that happened. '
+                      ? 'A model generated this picture: it is not a photograph of anything that happened. '
                       : ''}
                     Made from{' '}
                     <a
@@ -316,7 +316,7 @@ export function PhotoDetail({
                       photo #{details.derived_from.source_id}
                     </a>{' '}
                     by {details.derived_from.created_by}
-                    {details.derived_from.model ? `, with ${details.derived_from.model}` : ''} — the original is
+                    {details.derived_from.model ? `, with ${details.derived_from.model}` : ''}. The original is
                     unchanged.
                   </p>
                 </>
@@ -331,7 +331,7 @@ export function PhotoDetail({
                             ? `${provenance.by_peer}’s library`
                             : (provenance.credential.signed_by ?? 'someone this library does not know')
                       }${provenance.credential.generated ? ', saying a model generated it' : ''}.`
-                    : '⚠ Carries a content credential that no longer matches the picture — it was changed after signing.'}
+                    : '⚠ Carries a content credential that no longer matches the picture; it was changed after signing.'}
                   {provenance.credential.generated && !details.derived_from?.generated
                     ? ' ⚠ Its credential says a model generated it.'
                     : ''}
@@ -351,7 +351,7 @@ export function PhotoDetail({
                   {!receipt.signed
                     ? '⚠ This photo’s receipt does not carry its library’s signature.'
                     : receipt.file === 'same'
-                      ? `✓ The file taken in on ${new Date(receipt.receipt.received_at).toLocaleDateString()}, unchanged — signed by ${
+                      ? `✓ The file taken in on ${new Date(receipt.receipt.received_at).toLocaleDateString()}, unchanged: signed by ${
                           receipt.by_this_hub ? 'this library' : 'another library'
                         }.`
                       : receipt.file === 'changed'
@@ -393,7 +393,7 @@ export function PhotoDetail({
                     <button
                       className="assetdrop"
                       disabled={saving || !fresh}
-                      title={`Not ${e.label} — remove it from this photo`}
+                      title={`Not ${e.label}: remove it from this photo`}
                       aria-label={`Remove ${e.label}`}
                       onClick={() =>
                         setAssets(assets.filter((a) => a.id !== e.id).map((a) => a.label))
@@ -470,7 +470,7 @@ export function PhotoDetail({
                     <dd
                       title={
                         details.location.place_source === 'photo'
-                          ? 'Read off the photo itself — the address the capture app burnt into the frame'
+                          ? 'Read off the photo itself: the address the capture app burnt into the frame'
                           : details.location.place_source === 'geocoder'
                             ? 'Looked up from the coordinates, in a dataset of cities of 15,000 and up'
                             : undefined
@@ -496,7 +496,7 @@ export function PhotoDetail({
                 {details.quality ? (
                   <>
                     <dt>Sharpness</dt>
-                    <dd title="measured at import — focus, exposure, resolution">
+                    <dd title="measured at import: focus, exposure, resolution">
                       {Math.round(details.quality.sharpness * 100)} · exposure{' '}
                       {Math.round(details.quality.exposure * 100)}
                     </dd>
@@ -531,9 +531,9 @@ export function PhotoDetail({
                         .catch(() => undefined);
                     }}
                   >
-                    <option value="public-ish">Not sensitive — fine to share widely</option>
-                    <option value="personal">Personal — shared only where you share it</option>
-                    <option value="sensitive">🔒 Sensitive — held back from every share</option>
+                    <option value="public-ish">Not sensitive: fine to share widely</option>
+                    <option value="personal">Personal: shared only where you share it</option>
+                    <option value="sensitive">🔒 Sensitive: held back from every share</option>
                   </select>
                 </div>
               ) : null}

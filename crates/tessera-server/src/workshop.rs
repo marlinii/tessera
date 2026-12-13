@@ -432,7 +432,7 @@ fn studio_op(ops: &Value) -> Result<Option<StudioOp>> {
     }
     if list.len() != 1 {
         return Err(Error::InvalidData(
-            "Studio does one thing at a time — restore, stylize or expand, by itself".into(),
+            "Studio does one thing at a time: restore, stylize or expand, by itself".into(),
         ));
     }
     StudioOp::parse(list[0]).map(Some)

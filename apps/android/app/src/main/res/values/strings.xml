@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Tessera</string>
-    <string name="lead">Sends the photos you take to your Tessera library — only the new ones, the originals byte for byte. Nothing goes anywhere else.</string>
+    <string name="lead">Sends the photos you take to your Tessera library: only the new ones, as the original files. Nothing goes anywhere else.</string>
     <string name="not_paired">Not paired with a library yet.</string>
     <string name="pairing">Pairing with the library…</string>
     <string name="pair_how">On your computer, open Tessera, go to Phones, and choose “Show a pairing code”. Then scan it here.</string>

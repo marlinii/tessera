@@ -66,7 +66,7 @@ pub trait Editor {
 pub struct NoEditor;
 
 const NOT_ATTACHED: &str =
-    "no editing surface is attached — this connection can read the library but not compose images";
+    "no editing surface is attached: this connection can read the library but not compose images";
 
 impl Editor for NoEditor {
     fn preview(&self, _photo_id: PhotoId, _ops: &Value) -> Result<Draft, String> {
@@ -101,7 +101,7 @@ pub fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": "preview_edit",
-            "description": "Compose a draft over a photo and show it to the owner — nothing is saved. ops is a list like [{\"op\":\"caption\",\"text\":\"…\",\"position\":\"top|center|bottom\",\"size\":\"small|medium|large\"}]. Iterate freely: re-run with different words, position, or size until the owner is happy, then ask before committing.",
+            "description": "Compose a draft over a photo and show it to the owner. Nothing is saved. ops is a list like [{\"op\":\"caption\",\"text\":\"…\",\"position\":\"top|center|bottom\",\"size\":\"small|medium|large\"}]. Iterate freely: re-run with different words, position, or size until the owner is happy, then ask before committing.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -125,7 +125,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "restore_photo",
-            "description": "STUDIO — draft a restored copy of a photo (faded tones, colour cast, softness; upscale doubles a small picture) and show it to the owner. Nothing is saved: commit_edit keeps it, discard_edit throws it away. The result says whether a trained model generated any of it; say so to the owner.",
+            "description": "STUDIO: draft a restored copy of a photo (faded tones, colour cast, softness; upscale doubles a small picture) and show it to the owner. Nothing is saved: commit_edit keeps it, discard_edit throws it away. The result says whether a trained model generated any of it; say so to the owner.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -137,7 +137,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "stylize",
-            "description": "STUDIO — draft a photo redrawn in a style and show it to the owner. Styles depend on what this library has; an unknown one is refused with the list. Nothing is saved until commit_edit.",
+            "description": "STUDIO: draft a photo redrawn in a style and show it to the owner. Styles depend on what this library has; an unknown one is refused with the list. Nothing is saved until commit_edit.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -149,7 +149,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "expand_photo",
-            "description": "STUDIO — draft a photo given more room, out to an aspect ratio like \"16:9\" or \"1:1\", and show it to the owner. The whole original stays in the middle. Nothing is saved until commit_edit.",
+            "description": "STUDIO: draft a photo given more room, out to an aspect ratio like \"16:9\" or \"1:1\", and show it to the owner. The whole original stays in the middle. Nothing is saved until commit_edit.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -161,7 +161,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "commit_edit",
-            "description": "WRITE — keep a draft: it becomes a new photo in the library, recorded as derived from the original. The original is untouched either way. Confirm with the owner first; denied unless they granted it.",
+            "description": "WRITE: keep a draft. It becomes a new photo in the library, recorded as derived from the original. The original is untouched either way. Confirm with the owner first; denied unless they granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "token": { "type": "string" } },
@@ -261,9 +261,9 @@ fn preview_edit<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResul
         "saved": false,
         "generated": draft.generated,
         "note": if draft.generated {
-            "a trained model generated this picture — tell the owner; nothing is saved yet: commit_edit keeps it (labelled as generated, for good), discard_edit throws it away"
+            "a trained model generated this picture, so tell the owner. Nothing is saved yet: commit_edit keeps it (labelled as generated, for good), discard_edit throws it away"
         } else {
-            "nothing is saved yet — commit_edit keeps it, discard_edit throws it away"
+            "nothing is saved yet: commit_edit keeps it, discard_edit throws it away"
         },
     }))
 }

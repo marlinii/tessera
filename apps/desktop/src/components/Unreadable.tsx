@@ -47,7 +47,7 @@ export function Unreadable() {
       <p className="event-summary">
         {files.length} {files.length === 1 ? 'file is' : 'files are'} in the library but could not
         be read by decoder build {decoder}. They are kept as they are, and will be read when a
-        build that understands them arrives — there is nothing to do here.
+        build that understands them arrives: there is nothing to do here.
       </p>
       <div className="failures">
         {files.map((f) => (
