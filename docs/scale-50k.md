@@ -74,8 +74,8 @@ rest one click away.
   photos.
 - Keyset pagination: unchanged at 50,000.
 - Search: 7 ms for keyword search and 82 ms for semantic search across 50,000
-  embeddings. Semantic search is still a linear scan; it is within the spec's
-  "sub-second" target but is the next number to watch.
+  embeddings. Semantic search is still a linear scan; it is within the
+  sub-second target but is the next number to watch.
 - Photo details and thumbnail serving: about 1 ms.
 - Memory: grew by 300 MB over 50,000 imports, then leveled off.
 

@@ -1,9 +1,9 @@
 # Studio
 
 Studio creates new images from existing photos: restoring them, redrawing
-them in a style, or extending the canvas (master spec §11). It never modifies
+them in a style, or extending the canvas. It never modifies
 the original, never keeps a result the owner has not reviewed and accepted,
-and **never lets a generated image pass as a photograph** (Design Law 8).
+and **never lets a generated image pass as a photograph**.
 
 ## Features
 

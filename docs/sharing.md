@@ -1,8 +1,7 @@
 # Sharing between hubs
 
-Phase 4, spec §9.2 and §9.3. iroh provides the encrypted transport, and the
-owner's grants decide what is allowed over it. The code is in
-`crates/tessera-share`.
+iroh provides the encrypted transport, and the owner's grants decide what is
+allowed over it. The code is in `crates/tessera-share`.
 
 ## Identity
 
@@ -33,10 +32,9 @@ consumes it:
   read by the other hub from its camera (two frames per second) or from a
   screenshot (`POST /api/share/qr/read`, decoded with `rqrr`, images limited
   to 4096 px per side). Both run locally, and no image leaves the computer.
-- **As four spoken words**, such as `top tiny clinic proof` (`code.rs`, the
-  "short-lived pairing string" of spec §9.3). The words come from the BIP 39
-  list of 2,048 words, each identifiable by its first four letters, which is
-  all that needs to be typed.
+- **As four spoken words**, such as `top tiny clinic proof` (`code.rs`). The
+  words come from the BIP 39 list of 2,048 words, each identifiable by its
+  first four letters, which is all that needs to be typed.
 
 #### Four-word codes
 
@@ -81,13 +79,12 @@ a DHT to use (`Hub::use_dht`, `TESSERA_DHT_BOOTSTRAP`).
 
 ### Linking a hub to a person
 
-A pairing can be linked to a person (spec §9.3: "a pairing anchors naturally
-to a contact"). The owner chooses which of the people named in their photos a
-peer's hub belongs to, or none. A hub whose name matches someone ("Laura",
-"Laura's laptop") prompts a question; the link is never assumed. The person's
-page then lists their hubs.
+A pairing can be linked to a person. The owner chooses which of the people
+named in their photos a peer's hub belongs to, or none. A hub whose name
+matches someone ("Laura", "Laura's laptop") prompts a question; the link is
+never assumed. The person's page then lists their hubs.
 
-This is face-layer data (Design Law 7). The person is referenced by their
+This is face-layer data. The person is referenced by their
 `person_key`, so the link follows merges and points to no one if the person
 is unnamed. It is shown and editable only while faces are enabled. It never
 leaves this computer, so it does not require consent to share people. It is
@@ -101,7 +98,7 @@ deleted.
 ## Shares
 
 Access is denied by default. A **share** grants one peer a scope of photos,
-with the three settings of §9.2:
+with three settings:
 
 | Setting | Values | Controls |
 |---|---|---|
@@ -111,10 +108,10 @@ with the three settings of §9.2:
 
 Two switches complement the settings:
 
-- **Agents** controls whether the peer's AI agents may search the share
-  (spec §8.7). It is off unless the owner enables it and can be changed at
-  any time, since it controls who on the peer's side may ask, not what is
-  shared. See [Peer agents](#peer-agents).
+- **Agents** controls whether the peer's AI agents may search the share. It is
+  off unless the owner enables it and can be changed at any time, since it
+  controls who on the peer's side may ask, not what is shared. See [Peer
+  agents](#peer-agents).
 - **Location** applies to shares that include originals and controls
   whether originals keep their GPS data. It is off unless the owner enables
   it.
@@ -149,7 +146,7 @@ library's share) therefore has its location removed first
 ### Request policy
 
 Every request is evaluated on the owner's hub, against the store, at the
-time it is made (`policy.rs`, Design Law 5):
+time it is made (`policy.rs`):
 
 1. **Who.** An unpaired key may redeem an invite and nothing else.
 2. **Which share.** Only the peer it was granted to, and only until it is
@@ -160,7 +157,7 @@ time it is made (`policy.rs`, Design Law 5):
    minus anything in a vault, anything marked sensitive and anything no
    longer in the library. There are two exceptions: a vault the scope names,
    while it is unlocked, and sensitive photos the owner explicitly selected
-   for the share (spec §9.1, "unless explicitly added"). The share form shows
+   for the share ("unless explicitly added"). The share form shows
    the sensitive photos within the scope, blurred and excluded, and the
    owner can choose any of them to send through that share only. The choice
    is part of the scope (`Scope.sensitive`, included in the scope key, so the
@@ -169,10 +166,10 @@ time it is made (`policy.rs`, Design Law 5):
    sensitivity from its detail screen. That is recorded as an undoable
    correction, and later passes do not mark the photo sensitive again.
    Excluded photos are not refused; they are absent: not listed, not
-   counted, and not fetchable by hash (spec §9.5). Photos are identified
+   counted, and not fetchable by hash. Photos are identified
    between hubs by content hash, never by the owner's row ids.
 4. **How much of each photo.** Determined by the settings. Face and person
-   data is never sent at any level (Design Law 7), and nothing in the
+   data is never sent at any level, and nothing in the
    sharing path reads the face layer. Placeholder captions from a stand-in
    provider are never sent as descriptions.
 5. **What the peer may add.** A contributing peer's photo is written to
@@ -244,7 +241,7 @@ would reveal what is withheld and paths would reveal where files are stored.
 ### People
 
 Selecting photos by who appears in them is the only condition that reads the
-face layer (spec §9.2, Design Law 7). The face layer is read **on the owner's
+face layer. The face layer is read **on the owner's
 hub when the scope is evaluated**, and none of it is sent: a peer receives
 photos, never a face, bounding box, vector, person key or the owner's name for
 anyone. A share that includes a person has only the name the owner gives it;
@@ -336,10 +333,9 @@ the landing album.
 ### Revocation and unpairing
 
 Revocation takes effect on the next request. Anything the peer already
-received stays with them; this is an inherent limit of sharing, not a bug,
-and the spec says so. Unpairing revokes every share with the peer and
-deletes its key, while its history is kept so the audit log still shows who
-it was.
+received stays with them; this is an inherent limit of sharing, not a bug.
+Unpairing revokes every share with the peer and deletes its key, while its
+history is kept so the audit log still shows who it was.
 
 ### Audit
 
@@ -353,11 +349,11 @@ shown as one line with a count.
 
 ## Peer agents
 
-"Family can view my photos, but their agents can't scrape them" (spec §8.7)
-is the default: a share is for the peer's people. When the owner enables
-**agents** on a share, the peer's agents may *search* it, using the spec's
-MCP-to-MCP passthrough: the agent asks its own hub, that hub asks this one
-(`Ask` on the wire), and this hub's policy answers.
+"Family can view my photos, but their agents can't scrape them" is the
+default: a share is for the peer's people. When the owner enables **agents**
+on a share, the peer's agents may *search* it, using MCP-to-MCP passthrough:
+the agent asks its own hub, that hub asks this one (`Ask` on the wire), and
+this hub's policy answers.
 
 - **Only what the share carries.** A query is answered from exactly what the
   share's listing would give the peer: places only at `facts` or above, and
@@ -411,7 +407,7 @@ Three more tools in the same group, also off by default (Phase 5):
   for an agent that has the face tools while the owner has consented to
   sharing people.
 
-The circles view (spec §10.3) shows the same directory to the owner: each
+The circles view shows the same directory to the owner: each
 paired hub as a small square on the circle of the person it is linked to, and
 a dotted line between hubs in the same space. Hubs not linked, linked to no
 one, or linked to a person not shown in the circles are listed beside them.
@@ -427,7 +423,7 @@ recorded for review.
 
 ## Spaces
 
-A space (spec §9.4) is a gallery shared by several peers: one of the owner's
+A space is a gallery shared by several peers: one of the owner's
 albums, new or existing, with a share of it for each member. The owner
 creates and owns it, and only the owner can add members, change roles or
 close it. Each member has one of three roles, set per member and changeable
@@ -504,7 +500,7 @@ appears under each photo the member may remove, including while offline.
 
 ## Stories
 
-A space can be presented as a story (spec §10.5), either by its owner from
+A space can be presented as a story, either by its owner from
 the library or by any member from what their share shows them. Both use the
 same generator (`tessera-ai/src/story.rs`), so a member's story contains no
 more than their own view of the gallery. There are three formats:
@@ -780,7 +776,7 @@ fetched from the relay when opened and then kept. A share that includes
 originals can also be **kept locally** ("keep its originals on this computer",
 under what the peer shares with you). Its originals are then downloaded in
 advance at every sync, so the whole share opens with both the owner and the
-relay unavailable (spec §9.2, "cached or stream-only"). The setting is stored
+relay unavailable ("cached or stream-only"). The setting is stored
 in the mirror next to the share's manifest. When it is turned off, originals
 kept only because of it are deleted and previews stay; a withdrawn share
 removes its setting too. The screen shows how many originals are stored and

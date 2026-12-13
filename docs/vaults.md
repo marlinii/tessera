@@ -13,10 +13,10 @@ The exclusion is the same everywhere on purpose. If a vault hid photos from
 the grid but still counted them, or blocked their images but served their
 text, it would reveal that something was hidden.
 
-## Differences from the spec
+## Differences from the original design
 
-The master spec (§9.1, Design Law 6) makes `vaulted` the highest level of a
-sensitivity ladder and says vaulted content is *"excluded from everything,
+The original design made `vaulted` the highest level of a sensitivity
+ladder and said vaulted content is *"excluded from everything,
 period — federation, spaces, exports, cloud inference, and (by default)
 local agents — regardless of any grant"*.
 
@@ -25,7 +25,7 @@ The implementation differs in three ways:
 1. **Vaults are containers, not a sensitivity tier.** A single boolean gave
    one hidden area with no name and no structure. The owner can create as
    many vaults as they want.
-2. **A vault can be shared.** Under the spec's rule a vault could never be
+2. **A vault can be shared.** Under the original rule a vault could never be
    shown to anyone. Sharing makes the exclusion precise instead of absolute:
    the vault is invisible to everyone except the peers the owner chooses.
 3. **A vault can be sent to a hosted AI provider if the owner allows it**
@@ -36,7 +36,7 @@ The implementation differs in three ways:
 
 What has not changed is how a hidden vault appears from outside. A peer the
 vault is not shared with is never told that it is empty, that access was
-refused, or that it exists (spec line 325). Nothing in search, counts or
+refused, or that it exists. Nothing in search, counts or
 summaries reachable by their queries reflects it. A vault they cannot see is
 indistinguishable from one that was never created.
 
@@ -67,7 +67,7 @@ photos; it does not stop the library from analyzing them.
   remove it.
 - **Agents.** By default no agent sees vaulted photos, locked or not.
   Unlocking a vault is for the owner, not for every connected agent. The
-  owner can grant one agent access to one vault (spec §9.1) from that
+  owner can grant one agent access to one vault from that
   agent's page. The grant is stored as `vault:{id}` alongside the agent's
   tool rules and is cleared with them. The agent can see into the vault only
   while it is unlocked (the grant controls who may look, the lock controls

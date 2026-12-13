@@ -7,10 +7,6 @@ server, so AI agents can work with the library under rules the owner sets.
 Everything runs on the owner's computer, and nothing leaves it without the
 owner's permission.
 
-The design is described in the master specification,
-[`docs/spec.md`](docs/spec.md). References to "spec §" in the code and docs
-point to sections of that document.
-
 ## Install (Linux)
 
 ```sh
@@ -98,7 +94,6 @@ cargo run --release -p tessera-mcp -- --agent claude
 
 | | |
 |---|---|
-| [`docs/spec.md`](docs/spec.md) | Master specification |
 | [`docs/backlog.md`](docs/backlog.md) | Issues found in testing, how they were addressed, and planned work |
 | [`docs/sharing.md`](docs/sharing.md) | Sharing between hubs: pairing, scopes, relays and DHT records |
 | [`docs/phones.md`](docs/phones.md) | The phone app and how it connects to the library |
@@ -115,7 +110,7 @@ cargo run --release -p tessera-mcp -- --agent claude
 
 The crate boundary is also the licensing boundary. Nothing below `tessera-ai`
 depends on AI code, so the free tier is a complete photo indexer that can be
-audited on its own (spec §4).
+audited on its own.
 
 | Crate | Role | Tier |
 |---|---|---|
@@ -131,8 +126,7 @@ audited on its own (spec §4).
 | `tessera-server` | Daemon: HTTP API, event stream, folder watcher, interface | free · AGPL |
 | `tessera-ai` | CLIP, VLM captions, OCR, tagging, faces, summaries | Pro |
 
-The remaining roadmap item is the rest of Phase 5 (spec §16, and
-[`docs/backlog.md`](docs/backlog.md)).
+Planned work is listed in [`docs/backlog.md`](docs/backlog.md).
 
 Tessera does not depend on any project-run servers or relays. Hubs pair with
 an invite that contains their addresses, find each other again through the
@@ -186,6 +180,6 @@ and `caption_demo` in `tessera-index`.
 
 ## License
 
-The core is licensed under **AGPL-3.0-only** (spec §17), so the code that
+The core is licensed under **AGPL-3.0-only**, so the code that
 handles the owner's files can be inspected and self-hosted. Paid modules (AI
 passes, Studio and enterprise backends) are separate and proprietary.
