@@ -1,4 +1,4 @@
-//! `tessera-relay`: run a mailbox for hubs (spec §9.3).
+//! `tessera-relay`: run a mailbox for hubs.
 //!
 //! ```text
 //! tessera-relay [--data DIR] [--quota-gb N] [--owners FILE] [--host NAME]

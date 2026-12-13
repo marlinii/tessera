@@ -1,4 +1,4 @@
-//! Changing what a share holds (spec §9.2): the peer gains what the new
+//! Changing what a share holds: the peer gains what the new
 //! scope takes in and can no longer fetch what it leaves (live and from
 //! the relay), and the change is checked by the same rules as a new share.
 //! A space's member shares follow their space and are not edited one by one.
@@ -279,7 +279,7 @@ fn a_change_is_checked_like_a_new_share_and_spaces_are_their_own() {
     assert!(policy::edit(&store, member, &Scope::album(other), None).is_err());
 }
 
-/// A share kept here to look through offline (spec §9.2, "cached or
+/// A share kept here to look through offline ("cached or
 /// stream-only"): its originals are collected ahead at every sync, so they
 /// open with the owner away *and* the relay gone; stopping takes away the
 /// originals only it kept, previews staying as for every share; a share

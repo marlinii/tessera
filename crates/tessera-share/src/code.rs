@@ -1,5 +1,5 @@
-//! Pairing codes: four words read aloud instead of a long invite (spec §9.3,
-//! "a short-lived pairing string exchanged out-of-band").
+//! Pairing codes: four words read aloud instead of a long invite (a
+//! short-lived pairing string exchanged out-of-band).
 //!
 //! `harbor-violin-tunnel-ozone`: the first two words say where to look, the
 //! four together are a password.

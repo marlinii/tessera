@@ -1,4 +1,4 @@
-//! More than one relay (spec §9.3): a hub keeps its shares on every relay it
+//! More than one relay: a hub keeps its shares on every relay it
 //! is given, so when one goes down its peers collect from another; and a
 //! relay added later is brought up to date with everything, since the record
 //! of what was left where is kept per relay.

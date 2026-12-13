@@ -1,4 +1,4 @@
-//! One-time invites: how two hubs meet (spec §9.3, "pairing, not accounts").
+//! One-time invites: how two hubs meet ("pairing, not accounts").
 //!
 //! An invite carries where the inviting hub is, who it is (its public key),
 //! and a secret that works once and not for long. It travels out of band

@@ -1,6 +1,6 @@
 //! # tessera-relay
 //!
-//! A mailbox for hubs that are not online at the same time (spec §9.3).
+//! A mailbox for hubs that are not online at the same time.
 //!
 //! Two hubs that are both up talk directly over iroh. When one of them is
 //! asleep, the other can leave what it has for it here: a hub owns *queues*

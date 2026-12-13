@@ -1,4 +1,4 @@
-//! Encryption for sharing through a relay (spec §9.3).
+//! Encryption for sharing through a relay.
 //!
 //! iroh already encrypts every connection end to end. This module is for
 //! what has to wait somewhere while one side is offline: a relay's mailbox
@@ -18,7 +18,7 @@
 //!
 //! A hub key is Ed25519. Its X25519 form is the standard birational map, so
 //! a hub has one identity for signing, for the transport and for this
-//! (spec §3: one transport, one identity). Every ciphertext is bound to what
+//! (one transport, one identity). Every ciphertext is bound to what
 //! it is for by its associated data, so a sealed thing cannot be replayed as
 //! a different thing.
 
@@ -185,7 +185,7 @@ pub fn open_from(
 /// Whoever holds it can read every photo sealed under it, so it is only ever
 /// handed out inside a box sealed to a peer the owner's policy allows, and a
 /// new one is made whenever someone who held one should stop being able to
-/// read what comes next (spec §9.3: rotate on revocation).
+/// read what comes next (rotate on revocation).
 #[derive(Clone, PartialEq, Eq)]
 pub struct CollectionKey([u8; 32]);
 

@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.91" # iroh 1.2
 license.workspace = true
 authors.workspace = true
-description = "The Tessera phone app's core, for Kotlin (and later Swift) through UniFFI (spec §5.3): the phone's key, its library, a hash of every photo, and sending what the library lacks."
+description = "The Tessera phone app's core, for Kotlin (and later Swift) through UniFFI: the phone's key, its library, a hash of every photo, and sending what the library lacks."
 
 [lib]
 # A shared library for the app to load, and a Rust one for tests and for

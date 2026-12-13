@@ -1,6 +1,6 @@
 //! # tessera-share
 //!
-//! Hub-to-hub sharing (spec §9.2–§9.3, Phase 4): **iroh** is the pipe, the
+//! Hub-to-hub sharing (Phase 4): **iroh** is the pipe, the
 //! owner's grants are what is allowed through it.
 //!
 //! - [`hub`]: a hub on the network. Its key is its identity; it answers

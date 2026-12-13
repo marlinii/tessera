@@ -1,6 +1,5 @@
 //! The Phase 4 milestone, end to end over real iroh connections on this
-//! machine: *two hubs share a contribute-rights album; revocation works*
-//! (spec §16).
+//! machine: *two hubs share a contribute-rights album; revocation works*.
 
 use std::path::Path;
 use std::sync::Arc;

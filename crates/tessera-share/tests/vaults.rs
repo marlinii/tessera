@@ -1,4 +1,4 @@
-//! Sharing a vault (spec §9.1 as revised in `docs/vaults.md`): a share whose
+//! Sharing a vault (see `docs/vaults.md`): a share whose
 //! scope names the vault, seen into only while the vault is unlocked, only
 //! live, and by no one else at all.
 

@@ -1,6 +1,6 @@
 //! A hub on the network: one iroh endpoint, answering peers and asking them.
 //!
-//! The endpoint's key *is* the hub's identity (spec §9.3). Every connection
+//! The endpoint's key *is* the hub's identity. Every connection
 //! is mutually authenticated by the transport, so the answering side knows
 //! which key is asking before it reads a byte, and the asking side knows it
 //! reached the key it dialled. Nothing above this layer ever takes a peer's
@@ -107,7 +107,7 @@ pub struct RemoteShare {
     /// How many photos it holds, when listed.
     #[serde(default)]
     pub photos: usize,
-    /// Whether our agents may search it (spec §8.7). Absent from what an
+    /// Whether our agents may search it. Absent from what an
     /// older hub says, and then it is no.
     #[serde(default)]
     pub agents: bool,

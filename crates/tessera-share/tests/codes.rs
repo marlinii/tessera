@@ -1,4 +1,4 @@
-//! Pairing codes (spec §9.3): four words read aloud find the other hub
+//! Pairing codes: four words read aloud find the other hub
 //! through the DHT and hand over its invite under SPAKE2, run here against
 //! a DHT of a few nodes on this machine, the same protocol as the public one.
 

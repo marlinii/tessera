@@ -1,4 +1,4 @@
-//! Shared spaces (spec §9.4): one of the owner's albums that several peers
+//! Shared spaces: one of the owner's albums that several peers
 //! look at and add to, each with their own role, all seeing one gallery.
 
 use std::sync::Arc;
