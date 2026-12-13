@@ -3,9 +3,9 @@
 //! Tessera's AI enrichment layer: the **Pro tier**. It turns images and text into
 //! embeddings and answers semantic queries. All AI/ML dependencies live here, so
 //! `tessera-core` / `tessera-index` / `tessera-store` stay zero-AI: that boundary
-//! is the free/paid licensing seam (master spec §4).
+//! is the free/paid licensing seam.
 //!
-//! The [`Embedder`] and [`Captioner`] traits are the provider seams (spec §12):
+//! The [`Embedder`] and [`Captioner`] traits are the provider seams:
 //! real CLIP-class / VLM models are the production implementations, while
 //! [`MockEmbedder`] / [`MockCaptioner`] are deterministic, weight-free stand-ins
 //! that let the whole enrich → store → search pipeline be tested without model

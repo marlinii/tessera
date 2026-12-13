@@ -46,8 +46,8 @@ pub fn default_data_dir() -> PathBuf {
 }
 
 /// Make the library's data directory, readable only by this user: it holds
-/// the database, whose face templates are its owner's alone (Design Law
-/// 7). One that already exists and that others could read is closed to
+/// the database, whose face templates are its owner's alone.
+/// One that already exists and that others could read is closed to
 /// them too: it is Tessera's own directory, not one the owner shares.
 pub fn create_private_dir(dir: &std::path::Path) -> std::io::Result<()> {
     #[cfg(unix)]

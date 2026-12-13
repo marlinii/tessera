@@ -1,5 +1,4 @@
-//! Turning faces on and off, and agreeing to share people (spec §6 Pass 2,
-//! Design Law 7).
+//! Turning faces on and off, and agreeing to share people (Pass 2).
 //!
 //! Faces on this computer are on unless the owner turns them off: nothing
 //! about them leaves it, so using them here asks nothing. What they say is

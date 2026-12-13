@@ -1,4 +1,4 @@
-//! Agent policy: per-agent tool grants and the audit log (spec §8, §9).
+//! Agent policy: per-agent tool grants and the audit log.
 //!
 //! Every MCP tool is independently grantable **per connected agent**, and
 //! every call is audited. This is trust infrastructure, not AI: it lives in
@@ -57,7 +57,7 @@ pub struct AgentSummary {
     pub rules: u64,
 }
 
-/// The rule that lets one agent see into one vault (spec §9.1).
+/// The rule that lets one agent see into one vault.
 ///
 /// Vaulted photos are hidden from every agent by default; the owner can grant
 /// one named agent visibility into one vault. It is stored as a grant like

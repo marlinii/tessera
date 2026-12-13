@@ -309,7 +309,7 @@ fn compute_status(st: &AppState) -> Value {
         },
         // Not pending: nothing is waiting on these. They are in the library
         // and could not be read, and they will be tried again when the decoder
-        // can read them (spec §5.1).
+        // can read them.
         "unreadable": unreadable,
     })
 }

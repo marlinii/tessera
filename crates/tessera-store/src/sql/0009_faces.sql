@@ -1,4 +1,4 @@
--- FACTS layer: faces (spec §6 Pass 2, §7.1 face/person, Design Law 7).
+-- FACTS layer: faces (Pass 2).
 --
 -- OPT-IN, local-only: these tables are never synced, exported, or federated.
 -- `face` holds detections + identity embeddings and an anonymous cluster

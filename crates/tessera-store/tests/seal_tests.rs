@@ -1,4 +1,4 @@
-//! Face templates sealed at rest (Design Law 7): on disk they are
+//! Face templates sealed at rest: on disk they are
 //! ciphertext under a key the library does not keep; without that key no
 //! template is written or read; a library from before sealing is sealed in
 //! place and the clear templates scrubbed from the file; and a lost key

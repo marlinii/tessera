@@ -1,4 +1,4 @@
-//! SQLite implementation of [`InsightStore`]: the "you" dashboard (§10.6).
+//! SQLite implementation of [`InsightStore`]: the "you" dashboard.
 
 use std::collections::HashMap;
 

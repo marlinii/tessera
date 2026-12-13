@@ -1,4 +1,4 @@
-//! The Tessera phone app's core (spec §5.3): what the Kotlin shell (and,
+//! The Tessera phone app's core: what the Kotlin shell (and,
 //! later, a Swift one) calls through UniFFI.
 //!
 //! The app is a thin shell. It finds the photos (Android's MediaStore),

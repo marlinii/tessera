@@ -55,7 +55,7 @@ clip = [
     "dep:sha2",
 ]
 # Real Moondream 2 captioner (quantized, pure-Rust candle, CPU): the VLM
-# floor for the caption pass (spec §6 Pass 3). Same dependency tree as `clip`.
+# floor for the caption pass (Pass 3). Same dependency tree as `clip`.
 moondream = [
     "dep:candle-core",
     "dep:candle-nn",
@@ -64,7 +64,7 @@ moondream = [
     "dep:hf-hub",
     "dep:sha2",
 ]
-# A generative Studio provider (spec §11): Stable Diffusion 1.5 redrawing
+# A generative Studio provider: Stable Diffusion 1.5 redrawing
 # photos in painted styles, on candle, CPU. ~2.1 GB of weights downloaded on
 # first use; minutes an image. What it makes is labelled generated, for good.
 studio = [
@@ -76,9 +76,9 @@ studio = [
     "dep:sha2",
 ]
 # Real OCR reader (ocrs, pure-Rust rten runtime, CPU) for the deep-scan pass
-# (spec §6 Pass 2). Small models (~20MB), downloaded on first use and cached.
+# (Pass 2). Small models (~20MB), downloaded on first use and cached.
 ocr = ["dep:ocrs", "dep:rten", "dep:sha2"]
-# Real face pass (spec §6 Pass 2, opt-in): YuNet detection (MIT) + SFace
+# Real face pass (Pass 2, opt-in): YuNet detection (MIT) + SFace
 # identity embeddings (Apache-2.0), both from the OpenCV model zoo, run as
 # ONNX on the pure-Rust rten runtime, CPU-only. ~39MB, downloaded on first
 # use and checked against a pinned SHA-256.

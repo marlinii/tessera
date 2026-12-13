@@ -1,4 +1,4 @@
--- How this library was processed (spec §5.1).
+-- How this library was processed.
 --
 -- Small on purpose: facts about the library itself, not about any photo. The
 -- first of them is the decoder build that produced the pixel-derived layers,

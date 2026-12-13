@@ -1,5 +1,5 @@
 //! The owner's side of every request: who is asking, what they were given,
-//! and what that lets them have (spec §9.2, Design Law 5).
+//! and what that lets them have.
 //!
 //! Synchronous and transport-free on purpose. Every rule here is decided
 //! against the store, so each can be tested without a network, and the
@@ -20,12 +20,12 @@
 //!    past that, except into a vault, and only one the scope names, only
 //!    while it is unlocked, and only live: a vault's photos are never left
 //!    on a relay. They are not refused; they are not there: not listed, not
-//!    counted, not fetchable by hash (spec §9.5). The scope itself never
+//!    counted, not fetchable by hash. The scope itself never
 //!    leaves the hub: the peer sees the share's name, never what it leaves
 //!    out or which folders it reads.
 //! 4. **How much of each.** The content dial decides which pixels, the
 //!    memory dial which facts. Face and person data is never sent at any
-//!    level (Design Law 7). The one thing the face layer tells a share is
+//!    level. The one thing the face layer tells a share is
 //!    *which* photos show a person its scope names (evaluated in storage,
 //!    on this hub), and the name of that person, for the owner's screen.
 //!    Taking a person in takes only photos the owner confirmed; leaving one
@@ -33,7 +33,7 @@
 //! 5. **What they may add.** Only a contributing role may send a photo in,
 //!    and it lands in the share's landing album, marked with who sent it.
 //! 6. **Whether their agents may ask.** A peer's agent searches a share
-//!    only when the owner turned that on for the share (spec §8.7), and
+//!    only when the owner turned that on for the share, and
 //!    only by what the memory dial already lets the peer read.
 //! 7. **What they may take out.** Only a space's members who may add, and
 //!    only out of the space: the photo stays in the owner's library. One
@@ -318,7 +318,7 @@ fn admits<S: ShareLibrary>(
 }
 
 /// A sensitive photo the owner chose, by itself, to send through this
-/// scope (spec §9.1), and still in the library. Never a vaulted one.
+/// scope, and still in the library. Never a vaulted one.
 fn chosen_sensitive(scope: &Scope, photo: &Photo) -> bool {
     photo.status == PhotoStatus::Active
         && photo.sensitivity_tier == SensitivityTier::Sensitive
@@ -480,8 +480,7 @@ pub(crate) fn entries<S: ShareLibrary>(
         }
         // Whether a picture was made rather than taken is said with every
         // share, whatever else it carries: a preview has no room for a content credential, and a
-        // generated picture must not arrive looking like a photograph
-        // (Design Law 8).
+        // generated picture must not arrive looking like a photograph.
         if let Some(made) = store.derivation_of(photo.id)? {
             entry["made"] = json!(if made.generated {
                 "generated"
@@ -1067,7 +1066,7 @@ fn check<S: ShareLibrary>(
         match name.map(str::trim).filter(|n| !n.is_empty()) {
             Some(n) => n.to_string(),
             // The peer sees the share's name. The names the owner gave people
-            // never leave the hub (Design Law 7), so a share that takes
+            // never leave the hub, so a share that takes
             // someone in is called only what the owner writes for it.
             None if takes_in => return Err(invalid(
                 "name this share: they see only what you write, never the name you gave the person",
@@ -1146,8 +1145,8 @@ pub fn change<S: ShareLibrary>(store: &S, share: ShareId, scope: &Scope) -> Core
 
 /// Change what a live share holds, and what its peer sees it called: by
 /// the same rules a new share is made by. Not a space's member share: that
-/// follows its space. The peer keeps what it already received (spec §9.3,
-/// as cryptographic reality); a relay collection is filed by scope, so the
+/// follows its space. The peer keeps what it already received
+/// (as cryptographic reality); a relay collection is filed by scope, so the
 /// share moves to the collection of what it holds now, under its keys.
 pub fn edit<S: ShareLibrary>(
     store: &S,
@@ -1213,7 +1212,7 @@ fn shareable_person<S: ShareLibrary>(store: &S, key: &str) -> CoreResult<()> {
     }
 }
 
-/// Make one of the owner's albums into a space (spec §9.4), a space of
+/// Make one of the owner's albums into a space, a space of
 /// someone when `person` names them: then the space also holds every photo the
 /// owner has confirmed shows them. Members are added one by one with
 /// [`add_member`].
@@ -1338,7 +1337,7 @@ pub fn default_name<S: ShareLibrary>(store: &S, scope: &Scope) -> CoreResult<Str
         if sel.person.is_some() {
             // Never the owner's name for them: a default name is what the
             // peer sees when the owner writes none, and the names given to
-            // people never leave the hub (Design Law 7). `grant` asks for a
+            // people never leave the hub. `grant` asks for a
             // name instead; this is only what a preview says.
             words.push("Someone".into());
         }

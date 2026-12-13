@@ -1,6 +1,6 @@
 //! A real VLM captioner: quantized Moondream 2 via pure-Rust `candle`.
 //!
-//! Moondream is the spec's CPU-capable floor for the VLM pass (§6 Pass 3): a
+//! Moondream is the CPU-capable floor for the VLM pass (Pass 3): a
 //! SigLIP-class vision encoder feeding a Phi-2 text decoder, here in q4_0 GGUF
 //! quantization so every machine can run it. Enabled by the `moondream` feature;
 //! weights + tokenizer are fetched from Hugging Face on first use (cached).

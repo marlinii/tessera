@@ -1,10 +1,10 @@
-//! Measuring a frame: focus, exposure, resolution (spec §6 Pass 1).
+//! Measuring a frame: focus, exposure, resolution (Pass 1).
 //!
 //! These are the primitives, and they live in the free core for two reasons.
 //! A standalone indexer with no models loaded should still be able to tell a
 //! crisp frame from a blurred one: that is what makes "keep the best of this
 //! burst" work without paying for anything. And the Pro appearance pass
-//! (§6 Pass 2) needs exactly these numbers to build its aesthetic judgement
+//! (Pass 2) needs exactly these numbers to build its aesthetic judgement
 //! on, so having one implementation means the free tier and the paid tier can
 //! never disagree about whether a photo is sharp.
 //!

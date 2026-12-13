@@ -1,6 +1,6 @@
 # Tessera for Android
 
-The phone app (spec §5.3) uploads the photos taken on the phone to the
+The phone app uploads the photos taken on the phone to the
 owner's Tessera library. It is a small Kotlin app over the Rust core in
 [`crates/tessera-mobile-ffi`](../../crates/tessera-mobile-ffi). See
 [docs/phones.md](../../docs/phones.md) for how it behaves.

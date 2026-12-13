@@ -1,4 +1,4 @@
--- The owner's phones (spec §5.3): paired once, known by their key after.
+-- The owner's phones: paired once, known by their key after.
 CREATE TABLE phone (
     id          INTEGER PRIMARY KEY,
     endpoint    TEXT    NOT NULL UNIQUE,  -- its iroh key, hex

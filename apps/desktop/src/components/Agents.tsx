@@ -34,7 +34,7 @@ function when(ms: number | null): string {
 }
 
 /**
- * The owner's control room (spec §8, §8.7). Every tool an agent could call,
+ * The owner's control room. Every tool an agent could call,
  * what it is allowed to do right now, and everything it has already done.
  *
  * The rule this view exists to make visible: permission is per agent, and the

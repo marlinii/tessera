@@ -38,9 +38,9 @@ pub enum Capability {
     Tags,
     /// A sentence or two saying what a photo shows.
     Descriptions,
-    /// Finding faces and telling people apart (Design Law 7: local only).
+    /// Finding faces and telling people apart (local only).
     Faces,
-    /// Studio's painted styles (spec §11).
+    /// Studio's painted styles.
     Painting,
 }
 
@@ -81,8 +81,8 @@ impl Capability {
     }
 
     /// Whether a service can do this. Faces need templates: no service
-    /// API gives them, and faces would not leave this computer if one did
-    /// (Design Law 7). Painting by service is not built. Search by a
+    /// API gives them, and faces would not leave this computer if one did.
+    /// Painting by service is not built. Search by a
     /// service is over each photo's words, not its picture, and needs an
     /// embedding model ([`Capability::by_api`]).
     pub fn by_service(self) -> bool {

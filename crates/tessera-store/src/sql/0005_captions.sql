@@ -1,4 +1,4 @@
--- Migration 0005 — VLM captions (spec §6 Pass 3, §7.1 `caption`)
+-- Migration 0005: VLM captions (Pass 3)
 -- One caption per (photo, model). `pass_version` marks the caption-pass revision
 -- that produced the text, so a stronger model or prompt can re-run the pass
 -- (photos with an older pass_version count as "needing caption") without

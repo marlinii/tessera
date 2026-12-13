@@ -152,12 +152,12 @@ export const api = {
   fileUrl: (id: number): string => `${BASE}/api/photos/${id}/file`,
   forgottenGems: (date: string): Promise<{ gems: Gem[] }> =>
     getJson(`/api/forgotten-gems?date=${date}`),
-  /** What the library thinks is worth gathering into an album (spec §10.4). */
+  /** What the library thinks is worth gathering into an album. */
   suggestions: (): Promise<{ suggestions: Suggestion[] }> => getJson('/api/suggestions'),
   /** Yes makes the album; no puts the suggestion away. */
   answerSuggestion: (key: string, yes: boolean): Promise<{ album?: number }> =>
     sendJson('POST', '/api/suggestions/answer', { key, yes }),
-  /** Screenshots holding a photograph still to decide (spec §10.4). */
+  /** Screenshots holding a photograph still to decide. */
   rescued: (): Promise<{ items: Rescuable[]; total: number }> => getJson('/api/rescued'),
   /** The photograph alone, cut from its screenshot. */
   rescuedPreviewUrl: (screenshot: number): string => `${BASE}/api/rescued/${screenshot}/preview`,
@@ -189,7 +189,7 @@ export const api = {
   discardEdit: (token: string): Promise<{ discarded: boolean }> =>
     fetch(`${BASE}/api/edits/${token}`, { method: 'DELETE' }).then((r) => r.json()),
   startScan: (path: string): Promise<{ status: string }> => postJson('/api/scan', { path }),
-  // Watched folders: the library keeps itself current from these (spec §5.1).
+  // Watched folders: the library keeps itself current from these.
   sources: (): Promise<{ sources: SourceFolder[] }> => getJson('/api/sources'),
   enrichment: (): Promise<EnrichmentStatus> => getJson('/api/enrichment'),
   /** What is in the library that this build cannot read, and why. */
@@ -201,7 +201,7 @@ export const api = {
     fetch(`${BASE}/api/sources/${encodeURIComponent(path)}`, { method: 'DELETE' }).then((r) =>
       r.json(),
     ),
-  // Vaults (spec §9.1): the parts of the library the owner has put away.
+  // Vaults: the parts of the library the owner has put away.
   vaults: (): Promise<{ vaults: Vault[] }> => getJson('/api/vaults'),
   vault: (id: number): Promise<{ vault: Vault; photos: PhotoSummary[] }> =>
     getJson(`/api/vaults/${id}`),
@@ -246,7 +246,7 @@ export const api = {
     getJson(`/api/brain/rollups/${encodeURIComponent(scope)}`),
   rebuildBrain: (): Promise<{ entities: number; events: number; rollups: number }> =>
     postJson('/api/brain/rebuild', {}),
-  // The things the library learned it has photos of (spec §6 Pass 4). Agents
+  // The things the library learned it has photos of (Pass 4). Agents
   // have been able to ask for these since the brain existed; so can the owner.
   entities: (kind?: string, q?: string, limit = 400): Promise<{ entities: Entity[] }> =>
     getJson(
@@ -352,7 +352,7 @@ export const api = {
   faceCropUrl: (face: number): string => `${BASE}/api/faces/${face}/crop`,
   sharePeople: (): Promise<{ people: NamedPerson[] }> => getJson('/api/share/people'),
 
-  // The owner's control surface over connected agents (spec §8, §8.7).
+  // The owner's control surface over connected agents.
   mcpTools: (): Promise<{ tools: ToolInfo[] }> => getJson('/api/mcp/tools'),
   mcpAgents: (): Promise<{ agents: AgentInfo[] }> => getJson('/api/mcp/agents'),
   /** Agents with a sign-in of their own for MCP over HTTP: names, never tokens. */
@@ -381,8 +381,7 @@ export const api = {
     getJson(`/api/corrections?limit=${limit}`),
   /**
    * Put the owner's word on the record and rebuild so it takes effect at
-   * once. Corrections are durable: every later rebuild re-applies them
-   * (Design Law 10).
+   * once. Corrections are durable: every later rebuild re-applies them.
    */
   correct: (target: string, after: unknown, before?: unknown): Promise<{ status: string }> =>
     postJson('/api/corrections', { target, after, before }),
@@ -413,7 +412,7 @@ export const api = {
       after: { label: to },
     }),
 
-  // Sharing between hubs (spec §9.2–§9.3).
+  // Sharing between hubs.
   sharing: (): Promise<SharingOverview> => sendJson('GET', '/api/share'),
   createInvite: (minutes = 10): Promise<{ invite: string; minutes: number }> =>
     sendJson('POST', '/api/share/invites', { minutes }),

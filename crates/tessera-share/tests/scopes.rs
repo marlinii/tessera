@@ -1,4 +1,4 @@
-//! Shares wider and narrower than one album (spec §9.2): a scope of
+//! Shares wider and narrower than one album: a scope of
 //! albums, places, dates, tags and folders, less its exclusions, decided
 //! on the owner's hub at the moment of asking, never past what is held back
 //! from sharing, and never described to the peer.

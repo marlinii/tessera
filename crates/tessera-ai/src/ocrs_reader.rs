@@ -1,7 +1,7 @@
 //! Real OCR via [ocrs](https://github.com/robertknight/ocrs): pure-Rust
 //! text detection + recognition on the rten runtime, CPU-only, no system
 //! dependencies. The production [`OcrReader`] for the deep-scan pass
-//! (spec §6 Pass 2).
+//! (Pass 2).
 //!
 //! Models (~20MB total) download on first use to `~/.cache/ocrs/` (the same
 //! cache the `ocrs` CLI uses), and load from there ever after.

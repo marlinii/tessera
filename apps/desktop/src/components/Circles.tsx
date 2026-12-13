@@ -138,7 +138,7 @@ function layout(people: CirclePerson[], ties: CircleTie[], radius: (p: CirclePer
 }
 
 /**
- * The circles (spec §10.3): the people in the library as circles sized by
+ * The circles: the people in the library as circles sized by
  * how often they are photographed, joined by how often they are photographed
  * together. Family, crews and friend groups show as clusters; a person who
  * belongs to two of them shows as the bridge between.
@@ -149,7 +149,7 @@ function layout(people: CirclePerson[], ties: CircleTie[], radius: (p: CirclePer
  * of them together.
  *
  * Built from the owner's own face layer and shown only here: nothing in it
- * is shared with a peer or offered to an agent (Design Law 7).
+ * is shared with a peer or offered to an agent.
  */
 export function Circles() {
   const [data, setData] = useState<CirclesData | null>(null);

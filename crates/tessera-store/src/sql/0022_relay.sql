@@ -1,4 +1,4 @@
--- v22 — sharing through a relay while one side is offline (spec §9.3).
+-- v22: sharing through a relay while one side is offline.
 --
 -- Owner-side bookkeeping only. What sits on the relay is sealed; this is
 -- how the owner's hub knows what it sealed, under which keys, and for whom.
@@ -6,7 +6,7 @@
 -- Deliberately no foreign keys to album, share or peer. When an album is
 -- deleted or a peer unpaired, the rows that point at the relay must outlive
 -- it, or the next publish would not know what to take down or whom to shut
--- out — and a stale manifest would sit on the relay for its peer to read.
+-- out, and a stale manifest would sit on the relay for its peer to read.
 CREATE TABLE relay_collection (
     album_id   INTEGER PRIMARY KEY,
     queue      TEXT    NOT NULL UNIQUE,

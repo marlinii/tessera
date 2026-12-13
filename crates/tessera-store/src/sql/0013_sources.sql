@@ -1,4 +1,4 @@
--- Watched folders (spec §5.1): the places the owner pointed Tessera at.
+-- Watched folders: the places the owner pointed Tessera at.
 --
 -- The path is the identity: watching a folder twice is watching it once.
 

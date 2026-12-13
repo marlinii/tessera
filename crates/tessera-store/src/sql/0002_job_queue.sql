@@ -1,4 +1,4 @@
--- Migration 0002 — job queue (master spec §7.1 `job`)
+-- Migration 0002: job queue (`job`)
 -- Persistent, resumable background work. Phase 1 uses a single kind, 'ingest',
 -- whose payload is an absolute file path.
 
@@ -14,5 +14,5 @@ CREATE TABLE job (
 );
 CREATE INDEX idx_job_claim ON job (kind, state, id);
 
--- At most one active (pending/running) job per (kind, payload) — cheap enqueue dedup.
+-- At most one active (pending/running) job per (kind, payload): cheap enqueue dedup.
 CREATE UNIQUE INDEX idx_job_active ON job (kind, payload) WHERE state IN ('pending', 'running');

@@ -1,5 +1,5 @@
 //! SQLite implementation of [`SuggestStore`]: what surfacing reads beyond
-//! the face layer and the brain (spec §10.4).
+//! the face layer and the brain.
 
 use std::collections::HashSet;
 

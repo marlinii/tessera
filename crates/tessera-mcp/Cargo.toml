@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Tessera's MCP server: the library's read tools over stdio JSON-RPC. Part of the AGPL core — zero AI dependencies."
+description = "Tessera's MCP server: the library's read tools over stdio JSON-RPC. Part of the AGPL core, with no AI dependencies."
 
 [dependencies]
 tessera-core = { path = "../tessera-core" }

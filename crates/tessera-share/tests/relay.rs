@@ -1,7 +1,7 @@
 //! Sharing while the owner is offline, end to end over real iroh connections
 //! on this machine: the owner leaves its shares on a relay, goes away, and
 //! its peers still look through them, contribute to them, and lose them
-//! when they are revoked (spec §9.3).
+//! when they are revoked.
 
 use std::sync::Arc;
 

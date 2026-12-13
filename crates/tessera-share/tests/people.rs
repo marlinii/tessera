@@ -1,4 +1,4 @@
-//! Sharing by person (spec §9.2, Design Law 7): a peer receives the photos
+//! Sharing by person: a peer receives the photos
 //! the owner confirmed show someone, and nothing of the face layer itself;
 //! leaving someone out fails closed; and when the faces go, so does every
 //! person a share named, never onto someone else.

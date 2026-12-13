@@ -151,7 +151,7 @@ fn march_library() -> Lib {
     // Undated photos still count toward place entities, never toward events.
     lib.add(None, Some("Fenton"), None);
 
-    // Vaulted photos never enter the brain (Design Law 6).
+    // Vaulted photos never enter the brain.
     lib.add_vaulted(ms(15, 13, 0), "Nashville");
 
     lib
@@ -293,7 +293,7 @@ fn corrections_rename_places_and_retitle_events_across_rebuilds() {
         )
         .unwrap();
 
-    // Immediate leg of Design Law 10: the rebuild folds the corrections in.
+    // A correction applies at once: the rebuild folds it in.
     let report = RollupEngine::new(store).run().unwrap();
     assert_eq!(report.entities, 2);
     assert_eq!(report.events, 2);
@@ -508,7 +508,7 @@ fn the_owner_can_say_what_a_photo_is_of_and_recognition_does_not_argue() {
     );
 
     // And it holds: a rebuild re-reads "273" off the pixels every time, and
-    // the owner's sentence wins every time (Design Law 10's second leg).
+    // the owner's sentence wins every time.
     RollupEngine::new(&lib.store).run().unwrap();
     assert_eq!(labels(&lib), vec!["index 213"]);
 

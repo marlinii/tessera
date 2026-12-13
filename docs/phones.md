@@ -1,7 +1,7 @@
 # Phones
 
 The Tessera app on the owner's phone uploads the photos taken on it to the
-owner's library (spec §5.3). This document describes how pairing, uploading
+owner's library. This document describes how pairing, uploading
 and connectivity work.
 
 ## Pairing

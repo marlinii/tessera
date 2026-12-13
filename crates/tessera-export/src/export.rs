@@ -1,4 +1,4 @@
-//! Exports (spec §13.2): what the library knows, written out.
+//! Exports: what the library knows, written out.
 //!
 //! An export is a folder:
 //!
@@ -12,7 +12,7 @@
 //! | `images/` | the originals of the captioned photos, when asked for, named by content hash |
 //! | `manifest.json`, `manifest.sig` | what is here, and the hub's signature over it |
 //!
-//! The rules (§13.2, Design Laws 6 and 7), kept here and nowhere else:
+//! The rules, kept here and nowhere else:
 //!
 //! - A photo in a vault is never exported: open or closed.
 //! - A sensitive photo is exported only when the owner says so. While any
@@ -23,7 +23,7 @@
 //!   correction about one.
 //! - A picture a trained model generated is never written out as a photo
 //!   with a description: a model trained on it would learn a made thing as
-//!   a real one (Design Law 8). In the graph it stays, and says what it is.
+//!   a real one. In the graph it stays, and says what it is.
 //! - Photos are named by content hash. Folder names and file paths stay
 //!   home, and so do coordinates: places go by name.
 //! - The manifest is signed by the hub's key and says what use the owner
@@ -94,7 +94,7 @@ impl Kind {
     }
 }
 
-/// The use the owner allows of an export (spec §14.1, "consent-wrapped").
+/// The use the owner allows of an export ("consent-wrapped").
 /// Signed with the manifest, so it travels with the data and cannot be
 /// quietly dropped from it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -596,7 +596,7 @@ impl Graph {
             .map(|p| (p.id, p.content_hash.to_hex()))
             .collect();
 
-        // Things: places, objects, and the rest, never people (Law 7).
+        // Things: places, objects, and the rest, never people.
         let mut ids = HashMap::new();
         let mut of_photo: HashMap<PhotoId, Vec<String>> = HashMap::new();
         for entity in store.list_entities(None)? {

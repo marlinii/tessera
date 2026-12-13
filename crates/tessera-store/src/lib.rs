@@ -2,7 +2,7 @@
 //!
 //! SQLite-backed implementation of the `tessera-core` storage traits: schema,
 //! migrations, and a typed query API. **Zero AI dependencies**: together with
-//! `tessera-core` this is the free/open standalone core (master spec §4).
+//! `tessera-core` this is the free/open standalone core.
 #![forbid(unsafe_code)]
 
 mod ai_brains;

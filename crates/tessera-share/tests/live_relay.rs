@@ -1,6 +1,6 @@
 //! Two hubs that cannot reach each other directly (behind routers that
 //! will not open a port) meet live through the relay one of them runs,
-//! with nothing set on either side but that relay (spec §9.3, and the
+//! with nothing set on either side but that relay (the
 //! owner's word: decentralized, and it should just work).
 //!
 //! Every endpoint here has no direct path at all (`Network::Relayed`), so

@@ -1,4 +1,4 @@
-//! Content receipts (spec §14.1): the hub's signed word that a file with
+//! Content receipts: the hub's signed word that a file with
 //! this content was in this library at this time.
 //!
 //! A receipt is local and proves nothing to a stranger on its own: the

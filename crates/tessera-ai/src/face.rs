@@ -1,5 +1,5 @@
 //! The face-detection provider seam, a deterministic mock, and the face pass
-//! (spec §6 Pass 2, Design Law 7: **on by default**, until the owner turns
+//! (Pass 2: local only, **on by default**, until the owner turns
 //! faces off; see `docs/faces.md`).
 //!
 //! The pass detects faces, stores identity embeddings, and groups them into
@@ -18,8 +18,8 @@ use tessera_core::{FaceStore, NewFace, PhotoId, PhotoStore, Result};
 const CLUSTER_THRESHOLD: f32 = 0.6;
 
 /// Detects faces in an image and produces identity embeddings. The production
-/// implementation is an SCRFD+ArcFace-class model; providers are swappable
-/// per spec §12. **Off by default**: the daemon only runs this pass when the
+/// implementation is an SCRFD+ArcFace-class model; providers are swappable.
+/// **Off by default**: the daemon only runs this pass when the
 /// owner opted in and supplied a detector.
 pub trait FaceDetector {
     /// What produced these facts: `"ocrs"`, `"mock"`, a model id.

@@ -1,10 +1,10 @@
-//! Caption storage: the VLM narrative layer (spec §6 Pass 3, §7.1 `caption`).
+//! Caption storage: the VLM narrative layer (Pass 3, table `caption`).
 //!
 //! Like [`crate::vector`], this trait is deliberately AI-free: it stores plain
 //! text produced by `tessera-ai` (the Pro tier). Captions are namespaced by
 //! `model` and versioned by `pass_version`, so a library first captioned on a
 //! weak floor model can be re-run on a stronger one with **no re-ingest**:
-//! adoption and quality are a time axis, not a fixed tradeoff (spec §6 Pass 3).
+//! adoption and quality are a time axis, not a fixed tradeoff (Pass 3).
 
 use serde::Serialize;
 

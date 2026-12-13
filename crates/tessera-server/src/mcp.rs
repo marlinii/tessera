@@ -1,4 +1,4 @@
-//! MCP over **streamable HTTP** (spec §8): the same tool surface the stdio
+//! MCP over **streamable HTTP**: the same tool surface the stdio
 //! binary serves, reachable by harnesses that speak HTTP instead of pipes.
 //!
 //! One endpoint, `/mcp`, per the MCP streamable-HTTP transport:
@@ -10,7 +10,7 @@
 //!   originates here.
 //! - `DELETE` ends a session.
 //!
-//! Presentation (spec §8.3) travels the other stream: a tool's view becomes a
+//! Presentation travels the other stream: a tool's view becomes a
 //! `Present` event on `/api/events`, where the GUIs already listen. That keeps
 //! the agent's channel and the owner's screen separate: the agent asks, and
 //! whether a human is watching is answered by whether a GUI is subscribed.
@@ -48,7 +48,7 @@ use tessera_store::SqliteStore;
 use crate::events::ServerEvent;
 use crate::state::AppState;
 
-/// The daemon's screen: an agent's presentation calls (spec §8.3) become
+/// The daemon's screen: an agent's presentation calls become
 /// `Present` events on the live stream, and every connected GUI follows.
 ///
 /// "Attached" means a GUI is actually listening. `broadcast::Sender::send`
@@ -74,7 +74,7 @@ impl tessera_mcp::Presenter for Screen {
     }
 }
 
-/// The daemon's way out to other hubs, for the peer tools (spec §9.3):
+/// The daemon's way out to other hubs, for the peer tools:
 /// each question goes to the hub that owns the share, live, and that hub's
 /// owner's rules answer it. Built per call inside the blocking task, so it
 /// can wait on the network there without holding up the runtime.
@@ -673,8 +673,8 @@ pub async fn end_session(
     }
 }
 
-/// `GET /api/mcp/sessions`: who is connected right now (owner control,
-/// spec §8.7). Session ids are not returned: the owner needs to see agents,
+/// `GET /api/mcp/sessions`: who is connected right now (owner control).
+/// Session ids are not returned: the owner needs to see agents,
 /// and an id in a log is a handle someone else could reuse.
 pub async fn list_sessions(State(st): State<AppState>) -> Json<Value> {
     let sessions: Vec<Value> = st

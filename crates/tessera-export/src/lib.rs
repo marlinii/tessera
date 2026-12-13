@@ -1,6 +1,6 @@
 //! # tessera-export
 //!
-//! Two things the library can put its name to (master spec §13.2, §14.1):
+//! Two things the library can put its name to:
 //!
 //! - **Receipts**: for every original, the hub's signed word that a file
 //!   with this content was taken in at this time ([`sign`]).

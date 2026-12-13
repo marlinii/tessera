@@ -1,4 +1,4 @@
-//! Files the library holds but could not read (spec §5.1).
+//! Files the library holds but could not read.
 //!
 //! A photo library on a real machine contains formats the decoder does not
 //! know: a phone's HEIC, a camera's RAW, something half-copied. Three things

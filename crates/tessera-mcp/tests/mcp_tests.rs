@@ -159,7 +159,7 @@ fn handshake_and_tool_listing() {
             "get_forgotten_gems",
             "get_suggestions",
             "find_similar",
-            // Presentation tools (spec §8.3) ship granted: they show the
+            // Presentation tools ship granted: they show the
             // owner their own library, on the owner's own screen.
             "display_photo",
             "display_results",
@@ -169,7 +169,7 @@ fn handshake_and_tool_listing() {
             "navigate_to",
             "show_graph",
             // Drafting an edit changes nothing the owner keeps, so it ships
-            // granted; `commit_edit` is a write and stays denied (spec §8.2).
+            // granted; `commit_edit` is a write and stays denied.
             "preview_edit",
             "discard_edit",
         ]
@@ -390,7 +390,7 @@ fn face_tools_are_off_until_granted() {
     store.name_person(1, "Al").unwrap();
     let server = McpServer::with_agent(store, "claude");
 
-    // Off by default: not listed, and calls are denied (spec §8.1).
+    // Off by default: not listed, and calls are denied.
     let resp = request(
         &server,
         json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
@@ -448,7 +448,7 @@ fn write_tools_are_denied_until_granted_and_attribute_the_agent() {
     let store = SqliteStore::open_in_memory().unwrap();
     let server = McpServer::with_agent(store, "claude");
 
-    // Writes ask/deny by default (spec §8.2).
+    // Writes ask/deny by default.
     let (err, msg) = call_tool(
         &server,
         "record_correction",
@@ -1082,7 +1082,7 @@ fn ids_of(result: &Value) -> Vec<i64> {
         .collect()
 }
 
-/// Spec §9.1: vaulted photos are hidden from every agent, unless the owner
+/// Vaulted photos are hidden from every agent, unless the owner
 /// lets one named agent into one vault, and even then only while it is
 /// unlocked. The grant says who may look; the lock says whether anyone can.
 #[test]

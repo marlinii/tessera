@@ -90,7 +90,7 @@ pub enum Request {
         /// The photo, by content hash.
         photo: String,
     },
-    /// A question from one of the asker's agents (spec §9.3, "agent
+    /// A question from one of the asker's agents ("agent
     /// passthrough"): which photos in a share fit. Answered only when the
     /// owner has let agents into that share.
     Ask {
@@ -99,7 +99,7 @@ pub enum Request {
         /// What to look for.
         question: Question,
     },
-    /// One of the asker's agents looking at a photo (spec §8.7). Answered
+    /// One of the asker's agents looking at a photo. Answered
     /// with its preview (never the original) only when the owner has let
     /// agents into the share *and* the share carries pictures: the two
     /// switches the owner already turns, agreeing.
@@ -109,8 +109,8 @@ pub enum Request {
         /// The photo, by content hash.
         photo: String,
     },
-    /// One of the asker's agents asking what a share holds, in sum (spec
-    /// §8.1 `get_overview`, through §9.3 passthrough): how many photos and
+    /// One of the asker's agents asking what a share holds, in sum
+    /// (`get_overview`, through agent passthrough): how many photos and
     /// when, and (when the share carries facts) where. Answered only when
     /// the owner has let agents into the share, from exactly what the
     /// share's list would hand the peer.
@@ -144,7 +144,7 @@ pub struct Question {
 
 impl Question {
     /// The question in a few words, for the owner's audit log: what was
-    /// asked is half of what the owner is shown (spec §9.3).
+    /// asked is half of what the owner is shown.
     pub fn describe(&self) -> String {
         let mut parts = Vec::new();
         if let Some(t) = &self.text {

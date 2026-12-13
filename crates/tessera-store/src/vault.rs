@@ -1,4 +1,4 @@
-//! Vaults: making them, opening them, filling them, sharing them (spec §9.1).
+//! Vaults: making them, opening them, filling them, sharing them.
 //!
 //! The lock state lives in two places on purpose. In memory, because every
 //! view asks whether a photo can be seen and that question must be cheap; and

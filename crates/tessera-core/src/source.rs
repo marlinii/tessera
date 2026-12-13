@@ -1,4 +1,4 @@
-//! Watched folders: the places the owner pointed Tessera at (spec §5.1).
+//! Watched folders: the places the owner pointed Tessera at.
 //!
 //! A photo hub that only changes when you ask it to is a script with a GUI.
 //! These are the folders the daemon keeps an eye on, so a photo that lands on

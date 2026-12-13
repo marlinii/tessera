@@ -1,4 +1,4 @@
-//! Exports and receipts through the owner's API (spec §13.2, §14.1): an
+//! Exports and receipts through the owner's API: an
 //! export is made beside the library, listed, checked and deleted; every
 //! photo gets the hub's receipt, and the receipt says when the file is no
 //! longer the one that was taken in.

@@ -1,4 +1,4 @@
-//! A peer's agent asking a share (spec §8.7, §9.3 "agent passthrough"):
+//! A peer's agent asking a share (agent passthrough):
 //! only when the owner let agents in, only by what the share already
 //! carries, and recorded on the owner's side with what was asked.
 

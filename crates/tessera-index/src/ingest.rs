@@ -326,7 +326,7 @@ where
             new.width = Some(img.width());
             new.height = Some(img.height());
             new.phash = Some(perceptual_hash(img));
-            // The image is already decoded here, so quality (spec §6 Pass 1)
+            // The image is already decoded here, so quality (Pass 1)
             // costs one more pass over pixels rather than another decode.
             new.quality = Some(crate::quality::measure(img));
             if let Some(cache) = &self.thumbnails {
@@ -351,7 +351,7 @@ where
             // The file is in the library: the owner has it, and saying
             // otherwise would be a lie. What it is not is *work*: recording the
             // failure takes it out of every pass's queue until a decoder that
-            // can read it arrives (spec §5.1).
+            // can read it arrives.
             self.store.record_decode_failure(
                 id,
                 crate::decode::DECODER_VERSION,

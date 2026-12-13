@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.96" # c2pa 0.92
 license.workspace = true
 authors.workspace = true
-description = "Tessera's exports and content receipts: the library's knowledge written out as signed datasets, and the hub's signed word for each original. Part of the AGPL core — zero AI dependencies."
+description = "Tessera's exports and content receipts: the library's knowledge written out as signed datasets, and the hub's signed word for each original. Part of the AGPL core, with no AI dependencies."
 
 [dependencies]
 tessera-core = { path = "../tessera-core" }
@@ -13,7 +13,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 blake3 = "1"
 ed25519-dalek = "3"
-# C2PA manifests on what the library makes (spec §14.1, answer #6: use the
+# C2PA manifests on what the library makes (answer #6: use the
 # c2pa-rs SDK). Pure-Rust crypto, and none of its network features: it
 # never fetches a remote manifest, a trust list or a revocation answer.
 c2pa = { version = "0.92", default-features = false, features = ["rust_native_crypto"] }

@@ -1,5 +1,5 @@
 //! SQLite implementation of [`RescueStore`]: the photographs inside
-//! screenshots, and what the owner made of them (spec §10.4).
+//! screenshots, and what the owner made of them.
 
 use rusqlite::{params, OptionalExtension};
 use tessera_core::{Error, PhotoId, Rescuable, Rescue, RescueStore, Result, Timestamp};

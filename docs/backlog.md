@@ -139,7 +139,7 @@ and the photo's true dimensions come from its record.
   libheif headers and no encoder for test fixtures). HEIC files are imported,
   listed under "could not be read" with the reason, and will be processed
   automatically once a decoder is added.
-- **Faces**: the detector is still a mock. The spec requires a real one
+- **Faces**: the detector is still a mock. The design requires a real one
   before Phase 4 sharing, not earlier.
 - **Live Photos**: pairing a still with its motion clip requires video
   import.
@@ -250,7 +250,7 @@ predicate applied by every query that lists library contents, since the old
 rule was written by hand in nine queries and missing from thirty. Deleting a
 vault requires choosing what happens to its photos, with no default. See
 [`vaults.md`](vaults.md), including the deliberate differences from the
-master spec.
+original design.
 
 ### 21. Place names printed on photos were not read (done)
 The reported issue was that the library showed "Cape Girardeau" where the
@@ -340,12 +340,12 @@ cluster (applying the same logic as other corrections), and
 exactly, since `person:1` is a prefix of `person:12`.
 
 ### 24. Agents could not be granted vault access (done)
-Spec §9.1 says vaulted photos are hidden from local agents by default *with a
-per-agent override*, but only the default was built. The owner can now grant
-one agent access to one vault from that agent's page. It is a grant like a
-tool grant (`vault:{id}` in the same table, audited the same way and cleared
-by "Reset to defaults"), and it applies only while the vault is unlocked: the
-grant controls who may look, the lock controls whether anyone can.
+The design hides vaulted photos from local agents by default *with a per-agent
+override*, but only the default was built. The owner can now grant one agent
+access to one vault from that agent's page. It is a grant like a tool grant
+(`vault:{id}` in the same table, audited the same way and cleared by "Reset to
+defaults"), and it applies only while the vault is unlocked: the grant
+controls who may look, the lock controls whether anyone can.
 
 The ten places where MCP tools filtered vaulted photos independently were
 replaced by one `Sight` value, computed once per call from the agent's grants
@@ -361,7 +361,7 @@ another vault, since the owner granted access to a vault, not to its contents.
 
 ### 25. Shares required the owner's computer to be on (done)
 Two hubs could share an album only while both were running. When the owner's
-laptop was closed, peers could see and add nothing. Spec §9.3 calls for
+laptop was closed, peers could see and add nothing. The design calls for
 encrypted collections synced through a relay queue.
 
 A relay (`tessera-relay`, `tessera relay` in the bundle) now stores each share
@@ -384,7 +384,7 @@ have taken minutes before falling back. A six-second connection timeout and a
 and the rest return immediately.
 
 ### 26. Shares were limited to one whole album (done)
-Spec §9.2 grants a *scope*: albums, places, date ranges, tags and folders,
+The design grants a *scope*: albums, places, date ranges, tags and folders,
 minus exclusions. A share was one album, so "Missouri, except photos tagged
 private" required maintaining an album by hand, and a narrower share of an
 album was impossible.
@@ -438,10 +438,10 @@ during testing was specific to loopback (a restarted hub gets a new port and
 loopback has no discovery) and is documented in `docs/sharing.md`.
 
 ### 28. Peer agents could not query shares (done)
-Spec §9.3 describes agent passthrough (your agent → your hub → her hub → her
-policy → a filtered answer), and §8.7 an owner setting to control it. A
-peer's people could browse a share, but their agents had no access and the
-owner had no setting for it.
+The design describes agent passthrough (your agent → your hub → her hub → her
+policy → a filtered answer), and an owner setting to control it. A peer's
+people could browse a share, but their agents had no access and the owner had
+no setting for it.
 
 Each share now has an **agents** setting, off unless the owner enables it and
 changeable at any time. A peer's agent calls `list_peer_shares` and
@@ -493,19 +493,19 @@ both sides (the transport has just confirmed where that key is) and clears the
 failed-connection cooldown: from a 502 to a successful answer in 0.04 s.
 
 ### 31. On this day (done)
-Spec §10.4 describes rediscovery features. The first is **On this day**:
+The design describes rediscovery features. The first is **On this day**:
 photos taken on today's date in earlier years, one row per year, best first,
 one frame per burst. It excludes what Highlights excludes (screenshots,
 documents, vaulted photos) and anything marked sensitive, since an unrequested
 memory should not be a passport scan. Photos the appearance pass has not
 processed yet are included, so it works from the first scan. "Today" is the
-viewer's date, sent by the interface, and the date matched is the camera's
-own date, since capture times use its local clock. It appears at the top of
+viewer's date, sent by the interface, and the date matched is the camera's own
+date, since capture times use its local clock. It appears at the top of
 Highlights, is hidden when there are no matches, and is available to agents as
 `get_on_this_day` (granted by default, like other read tools). Tested on the
 pole photos with the browser clock set to 1 July 2027: "A year ago — 2026",
-all ten from that morning. 14 ms at 50,000 photos, or 59 ms if every photo
-was taken on the requested date.
+all ten from that morning. 14 ms at 50,000 photos, or 59 ms if every photo was
+taken on the requested date.
 
 **Also found:** the 50k smoke test had been failing, with page 51 of the
 timeline taking 49 ms, longer than reading the whole library. Since vaults
@@ -520,7 +520,7 @@ had not run. It now says the best photos will appear once each photo has been
 analyzed.
 
 ### 32. Spaces: shared galleries (done)
-Spec §9.4 describes spaces. Following the owner's decision, the creator of a
+The design describes spaces. Following the owner's decision, the creator of a
 space owns it and shares it member by member with one of three permissions:
 view (a *share*), add, or add and remove (both *collaborations*). A space is
 one of the owner's albums plus a share of it per member, so everything shares
@@ -557,34 +557,33 @@ in the browser: removed with the owner stopped, page reloaded, label still
 shown; owner restarted, label and photo gone.
 
 ### 34. Space stories (done)
-Spec §10.5 describes stories, which need nothing new from the library: a
+The design describes stories, which need nothing new from the library: a
 space's photos from all members, presented as an event (chapters split at
-pauses, with moments captured by several people marked as multiple angles),
-as progress (Day 1, Day 8 and so on, with new places), or as a year (twelve
+pauses, with moments captured by several people marked as multiple angles), as
+progress (Day 1, Day 8 and so on, with new places), or as a year (twelve
 photos per month). One generator serves both owner and member, so a member's
 story contains only what their share shows, and a story can be saved as one
 self-contained web page. Tested in the browser: the owner's "Picnic" as an
-event ("4 photos from 2 people, 9:19 – 10:13 AM"), the peer's as progress,
-and the peer's page saved (184 KB with four embedded images, opens from
-disk).
+event ("4 photos from 2 people, 9:19 – 10:13 AM"), the peer's as progress, and
+the peer's page saved (184 KB with four embedded images, opens from disk).
 
 ### 35. Forgotten gems (done)
-The second rediscovery feature from §10.4. **Forgotten gems** are good photos
-(the library's top quarter by appearance score) taken more than a year before
-the viewer's current date and never opened in Tessera. Photos from a trip or
+The second rediscovery feature. **Forgotten gems** are good photos (the
+library's top quarter by appearance score) taken more than a year before the
+viewer's current date and never opened in Tessera. Photos from a trip or
 gathering (+0.15) or whose real caption mentions people (+0.10) rank higher.
 Work photos (inside a job event) and sensitive photos are excluded, with one
 frame per burst and at most two per day. Tracking which photos were opened is
-new: migration 0028 stores a row per photo the owner opened
-(`POST /api/photos/:id/viewed`, sent by the photo viewer); agent reads do not
-count. `GET /api/forgotten-gems?date=` serves the Highlights screen, below On
-this day, and `get_forgotten_gems` serves agents, granted by default like
-other read tools. Tracking starts when the feature is installed, so initially
-every old photo counts as unopened; the score threshold and per-day limit
-keep this from flooding the row. Tested in the browser with a backdated copy
-of a real 14-photo library: one gem (2024), opened, gone after reload.
-"Emotionally rich" is inferred from events and caption words, not faces,
-since the face detector was still a stand-in.
+new: migration 0028 stores a row per photo the owner opened (`POST
+/api/photos/:id/viewed`, sent by the photo viewer); agent reads do not count.
+`GET /api/forgotten-gems?date=` serves the Highlights screen, below On this
+day, and `get_forgotten_gems` serves agents, granted by default like other
+read tools. Tracking starts when the feature is installed, so initially every
+old photo counts as unopened; the score threshold and per-day limit keep this
+from flooding the row. Tested in the browser with a backdated copy of a real
+14-photo library: one gem (2024), opened, gone after reload. "Emotionally
+rich" is inferred from events and caption words, not faces, since the face
+detector was still a stand-in.
 
 ### 36. Stories spread photos evenly instead of choosing the best (done)
 A year story showed twelve photos per month, spread evenly, because a member's
@@ -600,19 +599,19 @@ without scores behave as before. Tested with two hubs: owner and member chose
 the same cover, from the library's scores and from the share's.
 
 ### 37. Circles view of people over time (done)
-Spec §10.3, "the circles". The face layer knew each person's photos, but
-nothing compared them. `FaceStore::circles(limit, min_photos)` counts each
-person's photos and each pair's shared photos per capture year (two grouped
-queries over active photos outside locked vaults; undated photos count toward
-totals but no year), and `photos_together(a, b)` returns the photos behind a
+The "circles" view. The face layer knew each person's photos, but nothing
+compared them. `FaceStore::circles(limit, min_photos)` counts each person's
+photos and each pair's shared photos per capture year (two grouped queries
+over active photos outside locked vaults; undated photos count toward totals
+but no year), and `photos_together(a, b)` returns the photos behind a
 connection. Routes: `GET /api/circles` (by default 40 people with at least 2
 photos) and `GET /api/people/:a/with/:b`. The Circles view (`/circles`, linked
 under People) lays people out once using all years, with a small deterministic
 force layout in which connections under 8% of the strongest are drawn but
-exert no force, so groups separate instead of collapsing into one cluster.
-The year scrubber changes sizes and lines but never positions: each year is
-drawn on one scale, people absent that year are shown as faint dots, and a
-play button steps through the years. Clicking a circle opens the person, and
+exert no force, so groups separate instead of collapsing into one cluster. The
+year scrubber changes sizes and lines but never positions: each year is drawn
+on one scale, people absent that year are shown as faint dots, and a play
+button steps through the years. Clicking a circle opens the person, and
 clicking a line or a "most often together" row opens `/together/a/b`. It is
 owner-only: face data is never shared or available to agents, and there is no
 MCP tool for it. Tested on a generated library of 474 photos from 2016 to
@@ -622,25 +621,25 @@ Not built: federated circles across hubs (Phase 5). The real face detector
 arrived in #39.
 
 ### 38. The You dashboard (done)
-Spec §10.6, the "you" dashboard. `InsightStore::you_stats(top)` (new module
+The "you" dashboard. `InsightStore::you_stats(top)` (new module
 `tessera-core::insight`) computes in one call, over active photos outside
 locked vaults: totals and the range of years; photos per month; the most
 revisited places, ranked by distinct days rather than photos so that three
 visits outrank one busy afternoon, with each place's years and mean position;
 countries; cameras and phones from EXIF `Make` and `Model`, with the reader's
-quotes removed and duplicates merged ("Apple iPhone 13" rather than
-`"Apple" "iPhone 13"`, "NIKON D750" rather than "NIKON CORPORATION NIKON
-D750"), with first and last use; and a quarter-degree travel grid.
-`GET /api/you` adds the eight most photographed people from the face layer.
-The screen (`/you`, in the sidebar under Highlights) shows four stat tiles, a
-bar per month with a hover readout, places and people as aligned bar rows
-linking to a search and to the person, device history as spans across the
-years, and the travel grid on plain latitude and longitude fitted to the data.
-There is no base map, because map tiles would come from a server that would
-then learn where the owner has been. Place labels on the grid are placed
-greedily and skipped where they would overlap. 232 ms at 50,000 photos with
-places and EXIF (release build, `perf_tests::you_dashboard_at_50k`). Tested on
-a generated library of 2,005 photos over ten years.
+quotes removed and duplicates merged ("Apple iPhone 13" rather than `"Apple"
+"iPhone 13"`, "NIKON D750" rather than "NIKON CORPORATION NIKON D750"), with
+first and last use; and a quarter-degree travel grid. `GET /api/you` adds the
+eight most photographed people from the face layer. The screen (`/you`, in the
+sidebar under Highlights) shows four stat tiles, a bar per month with a hover
+readout, places and people as aligned bar rows linking to a search and to the
+person, device history as spans across the years, and the travel grid on plain
+latitude and longitude fitted to the data. There is no base map, because map
+tiles would come from a server that would then learn where the owner has been.
+Place labels on the grid are placed greedily and skipped where they would
+overlap. 232 ms at 50,000 photos with places and EXIF (release build,
+`perf_tests::you_dashboard_at_50k`). Tested on a generated library of 2,005
+photos over ten years.
 
 ### 39. Real face detection, with consent (done)
 The face pass only had `MockFaceDetector`, and the daemon never attached it,
@@ -702,19 +701,18 @@ setting reads "their agents may search and look". Tested hub to hub
 (`tests/agents.rs`) and daemon to daemon over MCP (`share_api_tests`).
 
 ### 41. People in share scopes (done)
-Spec §9.2 allows people in a scope, and the owner requested it after #39.
+The design allows people in a scope, and the owner requested it after #39.
 `Selection` gains `person` (a key) and `unconfirmed`. The store evaluates it,
-and it is the only condition that reads the face layer. **Including** a
-person selects photos with a *confirmed* face of that person
-(`face.confirmed`, migration 0029), or any match when the owner chose
-`unconfirmed`. **Excluding** a person removes every match, every photo without
-a `face_scan`, and everything if the key no longer exists. People are
-referenced by `person_key` (random, per cluster, kept through renames, moved
-on merge and deleted with the faces), so a share can never point at someone
-else after re-detection reuses cluster numbers.
-`ShareStore::scope_person` is the only other face-layer read in the sharing
-path: a name for the owner's screen and for the default share name. Grants
-refuse an unknown or unnamed person.
+and it is the only condition that reads the face layer. **Including** a person
+selects photos with a *confirmed* face of that person (`face.confirmed`,
+migration 0029), or any match when the owner chose `unconfirmed`.
+**Excluding** a person removes every match, every photo without a `face_scan`,
+and everything if the key no longer exists. People are referenced by
+`person_key` (random, per cluster, kept through renames, moved on merge and
+deleted with the faces), so a share can never point at someone else after
+re-detection reuses cluster numbers. `ShareStore::scope_person` is the only
+other face-layer read in the sharing path: a name for the owner's screen and
+for the default share name. Grants refuse an unknown or unnamed person.
 
 Owner side: `FaceStore::{person_named, merge_people, unmerge_people,
 person_faces, get_face, confirm_faces, unconfirm_faces, move_face,
@@ -803,15 +801,15 @@ shares contained the same photos by hash; and undoing the "not him" and a
 confirmation made before re-detection worked afterwards.
 
 ### 43. Person spaces (done)
-Spec §9.4 and §10.5 mention childhood reels and anniversary retrospectives;
-this builds on #41. A space can now be created *of* a person the owner named
-(`POST /api/share/spaces {…, person: key}`; `policy::open_space` takes the key
-and refuses an unknown or unnamed person, as grants do). Its gallery is
+The design mentions childhood reels and anniversary retrospectives; this
+builds on #41. A space can now be created *of* a person the owner named (`POST
+/api/share/spaces {…, person: key}`; `policy::open_space` takes the key and
+refuses an unknown or unnamed person, as grants do). Its gallery is
 `Space::scope()`: the album plus every photo the owner confirmed shows the
-person, following the rules of a person share. A photo confirmed later
-appears for every member at once, no face data is sent, and the key survives
-renames and re-detection (#42) and is lost when faces are turned off, after
-which the space contains only its album.
+person, following the rules of a person share. A photo confirmed later appears
+for every member at once, no face data is sent, and the key survives renames
+and re-detection (#42) and is lost when faces are turned off, after which the
+space contains only its album.
 
 A photo included because it shows the person is in no album, so removing it
 (a curator's `Remove`, or the owner's new
@@ -840,11 +838,11 @@ photos as his share, and one photo removed on the owner's card and gone from
 hers.
 
 ### 44. Photos embedded in screenshots (done)
-Spec §10.4, "rescued from screenshots". A photo sent in a chat, a video call
-frame or a social media post often exists only as a screenshot, filed among
-receipts and conversations and never treated as a photo. The appearance pass
-(version 3) now looks for a photo inside every screenshot
-(`tessera-ai::rescue`, no model).
+Rescued from screenshots. A photo sent in a chat, a video call frame or a
+social media post often exists only as a screenshot, filed among receipts and
+conversations and never treated as a photo. The appearance pass (version 3)
+now looks for a photo inside every screenshot (`tessera-ai::rescue`, no
+model).
 
 A pixel is *busy* if it differs at all from its right or lower neighbor.
 Interface fills are exact, both in lossless screenshots and in the flat blocks
@@ -893,8 +891,8 @@ and cropped within 3 px of where Chrome drew them, the text chat and the
 article were not offered, and "Keep it" in the app produced a 708 × 472 photo.
 
 ### 45. Proactive album suggestions (done)
-Spec §10.4 describes proactive surfacing ("9 photos of you and your
-grandfather you haven't opened since 2019 — album?") under §6's rules for
+The design describes proactive surfacing ("9 photos of you and your
+grandfather you haven't opened since 2019 — album?") under its rules for
 proposals: precision over novelty, one tap to accept or decline, both recorded
 as corrections. `tessera-core::suggest` is pure logic over the stores, so the
 MCP server without AI can use it too. It produces three kinds of suggestion:
@@ -1080,7 +1078,7 @@ encrypted, with their key in your system keychain, which turning faces off
 destroys."), so its version changed and consent is requested again.
 
 ### 50. Sensitive photos could not be shared or unmarked (done)
-Spec §9.1: sensitive photos are excluded from every grant *unless explicitly
+By design, sensitive photos are excluded from every grant *unless explicitly
 added*, and tiers are automatic *and overridable*. Neither was implemented: no
 share could include a sensitive photo, and the owner's interface had no way to
 mark a photo as not sensitive (only the agent tool `set_sensitivity` could).
@@ -1148,12 +1146,12 @@ while any originals are still missing.
 
 ### 53. Internet mode depended on one company's servers (done)
 The owner stated that the project must be decentralized: no project-hosted
-relays (the spec's Together tier) and no other central services. A review
-found that internet mode used iroh's `N0` preset, with Number 0's DNS server
-to find every hub and Number 0's relays to cross routers. Hubs and relays are
-now found through the BitTorrent Mainline DHT (by relay only: a DHT record
-contains the relay, never an IP address; this entry originally omitted that
-and was corrected on 2026-12-08) and mDNS (`iroh-mainline-address-lookup` and
+relays and no other central services. A review found that internet mode used
+iroh's `N0` preset, with Number 0's DNS server to find every hub and Number
+0's relays to cross routers. Hubs and relays are now found through the
+BitTorrent Mainline DHT (by relay only: a DHT record contains the relay, never
+an IP address; this entry originally omitted that and was corrected on
+2026-12-08) and mDNS (`iroh-mainline-address-lookup` and
 `iroh-mdns-address-lookup`, both open crates from n0 for iroh 1.x). Hubs
 connect directly, and use an iroh relay only when the owner names one
 (`TESSERA_NAT_RELAYS`). The cost, documented in `docs/sharing.md`, is that two
@@ -1240,7 +1238,7 @@ they connect through. **Also found:** a relay querying itself would have
 counted its own answers. See "No one in the middle" in `docs/sharing.md`.
 
 ### 59. Pairing by QR code and four-word code (done)
-The spec describes pairing by "QR code or short-lived pairing string". An
+The design describes pairing by "QR code or short-lived pairing string". An
 invite can now also be shown as a QR code, which the other hub reads from its
 camera or from an image, and as four BIP 39 words to read aloud: the first two
 locate the inviting hub through the Mainline DHT, and all four form a SPAKE2
@@ -1262,16 +1260,16 @@ this, which the owner approved, and the draft line was removed again. Its
 version changed, so every library asks for face consent again before anything
 involving people runs. See "Linking a hub to a person" in `docs/sharing.md`.
 
-**Phase 4 is complete.** Compared with the spec's Phase 4 row: pairing
-(invite, QR, short code, linked to a person), grants (role × content × memory
-× scope − exclusions), vault and sensitivity enforcement, the per-peer audit,
+**Phase 4 is complete.** Compared with the Phase 4 plan: pairing (invite, QR,
+short code, linked to a person), grants (role × content × memory × scope −
+exclusions), vault and sensitivity enforcement, the per-peer audit,
 `mcp_exposure` (the agents setting), encrypted collections, revocation, shared
 spaces and their first artifacts (stories), the circles with their time
 scrubber, rediscovery, and face data excluded from every payload. "Together
 tier ships" is replaced by the owner's decentralization principle (see "No one
 in the middle" in `docs/sharing.md`): there are no project-hosted relays, so
-sharing through one's own relay, or a friend's, is the complete feature, at
-no cost. The limitations listed in `docs/sharing.md` are documented design
+sharing through one's own relay, or a friend's, is the complete feature, at no
+cost. The limitations listed in `docs/sharing.md` are documented design
 choices, not remaining Phase 4 work.
 
 ### 61. Faces on by default; consent only for sharing people (done)
@@ -1304,12 +1302,11 @@ as face data.
 - Local uses, such as people suggestions on the owner's screen, which person
   a hub belongs to and a person's hubs, require only that faces are on.
 
-The spec's "opt-in, off by default" (Design Law 7) and "the owner is an
-Illinois user" were corrected to match. Tests:
-`faces_are_on_without_asking_and_off_stays_off`, the face-key restart test
-(which now starts faces without consent), the store's
-`turning_faces_off_destroys_every_face_and_name_and_stays_off`, and the agent,
-share, space and hub-link tests under the new rules.
+The design's "opt-in, off by default" and "the owner is an Illinois user" were
+corrected to match. Tests: `faces_are_on_without_asking_and_off_stays_off`,
+the face-key restart test (which now starts faces without consent), the
+store's `turning_faces_off_destroys_every_face_and_name_and_stays_off`, and
+the agent, share, space and hub-link tests under the new rules.
 
 ### 62. Encryption at rest for all library data (done)
 Owner's requirement: all data as secure as face data. The library database is
@@ -1400,8 +1397,8 @@ knowledge of its own pairings, not a merge of two face layers. Tests:
 and the server's passthrough, hub-link and space tests.
 
 ### 65. Exports and content receipts (done)
-The second part of Phase 5: exports and content receipts (spec §13.2, §14.1;
-`docs/exports.md`), in a new crate, `tessera-export`, with no AI dependencies.
+The second part of Phase 5: exports and content receipts (`docs/exports.md`),
+in a new crate, `tessera-export`, with no AI dependencies.
 
 - **Receipts.** Every photo gets a receipt signed by the hub, recording its
   content and import time (`receipt`, migration 0037; signed first in every
@@ -1439,8 +1436,7 @@ exported original contains whatever is in its pixels and EXIF, including a
 pole photo's printed coordinates; only the datasets omit coordinates.
 
 ### 66. Studio and C2PA content credentials (done)
-The third part of Phase 5: Studio and C2PA (spec §11, §14.1, Design Law 8;
-`docs/studio.md`).
+The third part of Phase 5: Studio and C2PA (`docs/studio.md`).
 
 - **Labeling first.** A derived photo now records what created it, whether a
   trained model generated any part of it, and whether its file contains a
@@ -1645,7 +1641,7 @@ jurisdictions require a person's consent before showing photos of them.
 Previously this was only shown for person shares.
 
 ### 74. Phone uploads, library side (done)
-Phase 3, part 1 (spec §5.3, §16). A phone is a separate iroh node, paired once
+Phase 3, part 1. A phone is a separate iroh node, paired once
 and identified by its key. It is not a peer: it sees nothing and can only
 upload. New crate `tessera-sync` (ALPN `tessera/phone/1`) provides
 `PhoneInvite` (prefix `TESSERAPHONE1`, so it cannot be confused with a peer
@@ -1883,9 +1879,9 @@ far:
   on video support in the library.
 - **The rest of Phase 5.** Studio composites (inpainting is done, but
   composites still need the face layer and their own consent design),
-  generative restoration (needs a damage mask) and the enterprise backend
-  (spec §16). A cross-hub graph showing a peer's people (with their owner's
-  consent, per share) is not built: it would send face-layer names across the
-  network and needs its own consent design.
+  generative restoration (needs a damage mask) and the enterprise backend. A
+  cross-hub graph showing a peer's people (with their owner's consent, per
+  share) is not built: it would send face-layer names across the network and
+  needs its own consent design.
 - **Semantic search scans every embedding**: 82 ms at 50,000 photos, so about a
   second at 500,000. Add an index when measurements call for it.

@@ -1,5 +1,4 @@
-//! Checking who the library thinks is who (spec §6 Pass 2, §9.2, Design
-//! Law 7 and 10).
+//! Checking who the library thinks is who (Pass 2).
 //!
 //! A share by person takes in only the photos the owner has confirmed show
 //! them, so confirming has to be quick and exact: each face the library

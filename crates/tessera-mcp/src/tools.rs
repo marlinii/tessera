@@ -1,8 +1,8 @@
-//! The MCP tool surface (spec §8.1): the granted-by-default read tools.
+//! The MCP tool surface: the granted-by-default read tools.
 //!
-//! Every tool enforces Design Law 6: vaulted photos never appear in any
+//! Every tool enforces the vault rule: vaulted photos never appear in any
 //! result, whatever the arguments. Tool descriptions teach the tiered
-//! contract (§7.2): orient with `get_overview`, answer scopes with
+//! contract: orient with `get_overview`, answer scopes with
 //! `get_summary`, and only then fan out to per-photo tools.
 
 use serde_json::{json, Value};
@@ -30,9 +30,9 @@ impl From<tessera_core::Error> for ToolError {
 pub(crate) type ToolResult = Result<Value, ToolError>;
 
 /// Whether a tool is granted when the owner has set no explicit rule.
-/// Reads are granted by default (spec §8.1): except the face tools, which
-/// are **off unless faces are enabled and the owner grants them** (§8.1,
-/// Design Law 7). Write tools default off, and so do the peer tools, whose
+/// Reads are granted by default: except the face tools, which
+/// are **off unless faces are enabled and the owner grants them**.
+/// Write tools default off, and so do the peer tools, whose
 /// words leave this machine.
 pub fn default_granted(tool: &str) -> bool {
     matches!(
@@ -61,7 +61,7 @@ pub fn default_granted(tool: &str) -> bool {
 pub fn category(tool: &str) -> &'static str {
     match tool {
         // Faces are their own category because they are the one extractor
-        // that is off by default entirely (Design Law 7).
+        // that is off by default entirely.
         "get_person_clusters" | "get_person" | "label_cluster" => "faces",
         "preview_edit" | "commit_edit" | "discard_edit" => "edit",
         "restore_photo" | "stylize" | "expand_photo" => "studio",
@@ -98,7 +98,7 @@ pub fn catalog() -> Vec<Value> {
 }
 
 /// Tool definitions for `tools/list`: the data and write tools here, plus
-/// the presentation tools (spec §8.3) that drive the owner's screen.
+/// the presentation tools that drive the owner's screen.
 pub fn definitions() -> Value {
     let mut all = data_and_write_definitions();
     if let Some(list) = all.as_array_mut() {
@@ -309,7 +309,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "vault_photo",
-            "description": "WRITE: vault a photo. It disappears from every tool, share, and derived layer (Design Law 6). Only the owner can unvault, in the GUI. Denied unless the owner granted it.",
+            "description": "WRITE: vault a photo. It disappears from every tool, share, and derived layer. Only the owner can unvault, in the GUI. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "photo_id": { "type": "integer" } },
@@ -349,7 +349,7 @@ pub fn call<S: crate::Library>(
     name: &str,
     args: &Value,
 ) -> ToolResult {
-    // Presentation and edit tools (spec §8.3) need the screen and the
+    // Presentation and edit tools need the screen and the
     // editing surface, not just the store.
     if let Some(result) = crate::present::call(conn, name, args) {
         return result;
@@ -507,7 +507,7 @@ fn find_entity<S: PhotoStore + BrainStore>(store: &S, sight: &Sight, args: &Valu
             continue;
         }
         // Count only what the agent may see: an entity whose photos are all
-        // vaulted is not a thing this agent knows about (Design Law 6).
+        // vaulted is not a thing this agent knows about.
         let mut photos = 0;
         for id in store.entity_photos(entity.id)? {
             if sight.photo(store, id)?.is_some() {
@@ -550,7 +550,7 @@ fn get_entity<S: PhotoStore + BrainStore>(store: &S, sight: &Sight, args: &Value
     }))
 }
 
-/// The highlight reel. Ranking happened at write time (Design Law 4), so this
+/// The highlight reel. Ranking happened at write time, so this
 /// is a cheap ordered read rather than something the agent has to judge.
 fn get_highlights<S: PhotoStore + AppearanceStore>(
     store: &S,
@@ -642,7 +642,7 @@ fn get_forgotten_gems<S: PhotoStore + AppearanceStore>(
 
 /// The face tools answer only while faces are on and the owner has agreed
 /// to share people: what an agent is told leaves this computer, so a grant
-/// alone is not enough (Design Law 7). Otherwise they say so and tell
+/// alone is not enough. Otherwise they say so and tell
 /// nothing.
 pub(crate) fn faces_on<S: FaceStore>(store: &S) -> Result<(), ToolError> {
     if tessera_core::may_share_people(store)? {
@@ -661,8 +661,7 @@ pub(crate) fn faces_on<S: FaceStore>(store: &S) -> Result<(), ToolError> {
 }
 
 /// Whether this agent may be told about people: only when the owner granted
-/// it the face tools, and only while they have agreed to share people
-/// (Design Law 7).
+/// it the face tools, and only while they have agreed to share people.
 pub(crate) fn sees_people<S: PolicyStore + FaceStore>(
     store: &S,
     agent: &str,
@@ -818,8 +817,8 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, sight: &Sight, args: &Va
 ///
 /// Stricter than what the owner sees, and deliberately so: unlocking a vault
 /// opens it to the person at the keyboard, not to everything that happens to
-/// be connected. The owner can grant one named agent one vault (spec §9.1,
-/// [`tessera_core::vault_grant`]), and even then only while it is unlocked:
+/// be connected. The owner can grant one named agent one vault
+/// ([`tessera_core::vault_grant`]), and even then only while it is unlocked:
 /// the grant says *who* may look, the lock says *whether anyone can*.
 ///
 /// Only the read tools take a sight. Writing to, editing, or putting on the
@@ -1003,7 +1002,7 @@ fn set_sensitivity<S: PhotoStore>(store: &S, args: &Value) -> ToolResult {
 /// Put a photo away, into a vault the owner already made.
 ///
 /// One-way from an agent's side: an agent can hide a photo and can never take
-/// it back out, or see one that is already away (Design Law 6). It cannot
+/// it back out, or see one that is already away. It cannot
 /// make a vault either: where a photo goes is the owner's arrangement, and
 /// an agent that could invent one could make somewhere the owner never looks.
 fn vault_photo<S: PhotoStore + VaultStore>(store: &S, args: &Value) -> ToolResult {

@@ -1,4 +1,4 @@
-//! MCP over streamable HTTP (spec §8): the same protocol the stdio binary
+//! MCP over streamable HTTP: the same protocol the stdio binary
 //! serves, driven through the daemon's router. Covers the handshake,
 //! sessions, agent identity, batches, and the origin guard that keeps the
 //! open web out.
@@ -138,7 +138,7 @@ async fn handshake_mints_a_session_then_tools_work() {
     assert_eq!(payload["photos"], 1);
     assert_eq!(j["result"]["isError"], false);
 
-    // The owner can see who is connected (spec §8.7): agents, not ids.
+    // The owner can see who is connected: agents, not ids.
     let resp = router
         .clone()
         .oneshot(
@@ -307,7 +307,7 @@ async fn the_origin_guard_keeps_the_open_web_out() {
 async fn http_agents_are_permissioned_and_audited_like_stdio_ones() {
     let (router, store) = seeded();
 
-    // `record_correction` is a write: denied by default (spec §8.2).
+    // `record_correction` is a write: denied by default.
     let call = json!({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {

@@ -17,8 +17,8 @@ CREATE TABLE ai_brain (
     CHECK ((family IS NULL) <> (api IS NULL))
 );
 
--- Which brain does each capability, which photos it may be given, and —
--- for a brain off this computer — when the owner accepted which warning.
+-- Which brain does each capability, which photos it may be given, and
+-- (for a brain off this computer) when the owner accepted which warning.
 CREATE TABLE ai_assignment (
     capability      TEXT    PRIMARY KEY,
     brain_id        INTEGER NOT NULL REFERENCES ai_brain (id) ON DELETE CASCADE,

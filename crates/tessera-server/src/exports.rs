@@ -1,4 +1,4 @@
-//! Exports and receipts (spec §13.2, §14.1), over HTTP: the owner's.
+//! Exports and receipts, over HTTP: the owner's.
 //!
 //! An export is written beside the library and nowhere else: this daemon
 //! never sends one anywhere, and takes no destination to write to. The

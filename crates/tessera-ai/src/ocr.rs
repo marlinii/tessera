@@ -1,9 +1,9 @@
 //! The OCR provider seam, a deterministic mock, the sensitivity heuristic,
-//! and the OCR pass (spec §6 Pass 2: deep scan).
+//! and the OCR pass (Pass 2, the deep scan).
 //!
 //! Recognized text flows into `ocr_text` (and from there into FTS), so signs,
 //! documents, and equipment tags become keyword-searchable. The pass also
-//! applies **sensitivity auto-tiering** (spec §9.1): photos whose text looks
+//! applies **sensitivity auto-tiering**: photos whose text looks
 //! like a document or ID are promoted from `personal` to `sensitive`, never
 //! the other way, and never over a tier the user already chose.
 
@@ -15,7 +15,7 @@ use tessera_core::{
 };
 
 /// Reads text out of an image. The production implementation is an OCR model
-/// (ocrs-class, pure Rust on CPU); providers are swappable per spec §12.
+/// (ocrs-class, pure Rust on CPU); providers are swappable.
 pub trait OcrReader {
     /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
@@ -82,7 +82,7 @@ impl OcrReader for MockOcrReader {
     }
 }
 
-/// Text fragments that mark a photo as a document/ID (spec §9.1 auto-tiering).
+/// Text fragments that mark a photo as a document/ID (automatic sensitivity).
 /// Matched case-insensitively against the recognized text.
 const SENSITIVE_MARKERS: &[&str] = &[
     "ssn",
@@ -132,7 +132,7 @@ pub fn plausible(text: &str) -> bool {
     text.chars().count() >= MIN_TEXT_LEN && text.chars().any(char::is_alphanumeric)
 }
 
-/// Whether recognized text marks the photo as `sensitive` (spec §9.1):
+/// Whether recognized text marks the photo as `sensitive`:
 /// an ID/document keyword, or a genuine page of text.
 ///
 /// Conservative on purpose: false negatives are recoverable (the owner can
@@ -198,8 +198,8 @@ where
 
     /// Call `before` with each photo just before it is handed to the
     /// provider, which, for a brain off this computer, is the moment it
-    /// leaves. The daemon records it there (spec §12: every photo sent is
-    /// logged).
+    /// leaves. The daemon records it there: every photo sent is
+    /// logged.
     pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
         self.before = Some(before);
         self

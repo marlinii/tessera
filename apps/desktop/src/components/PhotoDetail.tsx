@@ -46,7 +46,7 @@ export function PhotoDetail({
   onChanged: () => void;
   /** Open a different photo in place: the burst's other frames. */
   onOpen: (id: number) => void;
-  /** The vaults this photo could be put away in (spec §9.1). */
+  /** The vaults this photo could be put away in. */
   vaults: Vault[];
   /** Called after it is put away or taken back out. */
   onVaulted: () => void;
@@ -511,8 +511,8 @@ export function PhotoDetail({
               </dl>
 
               {/*
-                * Sensitivity is set automatically and overridden here (spec
-                * §9.1). Sensitive is held back from every share unless the
+                * Sensitivity is set automatically and overridden here.
+                * Sensitive is held back from every share unless the
                 * owner sends it through one; the owner's word holds against
                 * every later pass. A vaulted photo keeps the vault's rules.
                 */}

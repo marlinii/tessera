@@ -1,5 +1,5 @@
 //! Sharing while one side is offline: what the owner leaves on a relay, and
-//! how a peer collects it (spec §9.3).
+//! how a peer collects it.
 //!
 //! **The owner decides first, then seals.** Everything left on the relay is
 //! what a live request would have been answered with at that moment (the
@@ -981,8 +981,8 @@ impl Mirror {
         self.dir(peer).join(format!("offline-{share}"))
     }
 
-    /// Whether this share's originals are kept here ahead (spec §9.2,
-    /// "cached or stream-only"): collected at every sync, not only when one
+    /// Whether this share's originals are kept here ahead
+    /// (cached rather than stream-only): collected at every sync, not only when one
     /// is opened, so the share can be looked through in full with its
     /// owner away and the relay out of reach.
     pub fn keeps_originals(&self, peer: &Peer, share: i64) -> bool {

@@ -1,6 +1,6 @@
--- A space of someone (spec §9.4, §10.5): its gallery is its album and every
--- photo the owner confirmed shows them — a childhood reel from everyone's
--- library, a parent's anniversary — less what was taken out of it.
+-- A space of someone: its gallery is its album and every
+-- photo the owner confirmed shows them (a childhood reel from everyone's
+-- library, a parent's anniversary) less what was taken out of it.
 --
 -- `space.person_key`: whom it is of, by the sharing key a share would name
 -- them by (migration 0029). Never leaves the hub.

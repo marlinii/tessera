@@ -4,9 +4,9 @@ use image::DynamicImage;
 use tessera_core::Result;
 
 /// Maps images and text into one shared embedding space, so a text query can be
-/// matched against image embeddings by cosine similarity (semantic search, spec
-/// §6 Pass 1). The production implementation is a CLIP-class model; a cloud
-/// provider can be swapped in per spec §12.
+/// matched against image embeddings by cosine similarity (semantic search,
+/// Pass 1). The production implementation is a CLIP-class model; a cloud
+/// provider can be swapped in.
 pub trait Embedder {
     /// A stable identifier that namespaces this model's stored vectors.
     fn model_id(&self) -> &str;

@@ -1,4 +1,4 @@
-//! Keeping the relay current, in the background (spec §9.3).
+//! Keeping the relay current, in the background.
 //!
 //! One loop per daemon. On each turn it leaves what this library shares on
 //! its relay (and imports what contributors left there), then collects what

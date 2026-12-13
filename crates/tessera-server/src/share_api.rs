@@ -1,4 +1,4 @@
-//! The owner's side of sharing (spec §9.2–§9.3), over HTTP.
+//! The owner's side of sharing, over HTTP.
 //!
 //! Two directions, one screen. **Outgoing:** invite a hub, pair with one,
 //! share a scope of photos (albums, places, dates, tags, folders, less
@@ -262,7 +262,7 @@ async fn overview(State(st): State<AppState>) -> ApiResult<Json<Value>> {
             ));
         }
         // Whose each hub is: face-layer data, kept on this computer and
-        // shown only while faces are on (Design Law 7).
+        // shown only while faces are on.
         let people = if tessera_core::faces_on(store.as_ref())? {
             Some((store.peer_anchors()?, store.named_people()?))
         } else {
@@ -658,7 +658,7 @@ struct EditScope {
     name: Option<String>,
 }
 
-/// Change what a live share holds, and what it is called (spec §9.2). The
+/// Change what a live share holds, and what it is called. The
 /// peer gains what it gains and stops being able to fetch what it loses;
 /// what it already received stays with it.
 async fn edit_scope(
@@ -704,7 +704,7 @@ async fn preview(
         "name": name,
         "people": people,
         // Sensitive photos it takes in and holds back: the owner's to
-        // send anyway, one by one (spec §9.1).
+        // send anyway, one by one.
         "sensitive_held": held.iter().map(|p| p.id.0).collect::<Vec<_>>(),
         // Against the share it would replace, when it would.
         "change": change,

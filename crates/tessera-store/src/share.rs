@@ -1,5 +1,5 @@
 //! SQLite implementation of [`ShareStore`]: peers, invites, shares,
-//! contributions and the per-peer audit log (spec §9.2–§9.3), and of
+//! contributions and the per-peer audit log, and of
 //! [`RelayStore`], the owner's record of what it keeps on a relay.
 
 use rusqlite::{params, OptionalExtension, Row};
@@ -161,7 +161,7 @@ fn selection_sql(
         conds.push("substr(p.file_path, 1, length(?)) = ?".to_string());
     }
     if let Some(key) = &sel.person {
-        // The one condition read from the face layer (Design Law 7), and
+        // The one condition read from the face layer, and
         // read here only: which photos match, never what is in a face.
         //
         // Written as membership in one set (this person's photos, found

@@ -185,7 +185,7 @@ function Paragraphs({ text }: { text: string }) {
 }
 
 /**
- * The agreement to share people (Design Law 7): asked once, the first time
+ * The agreement to share people: asked once, the first time
  * something about people would leave this computer (a share or space that
  * takes someone in, or an agent granted the face tools), and kept until
  * faces are turned off. The text is the daemon's, exactly as recorded.
@@ -231,7 +231,7 @@ export function ShareAgreement({
 }
 
 /**
- * Faces, on and off (Design Law 7). On unless the owner turns them off:
+ * Faces, on and off. On unless the owner turns them off:
  * nothing about them leaves this computer, so using them here asks nothing.
  * Turning them off destroys every face template and name at once (saying
  * so before, and what went after), and they stay off until turned on again.

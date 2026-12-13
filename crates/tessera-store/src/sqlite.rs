@@ -24,7 +24,7 @@ pub(crate) const PHOTO_COLS: &str =
 #[derive(Debug)]
 pub struct SqliteStore {
     conn: Mutex<Connection>,
-    /// The vaults that are open right now (spec §9.1).
+    /// The vaults that are open right now.
     ///
     /// Kept in memory rather than read per query, because every view asks
     /// this question and most libraries have no vaults at all. Seeded at open
@@ -50,7 +50,7 @@ impl SqliteStore {
     /// Open (creating if needed) a database at `path` and run migrations.
     ///
     /// The database holds what only its owner should read: face templates
-    /// above all (Design Law 7), so on Unix it is created readable and
+    /// above all, so on Unix it is created readable and
     /// writable by this user alone, and an existing one that others could
     /// read is made so; its write-ahead log and shared-memory index take the
     /// same permissions from it.
@@ -925,7 +925,7 @@ impl PhotoStore for SqliteStore {
                 // that stands for the burst in the grid and in every tool
                 // that mentions it. A frame from a sealed vault standing
                 // there would be the vault showing through the one photo it
-                // is not allowed to show (Design Law 6).
+                // is not allowed to show.
                 "SELECT {PHOTO_COLS} FROM photo
                  WHERE live_photo_pair_id = ?1 AND status = 'active' AND {visible}
                  ORDER BY taken_at, id"

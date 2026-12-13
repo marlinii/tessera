@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.91" # iroh 1.2
 license.workspace = true
 authors.workspace = true
-description = "Hub-to-hub sharing over iroh: pairing, album shares, owner-side enforcement, per-peer audit (spec §9.2–§9.3). Zero AI dependencies."
+description = "Hub-to-hub sharing over iroh: pairing, album shares, owner-side enforcement, per-peer audit. Zero AI dependencies."
 
 [dependencies]
 tessera-core = { path = "../tessera-core" }

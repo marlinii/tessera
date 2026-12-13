@@ -1,4 +1,4 @@
--- Content receipts (spec §14.1): the hub's signed word that a file with this
+-- Content receipts: the hub's signed word that a file with this
 -- content was in this library at this time. One per photo; the first stands.
 CREATE TABLE receipt (
     photo_id     INTEGER PRIMARY KEY REFERENCES photo (id) ON DELETE CASCADE,

@@ -1,6 +1,6 @@
 # Exports and receipts
 
-The library signs two kinds of records (master spec §13.2, §14.1): receipts
+The library signs two kinds of records: receipts
 and exports. Both are signed with the hub's Ed25519 key, the same key peers
 identify the library by, and neither makes a network connection.
 
@@ -70,9 +70,9 @@ These rules are defined in one place, `tessera-export/src/export.rs`:
   or place) are excluded too, since a summary contains part of the photo's
   information. The event itself is kept, with the photos that can be
   exported.
-- **No face data.** No people, names or corrections about either (Design
-  Law 7). Only corrections to place names and event titles are exported, and
-  only for places and events included in the export.
+- **No face data.** No people, names or corrections about either. Only
+  corrections to place names and event titles are exported, and only for
+  places and events included in the export.
 - **No paths or coordinates.** Photos are identified by content hash and
   places by name. Folder names and exact positions are not exported.
 - **No placeholder captions.** The mock captioner only names a color, and
@@ -108,7 +108,7 @@ library" when the key is not this library's.
 The owner chooses an allowed use: personal use only, family use, viewing
 only, or use but not for model training. It is recorded in the manifest, so
 it is covered by the signature and cannot be removed without invalidating
-the export (spec §14.1, "consent-wrapped"). It is a declaration, not an
+the export ("consent-wrapped"). It is a declaration, not an
 enforcement mechanism.
 
 ### Exports are not encrypted

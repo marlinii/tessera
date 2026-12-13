@@ -1,11 +1,11 @@
--- v23 — a share holds a scope, not an album (spec §9.2): selections taken
+-- v23: a share holds a scope, not an album. Selections taken
 -- in, selections left out, a name the peer sees instead of the scope, and
 -- the album contributions land in.
 --
 -- `share` is rebuilt, because `album_id` can no longer be required. The
 -- old table is renamed aside first, which carries `contribution`'s foreign
 -- key with it; `contribution` is then rebuilt pointing at the new table,
--- and only then does the old one go — so no row ever points at nothing,
+-- and only then does the old one go, so no row ever points at nothing,
 -- even for a moment. Ids are copied as they were, so every contribution and
 -- audit line still names its share.
 --
@@ -54,7 +54,7 @@ ALTER TABLE contribution_new RENAME TO contribution;
 DROP TABLE share_old;
 CREATE INDEX idx_share_peer ON share (peer_id) WHERE revoked_at IS NULL;
 
--- The relay's bookkeeping is filed by collection — a scope's key — instead
+-- The relay's bookkeeping is filed by collection (a scope's key) instead
 -- of by album. An album's key is `+album={id}`, so what is already on the
 -- relay stays where it is and is not sent again.
 CREATE TABLE relay_collection_new (

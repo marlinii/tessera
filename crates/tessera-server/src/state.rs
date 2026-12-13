@@ -71,13 +71,13 @@ pub struct AppState {
     pub store: Arc<SqliteStore>,
     /// Broadcast channel carrying live server events (scan progress, etc.).
     pub events: broadcast::Sender<ServerEvent>,
-    /// Live MCP-over-HTTP sessions (spec §8): who is connected, as what.
+    /// Live MCP-over-HTTP sessions: who is connected, as what.
     pub mcp: McpSessions,
     /// The enrichment worker, once it has been started. Handlers nudge it
     /// rather than doing the work themselves, so nothing an owner or an agent
     /// asks for ever waits behind a week of captioning.
     pub enricher: Arc<std::sync::OnceLock<Enricher>>,
-    /// The editing surface (spec §8.3): drafts, and committing them as new
+    /// The editing surface: drafts, and committing them as new
     /// photos. Originals are never written through it.
     pub workshop: Workshop,
     /// On-disk thumbnail cache for grid previews.
@@ -110,7 +110,7 @@ pub struct AppState {
     /// default, so unlike the other providers it needs no feature flag.
     pub appearance: Arc<dyn AppearanceAnalyzer + Send + Sync>,
     /// The face detector: set at start unless the owner turned faces off,
-    /// and `None` from the moment they do (Design Law 7). When absent, the
+    /// and `None` from the moment they do. When absent, the
     /// face pass never runs. Behind a lock because faces are turned on and
     /// off while the daemon runs; read it through
     /// [`AppState::face_detector`].
@@ -139,19 +139,19 @@ pub struct AppState {
     /// Who may use the API (see `login`). `None` (a test's router) lets
     /// everyone in; the daemon always sets one.
     pub login: Option<crate::login::Login>,
-    /// This library's presence on the network (spec §9.3), once started.
+    /// This library's presence on the network, once started.
     /// Empty when sharing could not start (no network, say), which leaves
     /// everything else working and the sharing endpoints saying why.
     pub hub: Arc<std::sync::OnceLock<Arc<tessera_share::Hub<SqliteStore>>>>,
-    /// Where the owner's phones send their photos (spec §5.3), answering on
+    /// Where the owner's phones send their photos, answering on
     /// the hub's endpoint; set with it.
     pub phones: Arc<std::sync::OnceLock<Arc<crate::phones::PhoneDesk>>>,
     /// The loop that keeps the relay current, and what it last did.
     pub relay: crate::relay_sync::RelayHandle,
-    /// Where photographs rescued from screenshots are written (spec §10.4):
+    /// Where photographs rescued from screenshots are written:
     /// with the library, never in the owner's photo folders.
     pub rescued_dir: std::path::PathBuf,
-    /// Where exports are written (spec §13.2): beside the library, until
+    /// Where exports are written: beside the library, until
     /// the owner moves one.
     pub exports_dir: std::path::PathBuf,
     /// Tessera's private homes for providers' apps: where a subscription
@@ -234,7 +234,7 @@ impl AppState {
         }
     }
 
-    /// Join the network as this library's hub (spec §9.3).
+    /// Join the network as this library's hub.
     ///
     /// The key lives beside the database as `hub.key` and is made on first
     /// start; it is the library's identity to every peer. Received photos go
@@ -269,8 +269,8 @@ impl AppState {
         Ok(key)
     }
 
-    /// The hub's key as a signer: for receipts and export manifests (spec
-    /// §14.1). `None` until the key exists: it is made when sharing first
+    /// The hub's key as a signer: for receipts and export manifests.
+    /// `None` until the key exists: it is made when sharing first
     /// starts, never here, so a key file from before is always moved in
     /// rather than passed over.
     pub fn signer(&self) -> Option<tessera_export::Signer> {
@@ -402,8 +402,8 @@ impl AppState {
         self
     }
 
-    /// Make Studio drafts with a different provider: a generative one
-    /// (spec §11). What it makes is labelled by what it says of itself.
+    /// Make Studio drafts with a different provider: a generative one.
+    /// What it makes is labelled by what it says of itself.
     pub fn with_studio(mut self, studio: Arc<dyn tessera_ai::Studio>) -> Self {
         self.workshop = self.workshop.with_studio(studio);
         self

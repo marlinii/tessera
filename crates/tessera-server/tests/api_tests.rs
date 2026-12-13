@@ -524,7 +524,7 @@ async fn ocr_pass_after_scan_finds_tags_and_tiers_documents() {
     let j = body_json(resp).await;
     assert_eq!(j["ocr"][0]["text"], "TX-4471");
 
-    // The document photo was auto-promoted to sensitive (spec §9.1).
+    // The document photo was auto-promoted to sensitive.
     let resp = router
         .oneshot(
             Request::get("/api/search?q=PASSPORT")
@@ -1551,7 +1551,7 @@ async fn the_owner_can_see_the_things_the_library_learned_it_has_photos_of() {
     .await;
     let entities = listed["entities"].as_array().unwrap();
     // Most photographed first, and the entity whose every photo is vaulted is
-    // not listed at all: the vault is invisible, not greyed out (Design Law 6).
+    // not listed at all: the vault is invisible, not greyed out.
     assert_eq!(entities.len(), 2, "{entities:?}");
     assert_eq!(entities[0]["label"], "index 4471");
     assert_eq!(entities[0]["photos"], 3);
@@ -2326,7 +2326,7 @@ async fn a_vaulted_frame_is_not_in_the_burst_it_was_in() {
     ));
 
     // Asking for the burst by name gives back the frames that exist, and the
-    // vaulted one is not among them (Design Law 6).
+    // vaulted one is not among them.
     let group = body_json(
         router
             .clone()
@@ -2945,7 +2945,7 @@ async fn people_are_merged_on_request_confirmed_one_by_one_and_undone() {
         (Some(0), Some(3))
     );
     // Never the owner's name for them: a share of someone is called only
-    // what the owner writes (Design Law 7).
+    // what the owner writes.
     assert_eq!(p["name"], "Someone");
 
     // --- Confirming, one face; then "not them" on another.
@@ -3316,7 +3316,7 @@ async fn the_face_key_lives_in_the_keychain_across_restarts() {
     assert!(keys.is_empty());
 }
 
-/// The owner's word on a photo's tier (spec §9.1: automatic, overridable):
+/// The owner's word on a photo's tier (automatic, and overridable):
 /// set from their screen, on the record, undone back to what it was, and
 /// never onto a vaulted photo.
 #[tokio::test]

@@ -1,4 +1,4 @@
-//! Rescued from screenshots (spec §10.4): the photographs that live only
+//! Rescued from screenshots: the photographs that live only
 //! inside screenshots, offered to the owner and kept when they say so.
 //!
 //! The appearance pass finds where in a screenshot its photograph is. Here

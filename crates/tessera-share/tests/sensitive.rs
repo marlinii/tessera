@@ -1,5 +1,5 @@
-//! Sensitive photos, added on purpose (spec §9.1: "sensitive is excluded
-//! from every grant unless explicitly added"): held back from every share
+//! Sensitive photos, added on purpose (sensitive is excluded
+//! from every grant unless explicitly added): held back from every share
 //! until the owner chooses one, by itself, for one share, and then only
 //! that one goes, only there. A chosen photo must be one the share takes
 //! in; a vaulted one can never be chosen.

@@ -1,5 +1,5 @@
 //! Storage traits. Backends live behind these so the same callers run on SQLite
-//! (personal) or Postgres (enterprise) without change: spec §4, Design Law 11.
+//! (personal) or another backend without change.
 
 use crate::error::Result;
 use crate::hash::{ContentHash, Phash};
@@ -84,23 +84,23 @@ pub trait PhotoStore {
     /// is not the same as the owner deleting a photo.
     fn set_status(&self, photo: PhotoId, status: PhotoStatus) -> Result<()>;
 
-    /// Set a photo's capture time. A derived image (spec §8.3) inherits the
+    /// Set a photo's capture time. A derived image inherits the
     /// moment its source was taken, so an edit sits beside the original in
     /// the timeline instead of claiming to be new.
     fn set_taken_at(&self, photo: PhotoId, taken_at: Option<Timestamp>) -> Result<()>;
 
-    /// Set a photo's sensitivity tier (spec §9.1): user override or Pass 2
+    /// Set a photo's sensitivity tier: user override or Pass 2
     /// auto-tiering. Vaulting stays a separate, manual act.
     fn set_sensitivity(&self, photo: PhotoId, tier: SensitivityTier) -> Result<()>;
 
     /// The best frame of a burst / Live-Photo group by measured quality
-    /// (spec §6 Pass 1): the one worth keeping when a dozen near-identical
+    /// (Pass 1): the one worth keeping when a dozen near-identical
     /// frames are the same moment. `None` if the group is empty or nothing in
     /// it was ever measured.
     ///
     /// A vaulted frame is never the keeper: the keeper is what stands for the
     /// burst everywhere the burst is shown, and a vaulted photo is shown
-    /// nowhere (Design Law 6).
+    /// nowhere.
     fn best_in_group(&self, group: &str) -> Result<Option<PhotoId>>;
 
     /// The photo ids in a burst / Live-Photo group, in capture order.
@@ -117,7 +117,7 @@ pub trait PhotoStore {
     fn list_exif(&self, photo: PhotoId) -> Result<Vec<ExifEntry>>;
 }
 
-/// Album structures: manual, smart, and shared (spec §7.1).
+/// Album structures: manual, smart, and shared.
 pub trait AlbumStore {
     /// All albums, ordered by name.
     fn list_albums(&self) -> Result<Vec<Album>>;
@@ -145,8 +145,8 @@ pub trait AlbumStore {
 }
 
 /// Whether the owner has set this photo's sensitivity tier themselves, so
-/// no pass second-guesses them, a "not sensitive" included (spec §9.1:
-/// tiers are automatic, *and overridable*).
+/// no pass second-guesses them, a "not sensitive" included
+/// (tiers are automatic, *and overridable*).
 pub fn owner_tiered<S: crate::brain::BrainStore + ?Sized>(
     store: &S,
     photo: crate::model::PhotoId,

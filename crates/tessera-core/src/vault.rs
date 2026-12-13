@@ -1,4 +1,4 @@
-//! Vaults: the parts of the library the owner has put away (spec §9.1).
+//! Vaults: the parts of the library the owner has put away.
 //!
 //! A vault is a container, not a flag. The owner makes them, names them,
 //! locks them, and decides who else ever sees one. A photo is in at most one.
@@ -10,7 +10,7 @@
 //! here". Unlocked, they are ordinary photos again, and everything the
 //! library knows about them is the owner's to see.
 //!
-//! This is Design Law 6 as revised. The original read "vaulted content is
+//! This revises the original design rule, which read "vaulted content is
 //! excluded from everything, period, regardless of any grant". That made the
 //! vault a dead end: a thing could be hidden but never deliberately shown to
 //! anyone. A vault can now be shared, and the exclusion becomes exact rather
@@ -18,7 +18,7 @@
 //!
 //! What has not changed is what the absence looks like from outside. A peer a
 //! vault is not shared with is not told that it is empty, or refused, or that
-//! it exists at all (spec line 325): not in search, not in counts, not in any
+//! it exists at all: not in search, not in counts, not in any
 //! rollup their queries touch.
 
 use serde::{Deserialize, Serialize};

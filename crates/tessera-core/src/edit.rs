@@ -1,5 +1,5 @@
 //! Derivation: the record that an image in the library was made from
-//! another one (spec §8.3 `commit_edit`, and the provenance §14.1 builds on).
+//! another one (`commit_edit`, and the provenance that receipts build on).
 //!
 //! Tessera never modifies an original: an edit produces a **new** file, and
 //! this is the row that says where it came from and who asked for it. That
@@ -28,7 +28,7 @@ pub struct Derivation {
     pub created_at: Timestamp,
     /// What made it, when Studio did: the provider's name.
     pub model: Option<String>,
-    /// Whether a trained model generated any of its pixels (Design Law 8).
+    /// Whether a trained model generated any of its pixels.
     /// An image for which this is true is *made*, not edited, and says so
     /// wherever it is shown.
     pub generated: bool,

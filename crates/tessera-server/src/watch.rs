@@ -1,4 +1,4 @@
-//! Watched folders (spec §5.1): the library keeps itself current.
+//! Watched folders: the library keeps itself current.
 //!
 //! A hub that only changes when you ask it to is a script with a user
 //! interface. The daemon watches the folders the owner pointed it at, and a

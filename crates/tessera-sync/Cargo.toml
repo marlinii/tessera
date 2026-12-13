@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.91" # iroh 1.2
 license.workspace = true
 authors.workspace = true
-description = "The owner's phones sending their photos to the library over iroh (spec §5.3): paired once by QR, asked what is new, originals sent byte for byte and resumably."
+description = "The owner's phones sending their photos to the library over iroh: paired once by QR, asked what is new, originals sent byte for byte and resumably."
 
 [dependencies]
 tessera-core = { path = "../tessera-core" }

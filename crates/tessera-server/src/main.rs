@@ -104,9 +104,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let thumbs = ThumbnailCache::new(thumb_dir, 384).with_key(store.file_key());
     let state = AppState::without_brains(store, thumbs.clone())
         // Drafts and committed edits live with the library, never in the owner's
-        // photo folders (spec §8.3).
+        // photo folders.
         .with_workshop(library_root.join("tessera-edits"))
-        // So do photographs rescued from screenshots (spec §10.4).
+        // So do photographs rescued from screenshots.
         .with_rescued(library_root.join("rescued"))
         .with_exports(library_root.join("exports"))
         .with_apps(library_root.join("brain-apps"));
@@ -114,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Service brains' API keys live in the system keychain.
         .with_secrets(tessera_server::keychain::configured_brains())
         // Face templates are sealed under a key kept in the system keychain
-        // (or the key file the owner named), never in the library (Design Law 7).
+        // (or the key file the owner named), never in the library.
         .with_face_keyring(tessera_server::keychain::configured_faces())
         .with_library(encrypted.then(|| library_keys.place()), library_note);
 
@@ -166,7 +166,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = state.with_login(login);
 
     // The real face detector, when this build has one. It loads at every
-    // start unless the owner turned faces off (Design Law 7): in the
+    // start unless the owner turned faces off: in the
     // background, so the first start's model download holds nothing up.
 
     // When the decoder changes, everything derived from pixels was computed
@@ -204,12 +204,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tessera_server::providers::adopt(&state);
 
     // One worker owns every enrichment pass, so nothing an owner or an agent
-    // asks for ever queues behind it (spec §6: rate-limited to keep the
+    // asks for ever queues behind it (rate-limited to keep the
     // desktop usable).
     state.start_enrichment();
 
     // Watch the folders the owner registered, so the library keeps itself
-    // current (spec §5.1). Held for the process's lifetime: dropping the
+    // current. Held for the process's lifetime: dropping the
     // handle stops watching.
     let _watcher = match tessera_server::Watcher::start(state.clone()) {
         Ok(watcher) => {
@@ -223,7 +223,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    // Join the network as this library's hub (spec §9.3). Sharing is the one
+    // Join the network as this library's hub. Sharing is the one
     // thing here that needs the outside world, so a library with no network
     // starts without it rather than not at all.
     let network = match std::env::var("TESSERA_NETWORK").as_deref() {

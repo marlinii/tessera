@@ -56,30 +56,30 @@ type View =
   | { kind: 'album'; album: Album }
   | { kind: 'event'; event: BrainEvent; rollup: Rollup | null }
   | { kind: 'person'; person: Person; hubs?: PairedHub[] }
-  // The circles (spec §10.3), and a tie in them: two people's photos together.
+  // The circles, and a tie in them: two people's photos together.
   | { kind: 'circles' }
   | { kind: 'together'; a: number; b: number }
-  // The library read back as a life in numbers (spec §10.6).
+  // The library read back as a life in numbers.
   | { kind: 'you' }
   | { kind: 'faces' }
   | { kind: 'security' }
   | { kind: 'exports' }
   | { kind: 'brains' }
   | { kind: 'phones' }
-  // A thing the library has photos of: a pole, a place (spec §6 Pass 4).
+  // A thing the library has photos of: a pole, a place (Pass 4).
   | { kind: 'asset'; entity: Entity }
   | { kind: 'assets' }
   // Everything the owner has told the library, and the way to take it back.
   | { kind: 'corrections' }
-  // The parts of the library the owner has put away (spec §9.1).
+  // The parts of the library the owner has put away.
   | { kind: 'vaults' }
-  // Sharing with other hubs (spec §9.2–§9.3).
+  // Sharing with other hubs.
   | { kind: 'sharing' }
-  // What the library holds and cannot read (spec §5.1).
+  // What the library holds and cannot read.
   | { kind: 'unreadable' }
-  // The owner's control room over connected agents (spec §8.7).
+  // The owner's control room over connected agents.
   | { kind: 'agents' }
-  // Views an agent can put up (spec §8.3).
+  // Views an agent can put up.
   | { kind: 'results'; title: string }
   | { kind: 'comparison'; photoIds: number[] }
   | { kind: 'graph'; focus: number | null; nodes: GraphNode[]; edges: GraphEdge[] };
@@ -517,7 +517,7 @@ export default function App() {
   );
   const selected = place.photo;
 
-  /** An agent took the wheel (spec §8.3): follow it to whatever it opened. */
+  /** An agent took the wheel: follow it to whatever it opened. */
   const followAgent = useCallback(
     (agent: string, v: PresentView): void => {
       const say = (what: string): void =>

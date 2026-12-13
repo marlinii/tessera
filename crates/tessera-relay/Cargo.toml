@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.91" # iroh 1.2
 license.workspace = true
 authors.workspace = true
-description = "A mailbox for hubs that are not online at the same time: it holds what one hub leaves for another, and can read none of it (spec §9.3). Self-hostable."
+description = "A mailbox for hubs that are not online at the same time: it holds what one hub leaves for another, and can read none of it. Self-hostable."
 
 [dependencies]
 iroh = "1.2"

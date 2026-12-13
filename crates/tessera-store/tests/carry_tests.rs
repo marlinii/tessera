@@ -1,5 +1,5 @@
-//! People carried across a re-detection (spec §6 Pass 2, Design Laws 7 and
-//! 10): a new detector, or a new decoder, finds every face again, and what
+//! People carried across a re-detection (Pass 2):
+//! a new detector, or a new decoder, finds every face again, and what
 //! the owner made of the faces (names, keys, confirmations, "not them")
 //! lands on the faces found in the same places. Shares by person hold the
 //! same photos before, during and after.

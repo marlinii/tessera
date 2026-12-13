@@ -1,4 +1,4 @@
-//! The owner's phones sending their photos to the library (spec §5.3).
+//! The owner's phones sending their photos to the library.
 //!
 //! A phone is another iroh node with a key of its own, like a hub, but not
 //! a peer. It is paired once, with a one-time invite the library shows as a

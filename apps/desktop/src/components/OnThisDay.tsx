@@ -11,7 +11,7 @@ function today(): string {
 }
 
 /**
- * "On this day" (spec §10.4): what was photographed on today's date in
+ * "On this day": what was photographed on today's date in
  * earlier years, one row a year, the best-looking first. Says nothing at
  * all when there is nothing: an empty memory is not worth a heading.
  */

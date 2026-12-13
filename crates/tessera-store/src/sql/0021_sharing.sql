@@ -1,4 +1,4 @@
--- v21 — sharing between hubs (spec §9.2–§9.3).
+-- v21: sharing between hubs.
 --
 -- Pairing pins a public key; nothing else identifies a peer. An invite is a
 -- one-time secret carried out of band, kept here only as its hash, so a copy
@@ -16,7 +16,7 @@ CREATE TABLE peer (
     paired_at  INTEGER NOT NULL
 );
 
--- One album granted to one peer, with the three dials of §9.2. A revoked
+-- One album granted to one peer, with the three dials. A revoked
 -- share is kept, not deleted: the audit log points at it, and "what did I
 -- once give this person" is the owner's question to be able to answer.
 --

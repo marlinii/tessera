@@ -1,4 +1,4 @@
-//! Share scopes (spec §9.2): which photos a scope selects, as storage sees
+//! Share scopes: which photos a scope selects, as storage sees
 //! it. What is held back from sharing at all (vaulted, sensitive) is the
 //! policy's to remove, and is tested there.
 
@@ -357,7 +357,7 @@ fn a_share_keeps_its_name_scope_and_landing() {
     assert!(l.store.create_share(&nobody).is_err());
 }
 
-// --- People in a scope (§9.2, Design Law 7) ---------------------------------
+// --- People in a scope ---------------------------------------
 
 use tessera_core::{FaceId, FaceStore, NewFace};
 

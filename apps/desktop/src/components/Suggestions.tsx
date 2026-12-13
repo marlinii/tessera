@@ -6,7 +6,7 @@ import type { Suggestion } from '../types';
 import { Link } from './Link';
 
 /**
- * What the library thinks is worth gathering (spec §10.4): two people you
+ * What the library thinks is worth gathering: two people you
  * named, in photos together you have never opened; someone not
  * photographed for years; a trip never looked at. A few at a time, each one
  * tap to make into an album or to put away for good: both undone from

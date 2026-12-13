@@ -1,7 +1,7 @@
--- Migration 0003 — key the full-text index by rowid (= photo id)
+-- Migration 0003: key the full-text index by rowid (= photo id)
 --
 -- The v1 photo_fts used an UNINDEXED `photo_id` column, so `DELETE ... WHERE
--- photo_id = ?` during re-index full-scanned the FTS table — O(n) per write, i.e.
+-- photo_id = ?` during re-index full-scanned the FTS table: O(n) per write, i.e.
 -- O(n^2) bulk ingest. FTS5 rows are addressed by rowid, so keying the index by
 -- rowid = photo.id makes re-index deletes O(1).
 
