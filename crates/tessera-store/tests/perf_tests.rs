@@ -87,7 +87,7 @@ fn query_latency_at_50k() {
 
     println!("on this day: empty {otd_t:?}, all 50k on the day {otd_full_t:?}");
     println!(
-        "50k rows — insert {ingest:?} | search {search:?} | dedup {dedup:?} | \
+        "50k rows: insert {ingest:?} | search {search:?} | dedup {dedup:?} | \
          whole-library read {timeline_t:?} | first page {page_t:?} | \
          page 51 {deep_t:?} | count {count_t:?}"
     );

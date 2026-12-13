@@ -128,7 +128,7 @@ async fn main() {
     );
     match relay.live_url() {
         Some(url) => println!(
-            "  live:  carries live connections at {url} — hubs use it by themselves{}",
+            "  live:  carries live connections at {url}; hubs use it by themselves{}",
             if config.network.is_local() {
                 String::new()
             } else {
@@ -138,7 +138,7 @@ async fn main() {
                 )
             }
         ),
-        None => println!("  live:  off — the mailbox only"),
+        None => println!("  live:  off (the mailbox only)"),
     }
     if let Some(port) = relay.discovery_port() {
         println!(

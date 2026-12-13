@@ -1063,16 +1063,17 @@ fn check<S: ShareLibrary>(
             "a share that takes contributions needs an album for them to land in",
         ));
     }
-    let name = match name.map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) => n.to_string(),
-        // The peer sees the share's name. The names the owner gave people
-        // never leave the hub (Design Law 7), so a share that takes
-        // someone in is called only what the owner writes for it.
-        None if takes_in => return Err(invalid(
-            "name this share — they see only what you write, never the name you gave the person",
-        )),
-        None => default_name(store, &scope)?,
-    };
+    let name =
+        match name.map(str::trim).filter(|n| !n.is_empty()) {
+            Some(n) => n.to_string(),
+            // The peer sees the share's name. The names the owner gave people
+            // never leave the hub (Design Law 7), so a share that takes
+            // someone in is called only what the owner writes for it.
+            None if takes_in => return Err(invalid(
+                "name this share: they see only what you write, never the name you gave the person",
+            )),
+            None => default_name(store, &scope)?,
+        };
     Ok(Checked {
         scope,
         landing,
@@ -1191,7 +1192,7 @@ fn faces_agreed<S: ShareLibrary>(store: &S) -> CoreResult<()> {
         ));
     }
     Err(tessera_core::Error::InvalidData(
-        "sharing photos by who is in them waits for your agreement to share people — \
+        "sharing photos by who is in them waits for your agreement to share people: \
          read it under Faces, or when you share"
             .into(),
     ))
@@ -1203,7 +1204,7 @@ fn shareable_person<S: ShareLibrary>(store: &S, key: &str) -> CoreResult<()> {
     let invalid = |m: &str| tessera_core::Error::InvalidData(m.to_string());
     match store.scope_person(key)? {
         None => Err(invalid(
-            "that person is no longer known — faces were turned off since they were chosen",
+            "that person is no longer known: faces were turned off since they were chosen",
         )),
         Some(p) if p.name.is_none() => {
             Err(invalid("name this person before choosing photos by them"))

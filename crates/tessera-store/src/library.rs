@@ -287,7 +287,7 @@ pub fn open_library(path: &Path, keys: &dyn Keyring) -> Result<Opened> {
             },
             Ok(None) => Ok(Opened::Locked {
                 why: format!(
-                    "its key is not in {place} — a library restored from a backup, moved \
+                    "its key is not in {place}: a library restored from a backup, moved \
                      here, or a keychain that lost it"
                 ),
             }),
@@ -319,7 +319,7 @@ pub fn unlock_library(
     let secret = LibrarySecret::from_words(words)?;
     let store = SqliteStore::open_encrypted(path, secret.clone())?.ok_or_else(|| {
         Error::InvalidData(
-            "those are recovery words, but not this library's — another library's, perhaps".into(),
+            "those are recovery words, but not this library's: another library's, perhaps".into(),
         )
     })?;
     let id = key_id(path)?;
