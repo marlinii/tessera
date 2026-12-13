@@ -1828,6 +1828,37 @@ alerts: 22 fixed and 6 dismissed.
 - **The Android app is built in CI** (`android.yml`): a debug build and lint
   run whenever the app or the four crates its core depends on change.
 
+### 80. Android releases for F-Droid
+Owner's decision (2026-12-13): distribute the app through F-Droid first and
+the Play Store later. F-Droid builds every release from source. With a
+reproducible build it distributes the developer's own signed APK, so copies
+from F-Droid and from the release page can update each other. Prepared so
+far:
+- **Reproducible release builds.** The core embedded the builder's cargo home
+  in about 740 panic-location paths. `build-core.sh` now records them under
+  `/cargo` and the checkout under `/tessera`. The app names its Rust version
+  (1.100.1) in `apps/android/rust-toolchain.toml`, so a rebuild after the
+  next Rust release still matches. Gradle passes the NDK named by
+  `ndkVersion` to the core's build, and the core is built from `Cargo.lock`
+  only. Two unsigned builds, one in a fresh clone with its own cargo home,
+  were identical, and so was the owner-signed release without its signing
+  block.
+- **No dependency info block** in the APK (F-Droid rejects it).
+- **The store listing** in `fastlane/metadata/android/en-US` (title,
+  descriptions, a 512 px icon, release notes for version code 1).
+- **A build recipe** in fdroiddata's format
+  (`tools/package/fdroid/app.tessera.phone.yml`): rustup and cargo-ndk 4.1.2
+  in `prebuild`, the core built by Gradle after F-Droid's source scan, NDK
+  r29, the release certificate's SHA-256, and update checks on tags
+  `android-v*`.
+- **Dependencies checked against F-Droid's inclusion policy**: AndroidX,
+  CameraX, WorkManager, kotlinx-coroutines and JNA, all from Maven Central or
+  Google's repository, with no Play Services or Firebase. The only compiled
+  code in the repository is the Gradle wrapper. JNA's and CameraX's native
+  libraries are limited to the app's two ABIs. The core's OpenSSL (for
+  SQLCipher, via `tessera-relay`) is compiled from source, so the build server
+  needs `perl` and `make`.
+
 ## Next
 
 - **Remaining phone testing.** Not yet tested on real hardware: mDNS on a real
@@ -1836,9 +1867,14 @@ alerts: 22 fixed and 6 dismissed.
   no working camera), and Doze. On the emulator, a freshly started app's first
   large upload took about 75 s, compared with 3 s for the same core on the
   computer; on the tablet the first upload took about 24 s.
-- **Distributing releases.** The release is signed (78) and installs manually
-  (`adb install`, or by opening the APK on the phone). Nothing offers updates
-  yet (F-Droid, or a repository run by the owner).
+- **F-Droid submission** (80). Waiting on the owner: F-Droid only builds
+  published source, so the repository would have to be public. After that,
+  the first release is tagged `android-v0.1.0` with its signed APK attached
+  on GitHub, and the recipe is submitted as a merge request to fdroiddata.
+  The listing has no screenshots yet; they need synthetic photos.
+- **Play Store**, after F-Droid. It needs a developer account, an app bundle
+  (AAB) and Play App Signing or an upload key, a privacy policy and the data
+  safety form.
 - **Post-quantum key exchange**, once iroh moves off *ring* (79).
 - **Candle on `zip` 9.** When `candle-core` moves to `zip` 9, update it, which
   also resolves the dismissed `zip` alerts (79).

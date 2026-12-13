@@ -1,0 +1,9 @@
+# The Rust version the app's core is built with (build-core.sh runs cargo
+# from this directory, so rustup reads this file instead of the workspace's).
+# A release must name one exact version: F-Droid builds each release again
+# and publishes it only if the result matches the published APK. Change it
+# on purpose, like any other dependency.
+[toolchain]
+channel = "1.100.1"
+targets = ["aarch64-linux-android", "x86_64-linux-android"]
+profile = "minimal"

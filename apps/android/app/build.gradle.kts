@@ -70,6 +70,13 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    // Leave out the dependency list Google's tools add to an APK: it is
+    // encrypted for Google only, and F-Droid rejects it.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 // The Rust core and its Kotlin bindings, built fresh before every build
@@ -78,6 +85,9 @@ val buildCore = tasks.register<Exec>("buildCore") {
     description = "Builds the Rust core for Android and generates its Kotlin bindings."
     workingDir = rootDir
     commandLine("./build-core.sh")
+    // The NDK named by ndkVersion, the same one that packages the app.
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    doFirst { environment("ANDROID_NDK_HOME", ndk.get().asFile.path) }
 }
 tasks.named("preBuild") { dependsOn(buildCore) }
 

@@ -1,0 +1,1 @@
+Sends the photos you take to your own Tessera library, and nowhere else

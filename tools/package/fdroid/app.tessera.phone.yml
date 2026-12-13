@@ -1,0 +1,47 @@
+# Build recipe for F-Droid, in the format of fdroiddata
+# (https://gitlab.com/fdroid/fdroiddata), where it goes as
+# metadata/app.tessera.phone.yml. It cannot be submitted while the source is
+# private. See "Publishing on F-Droid" in apps/android/README.md.
+#
+# F-Droid builds each tagged release from source and compares the result
+# with the APK published under Binaries. If they match apart from the
+# signature, it distributes the published APK, signed with the owner's key.
+Categories:
+  - File Transfer
+  - Multimedia
+License: AGPL-3.0-only
+SourceCode: https://github.com/marlinii/tessera
+IssueTracker: https://github.com/marlinii/tessera/issues
+
+AutoName: Tessera
+
+RepoType: git
+Repo: https://github.com/marlinii/tessera.git
+Binaries: https://github.com/marlinii/tessera/releases/download/android-v%v/tessera-%v.apk
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: android-v0.1.0
+    subdir: apps/android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y gcc libc-dev make perl
+    gradle:
+      - yes
+    srclibs:
+      - rustup@1.29.3
+    prebuild:
+      - bash $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain none
+      - source $HOME/.cargo/env
+      - cd .. && rustup toolchain install && cd app
+      - cargo install cargo-ndk@4.1.2 --locked
+      - cargo fetch --locked --manifest-path ../../../Cargo.toml
+    ndk: r29
+
+AllowedAPKSigningKeys: 04c9d223420ebc8a8c5569a3a44485f8d5a08f6c7d86a76b6d367a4bd7322968
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^android-v[\d.]+$
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1

@@ -58,15 +58,16 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "platforms;android-37.0" "ndk;$NDK" > /dev/null
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,x86_64-linux-android
+      # The Rust version and targets named in apps/android/rust-toolchain.toml.
+      - name: Rust
+        working-directory: apps/android
+        run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android
       - name: cargo-ndk
-        run: cargo install cargo-ndk --locked
+        run: cargo install cargo-ndk@4.1.2 --locked
       - uses: gradle/actions/setup-gradle@v6
       - name: Build and lint
         working-directory: apps/android
-        run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" ./gradlew assembleDebug lintDebug
+        run: ./gradlew assembleDebug lintDebug

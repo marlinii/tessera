@@ -23,8 +23,10 @@ Requirements:
 - A JDK, version 17 or later (built with Temurin 21).
 - The Android SDK with platform 37 (the app compiles against 37 and targets
   36) and NDK r29.
-- For the Rust core: `cargo install cargo-ndk` and
-  `rustup target add aarch64-linux-android x86_64-linux-android`.
+- For the Rust core: rustup and `cargo install cargo-ndk`. The core is built
+  with the Rust version named in `rust-toolchain.toml` in this folder, not
+  the workspace's; `rustup toolchain install` here installs it with both
+  Android targets.
 
 Set `sdk.dir` in `local.properties` (for example
 `sdk.dir=/home/you/Android/Sdk`) or set `ANDROID_HOME`.
@@ -80,3 +82,54 @@ uninstall one before installing the other.
 `build-core.sh` cross-compiles the core into `app/src/main/jniLibs/` and
 generates the Kotlin bindings in `app/src/main/java/uniffi/`. Both are
 generated on every build and are not tracked in git.
+
+### Versions
+
+Each release raises `versionCode` by one and sets `versionName` in
+`app/build.gradle.kts`, and adds its release notes as
+`fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` at the root of
+the repository. The same folder holds the store listing (title, short and
+full description, icon) that F-Droid shows. It is read from the release's tag,
+so changes to it appear with the next release.
+
+### Reproducible builds
+
+A release APK is identical, byte for byte, wherever it is built, as long as
+the tools are the same: the Rust version in `rust-toolchain.toml`, NDK r29
+(`ndkVersion`), the Gradle version in the wrapper, and the dependency versions
+in `Cargo.lock` and the Gradle files. Several things make that possible:
+
+- `build-core.sh` records dependency sources under `/cargo` and the checkout
+  under `/tessera`, instead of the paths on the machine that built it.
+- The APK carries no dependency info block (`dependenciesInfo`).
+- Gradle passes the NDK it uses to `build-core.sh`.
+
+This was checked on 2026-12-13 with two unsigned builds of the same commit.
+One was built in this checkout. The other was built in a fresh clone
+elsewhere, with its own empty cargo home and target directory. The two APKs
+were identical, and so was the signed release once its APK Signing Block
+was removed, which is the comparison F-Droid makes.
+
+### Publishing on F-Droid
+
+[`tools/package/fdroid/app.tessera.phone.yml`](../../tools/package/fdroid/app.tessera.phone.yml)
+is the build recipe for F-Droid's main repository, in the format of
+[fdroiddata](https://gitlab.com/fdroid/fdroiddata). F-Droid builds each tagged
+release from source on its own servers and compares the result with the signed
+APK on the release page. If they match apart from the signature, F-Droid
+distributes the owner's signed APK, so a copy installed from F-Droid and one
+installed from the release page can update each other.
+
+To release:
+
+1. Set the version and add the release notes (see Versions).
+2. Tag the commit `android-v<versionName>` and push the tag.
+3. Build the signed APK from the tag and attach it to the tag's release on
+   GitHub as `tessera-<versionName>.apk`.
+
+F-Droid's update checker finds new tags by the pattern in the recipe and
+builds them.
+
+Before the first submission, the repository must be public, since F-Droid
+only builds published source. The recipe is then submitted as a merge
+request to fdroiddata, where it becomes `metadata/app.tessera.phone.yml`.
