@@ -1,4 +1,4 @@
--- A space of someone (spec §9.4, §10.5): its gallery is its album and every
+-- A space of someone: its gallery is its album and every
 -- photo the owner confirmed shows them — a childhood reel from everyone's
 -- library, a parent's anniversary — less what was taken out of it.
 --

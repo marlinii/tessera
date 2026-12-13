@@ -1,4 +1,4 @@
--- When the owner opened each photo in Tessera (§10.4). "Forgotten" means
+-- When the owner opened each photo in Tessera. "Forgotten" means
 -- never opened here: a photo with no row has not been looked at since the
 -- library began keeping track. Kept on this machine only, like everything.
 CREATE TABLE photo_view (

@@ -1,4 +1,4 @@
--- People in a share's scope (spec §9.2), Design Law 7.
+-- People in a share's scope.
 --
 -- `face.confirmed`: the owner has said this face is its cluster's person.
 -- Only confirmed faces take a photo into a share by person (unless the owner

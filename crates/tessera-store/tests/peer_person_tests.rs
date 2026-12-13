@@ -1,4 +1,4 @@
-//! Whose a paired hub is (spec §9.3, "a pairing anchors naturally to a
+//! Whose a paired hub is ("a pairing anchors naturally to a
 //! contact"): said by the owner, naming the person by their stable key, so
 //! it follows them through a merge and names no one once they are unnamed.
 

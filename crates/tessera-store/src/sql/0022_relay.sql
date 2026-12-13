@@ -1,4 +1,4 @@
--- v22 — sharing through a relay while one side is offline (spec §9.3).
+-- v22 — sharing through a relay while one side is offline.
 --
 -- Owner-side bookkeeping only. What sits on the relay is sealed; this is
 -- how the owner's hub knows what it sealed, under which keys, and for whom.

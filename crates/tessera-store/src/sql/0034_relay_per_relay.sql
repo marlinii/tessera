@@ -1,4 +1,4 @@
--- What was left on which relay (spec §9.3): a hub may leave its shares on
+-- What was left on which relay: a hub may leave its shares on
 -- more than one relay, so each keeps its own record of the photos and
 -- manifests it holds. Keys, epochs and who holds them are the collection's,
 -- the same on every relay. Rows from before carry relay '' until the relay

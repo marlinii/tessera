@@ -1,4 +1,4 @@
--- v23 — a share holds a scope, not an album (spec §9.2): selections taken
+-- v23 — a share holds a scope, not an album: selections taken
 -- in, selections left out, a name the peer sees instead of the scope, and
 -- the album contributions land in.
 --

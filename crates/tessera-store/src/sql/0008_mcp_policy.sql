@@ -1,4 +1,4 @@
--- Agent policy (spec §8): per-agent tool grants + the audit log.
+-- Agent policy: per-agent tool grants + the audit log.
 --
 -- `mcp_grant` holds explicit allow/deny rules; a missing row means "use the
 -- tool's built-in default". `mcp_audit` records every tool call an agent

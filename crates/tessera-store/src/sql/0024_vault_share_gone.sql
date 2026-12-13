@@ -1,4 +1,4 @@
--- v24 — a vault is shared by a share whose scope names it (spec §9.2,
+-- v24: a vault is shared by a share whose scope names it (see
 -- `docs/vaults.md`), decided by the same policy as every other share.
 --
 -- `vault_share` recorded a peer by whatever words the owner typed, before

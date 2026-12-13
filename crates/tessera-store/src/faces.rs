@@ -1,5 +1,5 @@
 //! SQLite implementation of [`FaceStore`]: local-only face rows,
-//! anonymous clusters, and person labels (Design Law 7).
+//! anonymous clusters, and person labels.
 
 use rusqlite::{params, OptionalExtension};
 use std::collections::HashMap;
@@ -229,7 +229,7 @@ impl FaceStore for SqliteStore {
     fn photos_needing_faces(&self, pass_version: i64, limit: usize) -> Result<Vec<PhotoId>> {
         let conn = self.lock();
         // A photo in a vault never enters the face layer, whether or not
-        // that vault is open (Design Law 6 and 7): clusters are cross-photo,
+        // that vault is open: clusters are cross-photo,
         // so a face embedded while a vault was unlocked would still be in its
         // cluster after it was sealed, membership outliving the lock.
         let mut stmt = conn

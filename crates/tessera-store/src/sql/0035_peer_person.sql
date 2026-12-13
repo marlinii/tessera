@@ -1,5 +1,4 @@
--- Which paired hub is whose (spec §9.3: "a pairing anchors naturally to a
--- contact"), Design Law 7.
+-- Which paired hub is whose (a pairing anchors naturally to a contact).
 --
 -- Face-layer data, kept only on this hub and never sent, synced, or offered
 -- to an agent. The person is named by their `person_key`, so an anchor

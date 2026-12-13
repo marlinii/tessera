@@ -11,7 +11,7 @@ description = "SQLite-backed storage for Tessera: schema, migrations, and the ty
 tessera-core = { path = "../tessera-core" }
 rusqlite.workspace = true
 serde_json.workspace = true
-# Face templates are sealed at rest (Design Law 7): the same AEAD the
+# Face templates are sealed at rest: the same AEAD the
 # sharing layer seals with.
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 getrandom = "0.3"

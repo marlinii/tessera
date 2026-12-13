@@ -1,4 +1,4 @@
--- Each agent's own sign-in for MCP over HTTP (spec §8, Design Law 7).
+-- Each agent's own sign-in for MCP over HTTP.
 --
 -- A token names its agent: an agent harness signed in with one is that
 -- agent, whatever it calls itself, so the grants the owner gave one agent —

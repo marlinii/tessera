@@ -1,5 +1,4 @@
-//! Carrying people across a re-detection (spec §6 Pass 2, Design Laws 7
-//! and 10).
+//! Carrying people across a re-detection (Pass 2).
 //!
 //! A new detector, or a decoder that reads the photos differently, finds
 //! every face again. The detector's own groupings are its guesses and are

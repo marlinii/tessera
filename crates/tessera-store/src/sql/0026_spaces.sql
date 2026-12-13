@@ -1,4 +1,4 @@
--- v26 — shared spaces (spec §9.4): one of the owner's albums that several
+-- v26 — shared spaces: one of the owner's albums that several
 -- peers look at and add to, each through a share of their own.
 --
 -- The album is the space's photos and its name; the dials are the space's,

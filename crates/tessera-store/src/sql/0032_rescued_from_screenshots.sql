@@ -1,4 +1,4 @@
--- Rescued from screenshots (spec §10.4).
+-- Rescued from screenshots.
 --
 -- `appearance.photo_within`: where the photograph inside a screenshot is,
 -- `[x, y, w, h]` as fractions of the frame, JSON. Written by the appearance

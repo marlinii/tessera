@@ -1,4 +1,4 @@
--- People carried across a re-detection (spec §6 Pass 2, Design Law 7, 10).
+-- People carried across a re-detection (Pass 2).
 --
 -- A new detector, or a decoder that reads the photos differently, finds
 -- every face again. What the owner did — the people they named, the faces

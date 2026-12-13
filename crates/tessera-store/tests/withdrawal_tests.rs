@@ -1,4 +1,4 @@
-//! Turning faces off, as `docs/faces.md` promises it (Design Law 7): every
+//! Turning faces off, as `docs/faces.md` promises it: every
 //! template, box and name removed from the tables, from the records that
 //! named people, from what agents' calls left in the audit log, and from
 //! the database file itself, where a deleted row lingers in free space and

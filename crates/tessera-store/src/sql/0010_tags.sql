@@ -1,4 +1,4 @@
--- FACTS layer: tags (spec §6 Pass 2, §7.1 tag).
+-- FACTS layer: tags (Pass 2).
 --
 -- One table, two sources: `ai` rows are replaced wholesale per photo when
 -- the object pass re-runs; `user` rows are the owner's words and no pass

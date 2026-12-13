@@ -1,4 +1,4 @@
--- v18 — vaults (spec §9.1, Design Law 6 as revised).
+-- v18: vaults (see docs/vaults.md).
 --
 -- `photo.vaulted` was a boolean: one hidden area, hard-excluded from
 -- everything. A vault is a container now — the owner makes them, names them,
@@ -24,11 +24,11 @@ CREATE TABLE vault (
 
 -- Who a vault is shared with.
 --
--- The transport is Phase 4 (`tessera-share`, spec §16); this is the record of
+-- The transport is Phase 4 (`tessera-share`); this is the record of
 -- the owner's intent, so that when a peer layer exists it has something to
 -- ask rather than a decision to invent. A peer not named here is told
 -- nothing: not that the vault is empty, not that it is refused, not that it
--- exists (spec line 325).
+-- exists.
 CREATE TABLE vault_share (
     vault_id  INTEGER NOT NULL REFERENCES vault (id) ON DELETE CASCADE,
     peer      TEXT    NOT NULL,

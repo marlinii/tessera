@@ -1,4 +1,4 @@
-//! Face templates sealed at rest (Design Law 7).
+//! Face templates sealed at rest.
 //!
 //! A face template is the one thing in the library that is a biometric
 //! identifier. Each is sealed (XChaCha20-Poly1305, a fresh random nonce

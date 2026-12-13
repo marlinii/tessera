@@ -1,4 +1,4 @@
--- Provenance: an image made from another image (spec §8.3 commit_edit).
+-- Provenance: an image made from another image (commit_edit).
 --
 -- Tessera never edits an original in place, so every edit adds a row here
 -- pointing back at the frame it came from. One row per derived photo; the

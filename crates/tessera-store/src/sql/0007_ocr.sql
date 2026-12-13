@@ -1,4 +1,4 @@
--- FACTS layer: OCR (spec §6 Pass 2, §7.1 ocr_text).
+-- FACTS layer: OCR (Pass 2).
 --
 -- `ocr_text` holds the recognized regions; `ocr_scan` records that a photo
 -- was scanned at all (a scan that finds nothing still completes — that marker

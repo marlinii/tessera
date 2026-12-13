@@ -1,5 +1,5 @@
 -- Photos this library asked to have taken out of another hub's space while
--- that hub was offline (§9.4). The request itself waits, sealed, in the
+-- that hub was offline. The request itself waits, sealed, in the
 -- owner's relay inbox; this is the asker's own note of it, so it can say
 -- "coming out" until the owner has decided, and what the owner said if no.
 CREATE TABLE pending_removal (

@@ -1,5 +1,5 @@
--- FACTS layer: appearance (spec §6 Pass 2 — aesthetic scoring, dominant
--- colors, screenshot/document classification).
+-- FACTS layer: appearance (Pass 2: aesthetic scoring, dominant colors,
+-- screenshot/document classification).
 --
 -- Every analyzed photo gets exactly one `appearance` row, so the row doubles
 -- as the pass's completion marker: no separate scan table is needed (unlike

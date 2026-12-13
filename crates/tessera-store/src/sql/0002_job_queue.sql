@@ -1,4 +1,4 @@
--- Migration 0002 — job queue (master spec §7.1 `job`)
+-- Migration 0002 — job queue (`job`)
 -- Persistent, resumable background work. Phase 1 uses a single kind, 'ingest',
 -- whose payload is an absolute file path.
 

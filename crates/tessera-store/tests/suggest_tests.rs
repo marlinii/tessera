@@ -1,4 +1,4 @@
-//! Surfacing (spec §10.4): what the library offers to gather, and what an
+//! Surfacing: what the library offers to gather, and what an
 //! answer does, against the real store.
 
 use tessera_core::suggest::{answer, suggestions, undo, Answered, ANSWER};

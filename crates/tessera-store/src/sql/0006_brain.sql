@@ -1,7 +1,7 @@
--- Migration 0006 — BRAIN layer (spec §7.1, Pass 4 cross-photo inference)
+-- Migration 0006 — BRAIN layer (Pass 4 cross-photo inference)
 -- The derived knowledge graph: entities, appearances, relationships, events,
 -- and Tier-1 rollups. Pass 4 regenerates entity/entity_appearance/event/rollup
--- wholesale; `correction` is user signal (Design Law 10) and is never cleared.
+-- wholesale; `correction` is user signal and is never cleared.
 -- `relationship` and `correction` are schema-complete now, populated when
 -- people (faces, opt-in) and the corrections loop land.
 

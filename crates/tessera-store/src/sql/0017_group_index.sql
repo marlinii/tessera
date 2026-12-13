@@ -1,4 +1,4 @@
--- Bursts, looked up by the group they belong to (spec §6 Pass 1).
+-- Bursts, looked up by the group they belong to (Pass 1).
 --
 -- Every timeline page asks which frames each burst on it contains, and which
 -- of them is the keeper. Without this, each of those questions reads every

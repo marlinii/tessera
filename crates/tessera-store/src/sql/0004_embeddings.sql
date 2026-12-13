@@ -1,4 +1,4 @@
--- Migration 0004 — embedding vectors (spec §6.1 VectorStore)
+-- Migration 0004: embedding vectors (the VectorStore)
 -- Stores per-photo embeddings, namespaced by model. `vec` is a little-endian f32
 -- array (BLOB). Brute-force cosine search lives in the store for now; a sqlite-vec
 -- index can slot in behind the same VectorStore trait later without touching callers.
