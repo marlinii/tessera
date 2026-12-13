@@ -1,7 +1,7 @@
 -- v18: vaults (see docs/vaults.md).
 --
 -- `photo.vaulted` was a boolean: one hidden area, hard-excluded from
--- everything. A vault is a container now — the owner makes them, names them,
+-- everything. A vault is a container now: the owner makes them, names them,
 -- locks them, and decides who else sees one. A photo is in at most one.
 --
 -- What a vault is for only makes sense with its lock: a locked vault's photos

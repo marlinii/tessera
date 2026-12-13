@@ -1,6 +1,6 @@
 -- The record of face data destroyed (BIPA §15(a)-style retention: proof that
--- the schedule is kept). Dates and counts only — never a name, a template, a
--- photo or a person's key — so it is kept when faces are turned off: it is
+-- the schedule is kept). Dates and counts only (never a name, a template, a
+-- photo or a person's key), so it is kept when faces are turned off: it is
 -- what shows they were.
 CREATE TABLE face_destruction (
     id        INTEGER PRIMARY KEY,

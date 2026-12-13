@@ -5,8 +5,8 @@
 -- pass after the row, so analysing the screenshot again forgets it until
 -- the pass finds it again.
 --
--- `rescue`: what the owner made of a screenshot's photograph — rescued, as
--- `photo_id`, or turned down. One row per screenshot. A rescued photo that
+-- `rescue`: what the owner made of a screenshot's photograph: rescued (as
+-- `photo_id`) or turned down. One row per screenshot. A rescued photo that
 -- is deleted leaves the row, with no photo: it was rescued, and the owner
 -- deleted what they kept.
 ALTER TABLE appearance ADD COLUMN photo_within TEXT;

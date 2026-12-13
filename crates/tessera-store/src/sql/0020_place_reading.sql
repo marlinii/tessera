@@ -1,7 +1,7 @@
--- v20 — the address as it was read, kept apart from the name it is filed under.
+-- v20: the address as it was read, kept apart from the name it is filed under.
 --
--- The recogniser misreads the stamp about one time in five — `East St. Loiis`,
--- `Gatewa St. Clair` — and never the same way twice, so the photos taken
+-- The recogniser misreads the stamp about one time in five (`East St. Loiis`,
+-- `Gatewa St. Clair`), and never the same way twice, so the photos taken
 -- around one are what can correct it. That needs what was actually read, not
 -- what an earlier correction made of it: correcting a correction compounds.
 CREATE TABLE place_reading (

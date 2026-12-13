@@ -1,7 +1,7 @@
--- Migration 0001 — INDEX layer
+-- Migration 0001: INDEX layer
 -- The zero-AI, free/open (AGPL-3.0) standalone core schema: structured metadata,
 -- EXIF, location, albums, devices, and full-text search. No embeddings/faces/facts
--- here — those live in the paid FACTS/BRAIN layers added in Phase 2.
+-- here: those live in the paid FACTS/BRAIN layers added in Phase 2.
 
 CREATE TABLE photo (
     id                 INTEGER PRIMARY KEY,

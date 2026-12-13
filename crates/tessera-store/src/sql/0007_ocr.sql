@@ -1,7 +1,7 @@
 -- FACTS layer: OCR (Pass 2).
 --
 -- `ocr_text` holds the recognized regions; `ocr_scan` records that a photo
--- was scanned at all (a scan that finds nothing still completes — that marker
+-- was scanned at all (a scan that finds nothing still completes: that marker
 -- is what keeps the pass incremental), versioned so a stronger model can
 -- mark the library stale and re-run with no re-ingest.
 

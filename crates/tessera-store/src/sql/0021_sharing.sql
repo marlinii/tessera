@@ -1,4 +1,4 @@
--- v21 — sharing between hubs.
+-- v21: sharing between hubs.
 --
 -- Pairing pins a public key; nothing else identifies a peer. An invite is a
 -- one-time secret carried out of band, kept here only as its hash, so a copy

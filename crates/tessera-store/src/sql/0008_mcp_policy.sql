@@ -2,7 +2,7 @@
 --
 -- `mcp_grant` holds explicit allow/deny rules; a missing row means "use the
 -- tool's built-in default". `mcp_audit` records every tool call an agent
--- makes — allowed or denied — so the owner can always answer "what has this
+-- makes (allowed or denied), so the owner can always answer "what has this
 -- agent seen?".
 
 CREATE TABLE mcp_grant (
