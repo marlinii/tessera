@@ -1,0 +1,25 @@
+Tessera is a photo library that runs on your own computer. This app is its companion for the phone: it sends the photos you take to that library, and nowhere else. You need Tessera running on a computer to use it.
+
+<b>How it works</b>
+<ul>
+<li>Pair once: open Phones in Tessera on the computer, choose "Show a pairing code", and scan it with the app (or paste the code).</li>
+<li>Only photos the library does not already have are sent, newest first. A photo you deleted from the library is not sent again.</li>
+<li>Photos arrive as the original files, unchanged: a HEIC stays a HEIC, and the location recorded in the photo is kept.</li>
+<li>Uploads run in the background, by default on Wi-Fi while charging. An interrupted upload continues where it stopped.</li>
+</ul>
+
+<b>No one in the middle</b>
+<ul>
+<li>There is no account, no company server and no cloud storage. The phone connects to your library directly on your home network.</li>
+<li>Away from home it can reach the library only through a relay you run yourself. Without one, it waits until it is back on your network.</li>
+<li>Every connection is encrypted and authenticated. The phone sees nothing in your library: it can only ask whether the library has a photo, and send one.</li>
+<li>The app's data is excluded from Android backups, and the phone's key never leaves it.</li>
+</ul>
+
+<b>Permissions</b>
+<ul>
+<li>Photos, and location in photos: to read your photos and send them with their location intact.</li>
+<li>Camera: only to scan the pairing code.</li>
+<li>Network and Wi-Fi state, and multicast: to find the library on your network and to honour "Only on Wi-Fi".</li>
+<li>Notifications: to show that photos are being sent.</li>
+</ul>

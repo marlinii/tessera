@@ -1,0 +1,1 @@
+First release: pair with a Tessera library and send new photos to it as original files.
