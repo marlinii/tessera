@@ -1,4 +1,4 @@
-//! Rescued from screenshots (spec §10.4): the photograph inside a
+//! Rescued from screenshots: the photograph inside a
 //! screenshot (a picture someone sent in a chat, a frame of a video call,
 //! a post in a feed) found, so it can be cut out and kept as a photo of
 //! its own rather than lost among receipts and conversations.

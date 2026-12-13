@@ -1,4 +1,4 @@
-//! Appearance storage: how a photo *looks* (spec §6 Pass 2: aesthetic
+//! Appearance storage: how a photo *looks* (Pass 2: aesthetic
 //! scoring, dominant colors, screenshot/document classification).
 //!
 //! Like [`crate::ocr`] and [`crate::tag`], this trait is AI-free: it stores
@@ -6,7 +6,7 @@
 //! it that the rest of the app uses directly, **highlights** (ranked by
 //! aesthetic score) and **color browse** ("show me the red ones"), plus one
 //! privacy behavior: a photo classified as a document is auto-tiered to
-//! `sensitive` (spec §9.1).
+//! `sensitive`.
 
 use serde::Serialize;
 
@@ -121,7 +121,7 @@ pub struct KindCount {
 /// analyzed photo gets exactly one row, so the row *is* the completion
 /// marker: a newer `pass_version` marks it stale and the pass re-runs with
 /// no re-ingest.
-/// A forgotten gem (spec §10.4): a good photograph, old enough to have
+/// A forgotten gem: a good photograph, old enough to have
 /// been forgotten, never opened here, and what makes it more than a good
 /// photograph, when anything does.
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -164,7 +164,7 @@ pub trait AppearanceStore {
     /// Note that the owner opened `photo` at `at`.
     fn record_view(&self, photo: PhotoId, at: Timestamp) -> Result<()>;
 
-    /// Forgotten gems (spec §10.4), best first: photographs among the
+    /// Forgotten gems, best first: photographs among the
     /// library's best quarter, taken before `taken_before`, never opened
     /// here. Those at a trip or gathering, or with people in them, come ahead
     /// of the rest. Never work (a job's photos are not memories to
@@ -173,7 +173,7 @@ pub trait AppearanceStore {
     fn forgotten_gems(&self, taken_before: Timestamp, limit: usize) -> Result<Vec<Gem>>;
 
     /// Photographs taken on this calendar day in earlier years ("On this
-    /// day", spec §10.4), newest year first, the best-looking first within
+    /// day"), newest year first, the best-looking first within
     /// a year, at most `per_year` of each, one frame per burst. The day is
     /// the camera's own date: capture times are its wall clock.
     ///
@@ -190,7 +190,7 @@ pub trait AppearanceStore {
     ) -> Result<Vec<(i32, PhotoId)>>;
 
     /// Dominant colors across the library with photo counts, most-used
-    /// first. Vaulted photos are excluded (Design Law 6).
+    /// first. Vaulted photos are excluded.
     fn color_counts(&self, limit: usize) -> Result<Vec<ColorCount>>;
 
     /// How many photos of each kind, most-common first. Vaulted excluded.

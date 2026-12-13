@@ -1,4 +1,4 @@
-//! C2PA manifests on what the library makes (spec §14.1, Design Law 8).
+//! C2PA manifests on what the library makes.
 //!
 //! Every image Tessera produces (a caption drawn on a photo, a restored
 //! scan, a generated picture) is written with a signed C2PA manifest

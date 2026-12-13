@@ -1,4 +1,4 @@
-//! Surfacing (spec §10.4, proposal discipline §6): the library noticing a
+//! Surfacing: the library noticing a
 //! set of photos worth gathering (such as "9 photos of Mom and Grandpa you
 //! have never opened, 2014–2019: an album?") and saying so, to the owner on
 //! their screen and to an agent that may bring it up unasked.
@@ -25,8 +25,7 @@
 //! Only photos taken more than a year ago, active, outside every vault, not
 //! sensitive. A set already half in albums the owner made is gathered, and
 //! not offered. What is read from the face layer is marked `from_faces`,
-//! and offered to an agent only when the owner let it see people (Design
-//! Law 7).
+//! and offered to an agent only when the owner let it see people.
 
 use std::collections::HashSet;
 
@@ -70,7 +69,7 @@ pub struct Suggestion {
     /// See `from`.
     pub to: Timestamp,
     /// Read from the face layer: offered to an agent only when the owner
-    /// let it see people (Design Law 7).
+    /// let it see people.
     pub from_faces: bool,
 }
 

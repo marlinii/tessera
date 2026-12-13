@@ -1,5 +1,5 @@
 //! Face storage: detections, embeddings, anonymous clusters, and labels
-//! (spec §6 Pass 2, §7.1 `face` / `person`, Design Law 7).
+//! (Pass 2, tables `face` and `person`).
 //!
 //! Faces are **on by default**, until the owner turns them off
 //! (`docs/faces.md`). Everything here is local-only by design: face and
@@ -93,7 +93,7 @@ pub struct NamedPerson {
     pub confirmed: u64,
 }
 
-/// Whose a paired hub is, as the owner said (spec §9.3, "a pairing anchors
+/// Whose a paired hub is, as the owner said ("a pairing anchors
 /// naturally to a contact"). Face-layer data: the owner's own screen only.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct PeerAnchor {
@@ -275,7 +275,7 @@ pub struct FacesForgotten {
     pub scrubbed: bool,
 }
 
-/// The circles (spec §10.3): who is photographed, and who with whom, year by
+/// The circles: who is photographed, and who with whom, year by
 /// year. Built only from the owner's own face layer and only ever shown to
 /// the owner: it is never shared, synced, or offered to an agent.
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
@@ -327,7 +327,7 @@ pub struct YearCount {
 ///
 /// **Vaulted photos are excluded from this layer entirely**: clusters are a
 /// cross-photo structure, and a vaulted photo surfacing through a person's
-/// photo list would leak what the vault hides (Design Law 6).
+/// photo list would leak what the vault hides.
 pub trait FaceStore {
     /// Record a completed scan of `photo` at `pass_version` with no frame
     /// size; see [`FaceStore::put_faces_in`].

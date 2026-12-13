@@ -1,4 +1,4 @@
-//! Tag storage: object labels and user keywords (spec §6 Pass 2, §7.1 `tag`).
+//! Tag storage: object labels and user keywords (Pass 2, table `tag`).
 //!
 //! Two sources share one table: `ai` tags come from the object-detection
 //! pass (replaced wholesale per photo when the pass re-runs at a newer

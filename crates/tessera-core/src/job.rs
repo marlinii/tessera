@@ -1,4 +1,4 @@
-//! Background job queue types (spec §7.1 `job`) enabling resumable ingestion.
+//! Background job queue types (`job`) enabling resumable ingestion.
 
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +70,7 @@ pub struct Job {
     pub error: Option<String>,
 }
 
-/// A persistent, resumable job queue (spec §5, §7.1).
+/// A persistent, resumable job queue.
 pub trait JobStore {
     /// Enqueue a job. Returns `None` if an identical `(kind, payload)` job is already
     /// pending or running (dedup), otherwise the new job's id.

@@ -1,4 +1,4 @@
-//! The owner's phones (spec §5.3): devices of their own that send the photos
+//! The owner's phones: devices of their own that send the photos
 //! they take to the library.
 //!
 //! A phone is not a peer. A peer is someone else's hub, seeing only what is

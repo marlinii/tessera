@@ -1,4 +1,4 @@
-//! Stories (spec §10.5): a space's photos, from everyone in it, told as one.
+//! Stories: a space's photos, from everyone in it, told as one.
 //!
 //! Three ways of telling, one machinery:
 //!

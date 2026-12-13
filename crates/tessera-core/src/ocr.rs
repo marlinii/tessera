@@ -1,4 +1,4 @@
-//! OCR storage: text read out of the pixels (spec §6 Pass 2, §7.1 `ocr_text`).
+//! OCR storage: text read out of the pixels (Pass 2, table `ocr_text`).
 //!
 //! Like [`crate::caption`], this trait is AI-free: it stores plain text
 //! produced by `tessera-ai` (the Pro tier). Signs, documents, whiteboards,
@@ -50,7 +50,7 @@ impl NewOcrRegion {
 ///
 /// Kept apart from the photo's [`crate::Location`], which carries the name the
 /// library settled on: the reading is the evidence, and a later look at the
-/// photos around it may spell the same place better (spec §6 Pass 2).
+/// photos around it may spell the same place better (Pass 2).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct PlaceReading {
     /// The town, as read.

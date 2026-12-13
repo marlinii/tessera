@@ -1,9 +1,9 @@
-//! Pass 4, cross-photo inference (spec §6). Events from temporal + spatial
+//! Pass 4, cross-photo inference. Events from temporal + spatial
 //! clustering, place entities from recurring locations, and Tier-1 rollups.
 //!
 //! Everything here is derived deterministically from facts earlier passes
 //! wrote (time, geocoded places, captions), biased to **precision over
-//! delight** (spec `[answer #7]`): an event is only asserted when the signal
+//! delight**: an event is only asserted when the signal
 //! is strong. The pass is a wipe-and-rebuild over the BRAIN layer, so it is
 //! idempotent and cheap to re-run after every scan.
 
@@ -109,7 +109,7 @@ struct Facts {
     /// Whether anything in this frame says "someone was working here".
     fieldwork: bool,
     /// Identifiers read off the photo: the pole tag, the stencilled index
-    /// number, the serial plate (spec §6).
+    /// number, the serial plate.
     assets: Vec<crate::assets::AssetId>,
 }
 
@@ -177,12 +177,12 @@ where
     /// generated while a vault happened to be unlocked would still be sitting
     /// in the table, in prose, after it was sealed: the one place in the
     /// library where locking again could not take something back.
-    /// Vaulted photos never enter the brain (Design Law 6: rollups and graph
+    /// Vaulted photos never enter the brain (rollups and graph
     /// reads must not leak what is hidden).
     ///
     /// Place names pass through `place:{name}` corrections here, at the
     /// source, so entities, home detection, clustering, event titles, and
-    /// rollups all see the corrected name (Design Law 10: the correction
+    /// rollups all see the corrected name (the correction
     /// re-applies on every rebuild).
     fn collect_facts(&self) -> Result<Vec<Facts>> {
         let renames = self.place_renames()?;
@@ -215,7 +215,7 @@ where
             // What this photo is a photo *of*, when the thing wrote its name
             // down: read from the text the OCR pass already stored, unless
             // the owner has said otherwise, in which case their word is the
-            // fact and recognition does not get a second vote (Design Law 10).
+            // fact and recognition does not get a second vote.
             let assets = match asset_members.get(&photo.id) {
                 Some(owner_says) => owner_says.clone(),
                 None => {

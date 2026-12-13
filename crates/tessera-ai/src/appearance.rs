@@ -1,4 +1,4 @@
-//! The appearance pass (spec §6 Pass 2: deep scan): aesthetic scoring,
+//! The appearance pass (Pass 2, the deep scan): aesthetic scoring,
 //! dominant colors, and screenshot/document classification.
 //!
 //! Everything here is arithmetic over pixels (no model weights, no
@@ -12,7 +12,7 @@
 //! - **Highlights**: `aesthetic` ranks a photo the owner would actually show.
 //! - **Color search**: dominant colors are stored by name and folded into
 //!   FTS, so "the red truck" is a keyword query with zero AI in the path.
-//! - **Sensitivity auto-tiering** (spec §9.1): documents, and screenshots
+//! - **Sensitivity auto-tiering**: documents, and screenshots
 //!   dense enough to be conversations, are promoted `personal → sensitive`.
 
 use std::collections::HashMap;
@@ -24,8 +24,8 @@ use tessera_core::{
     AppearanceStore, MediaKind, NewAppearance, OcrStore, PhotoId, PhotoStore, RescueStore, Result,
     SensitivityTier, Swatch,
 };
-// The free tier already knows how to measure focus and exposure (spec §6
-// Pass 1). Pass 2's aesthetic judgement is built on those same numbers rather
+// The free tier already knows how to measure focus and exposure (Pass
+// 1). Pass 2's aesthetic judgement is built on those same numbers rather
 // than a second opinion, so the two tiers can never disagree about whether a
 // photo is sharp.
 use tessera_index::quality::{exposure, sharpness};
@@ -122,7 +122,7 @@ pub struct PhotoSignals {
 
 /// Scores a photo's appearance: quality, color, and what kind of image it is.
 /// The default implementation is [`PixelAnalyzer`]; a learned scorer is the
-/// obvious swap (spec §12).
+/// obvious swap.
 pub trait AppearanceAnalyzer {
     /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
@@ -139,7 +139,7 @@ pub trait AppearanceAnalyzer {
         // 2: focus and size now come from the original's own measurements, so
         // the pass can read colour from a thumbnail. Every stored analysis
         // was made the other way and is redone.
-        // 3: a screenshot is searched for a photograph to rescue (§10.4).
+        // 3: a screenshot is searched for a photograph to rescue.
         3
     }
 
@@ -171,7 +171,7 @@ impl PixelAnalyzer {
 impl AppearanceAnalyzer for PixelAnalyzer {
     fn provider(&self) -> &str {
         // Not a stand-in: measuring colour and focus from pixels is the real
-        // implementation, and a learned scorer (spec §12) would be another.
+        // implementation, and a learned scorer would be another.
         "pixel"
     }
 
@@ -234,10 +234,10 @@ fn classify(width: u32, height: u32, color: &ColorStats, signals: PhotoSignals) 
     MediaKind::Photo
 }
 
-/// Whether a photo's classification marks it `sensitive` (spec §9.1).
+/// Whether a photo's classification marks it `sensitive`.
 ///
 /// Documents always: IDs, statements, prescriptions and forms are exactly
-/// the category the spec names. Screenshots only when they carry enough text
+/// the category sensitivity is for. Screenshots only when they carry enough text
 /// to be a conversation: a screenshotted meme is not sensitive, and
 /// over-promoting would train the owner to ignore the tier.
 pub fn looks_sensitive(kind: MediaKind, ocr_regions: usize) -> bool {
@@ -458,11 +458,11 @@ pub struct AppearanceReport {
     pub analyzed: u64,
     /// Photos classified as screenshots.
     pub screenshots: u64,
-    /// Screenshots found to hold a photograph worth rescuing (§10.4).
+    /// Screenshots found to hold a photograph worth rescuing.
     pub rescuable: u64,
     /// Photos classified as documents.
     pub documents: u64,
-    /// Photos auto-promoted to the `sensitive` tier (spec §9.1).
+    /// Photos auto-promoted to the `sensitive` tier.
     pub tiered_sensitive: u64,
 }
 
@@ -572,8 +572,8 @@ where
                 .analyze(Path::new(&photo.file_path), &image, signals)?;
             self.store.put_appearance(id, version, &appearance)?;
 
-            // A screenshot may hold a photograph worth keeping on its own
-            // (§10.4). Looked for in the original: a thumbnail's fills are
+            // A screenshot may hold a photograph worth keeping on its own.
+            // Looked for in the original: a thumbnail's fills are
             // no longer exactly flat, and flat is what tells chrome apart.
             if appearance.kind == MediaKind::Screenshot {
                 let original = if reduced {

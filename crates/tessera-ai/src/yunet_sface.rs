@@ -1,4 +1,4 @@
-//! The real face pass (spec §6 Pass 2, Design Law 7: **on by default**,
+//! The real face pass (Pass 2: local only, **on by default**,
 //! until the owner turns faces off): YuNet finds faces, SFace turns each into
 //! an identity vector.
 //!

@@ -4,7 +4,7 @@ use std::result::Result as StdResult;
 
 /// Every fallible Tessera operation returns this error type. Storage backends map
 /// their own errors into [`Error::Storage`], which keeps this crate free of any
-/// particular backend dependency (Design Law 11).
+/// particular backend dependency.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {

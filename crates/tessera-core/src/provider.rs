@@ -1,4 +1,4 @@
-//! Who did the work (spec §5.1, §6).
+//! Who did the work.
 //!
 //! Every derived pass is incremental: a photo carries a marker saying it has
 //! been read, or looked at, or scanned, and the pass skips it forever after.
@@ -35,7 +35,7 @@ pub enum Pass {
     Objects,
     /// Colour, quality, and what kind of image this is.
     Appearance,
-    /// Finding faces (on by default, local-only: Design Law 7).
+    /// Finding faces (on by default, local only).
     Faces,
 }
 

@@ -4,7 +4,7 @@
 //! the error taxonomy, and the traits every storage backend implements.
 //!
 //! This crate has **zero AI dependencies** and, together with `tessera-store`,
-//! forms the free/open (AGPL-3.0) standalone core: see the master spec §4.
+//! forms the free/open (AGPL-3.0) standalone core.
 #![forbid(unsafe_code)]
 #![warn(missing_debug_implementations)]
 

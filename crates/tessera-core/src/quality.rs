@@ -1,10 +1,10 @@
-//! Quality scoring (spec §6 Pass 1): is this frame sharp, well exposed, and
+//! Quality scoring (Pass 1): is this frame sharp, well exposed, and
 //! big enough to be worth keeping?
 //!
 //! Part of the **free** core, on purpose. Choosing the best frame of a burst
 //! is not an AI question: it is arithmetic over pixels, and a standalone
 //! indexer with no models loaded should still be able to tell a crisp shot
-//! from a blurred one. The Pro appearance pass (§6 Pass 2) builds a richer
+//! from a blurred one. The Pro appearance pass (Pass 2) builds a richer
 //! aesthetic judgement on top of the same measurements; this is the floor
 //! everyone gets.
 

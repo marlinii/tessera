@@ -1,4 +1,4 @@
-//! Rescued from screenshots (spec §10.4): the photographs that live only
+//! Rescued from screenshots: the photographs that live only
 //! inside screenshots (a picture sent in a chat, a frame of a video call,
 //! a post in a feed) found by the appearance pass, offered to the owner,
 //! and, when they say so, cut out and kept as photos of their own.

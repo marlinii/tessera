@@ -1,5 +1,5 @@
-//! Asset identifiers read out of a photo (spec §6: "serial numbers and
-//! equipment tags", and the entity resolution of Pass 4).
+//! Asset identifiers read out of a photo (serial numbers and equipment
+//! tags), and the entity resolution of Pass 4.
 //!
 //! A field photo usually carries the identity of the thing it is a photo *of*:
 //! a pole tag, an index number stencilled on by the crew, a serial plate, a
@@ -28,7 +28,7 @@
 //! seen as a 273), and an asset assembled from them carries that error: a
 //! pole's photo set can contain a frame belonging to another pole. That is a
 //! property of reading numbers off photographs, not of this parser, and it is
-//! why corrections (spec §6, Design Law 10) exist.
+//! why corrections exist.
 
 use std::collections::BTreeSet;
 

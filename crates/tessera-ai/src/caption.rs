@@ -1,12 +1,12 @@
 //! The captioning provider seam, a deterministic mock, and the caption pass
-//! (spec §6 Pass 3: VLM narrative).
+//! (Pass 3: VLM narrative).
 
 use image::DynamicImage;
 use tessera_core::{CaptionStore, PhotoId, PhotoStore, Result};
 
 /// Produces a natural-language description of an image. The production
 /// implementation is a VLM (Moondream-class on the CPU floor, Qwen2-VL-class on
-/// GPU, cloud opt-in: spec §6 Pass 3); providers are swappable per spec §12.
+/// GPU, cloud opt-in); providers are swappable.
 pub trait Captioner {
     /// A stable identifier that namespaces this model's stored captions.
     fn model_id(&self) -> &str;
@@ -88,8 +88,8 @@ where
 
     /// Call `before` with each photo just before it is handed to the
     /// provider, which, for a brain off this computer, is the moment it
-    /// leaves. The daemon records it there (spec §12: every photo sent is
-    /// logged).
+    /// leaves. The daemon records it there: every photo sent is
+    /// logged.
     pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
         self.before = Some(before);
         self

@@ -1,8 +1,8 @@
-//! The BRAIN layer: entities, events, and rollups (spec §7.1, Pass 4).
+//! The BRAIN layer: entities, events, and rollups (Pass 4).
 //!
 //! Like [`crate::vector`] and [`crate::caption`], this trait is deliberately
 //! AI-free: it stores the knowledge graph that `tessera-ai`'s cross-photo pass
-//! derives. Reads follow the tiered contract (spec §7.2): rollups are Tier 1
+//! derives. Reads follow the tiered contract: rollups are Tier 1
 //! (one row answers "tell me about my 2024"), the graph is Tier 2.
 
 use serde::Serialize;
@@ -18,7 +18,7 @@ pub struct EntityId(pub i64);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize)]
 pub struct EventId(pub i64);
 
-/// What kind of thing an entity is (spec §7.1 `entity.kind`).
+/// What kind of thing an entity is (`entity.kind`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EntityKind {
@@ -57,7 +57,7 @@ impl EntityKind {
     }
 }
 
-/// What kind of happening an event is (spec §7.1 `event.kind`).
+/// What kind of happening an event is (`event.kind`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventKind {
@@ -90,7 +90,7 @@ impl EventKind {
     }
 }
 
-/// The scope a rollup summarizes (spec §7.1 `rollup.scope`).
+/// The scope a rollup summarizes (`rollup.scope`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RollupScope {
@@ -126,7 +126,7 @@ impl RollupScope {
     }
 }
 
-/// A resolved thing that recurs across photos (spec §6 Pass 4 entity resolution).
+/// A resolved thing that recurs across photos (Pass 4 entity resolution).
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Entity {
     /// The entity's id.
@@ -135,7 +135,7 @@ pub struct Entity {
     pub kind: EntityKind,
     /// Display label (e.g. a place name).
     pub label: String,
-    /// Linked contact, once connectors exist (spec §15).
+    /// Linked contact, once connectors exist.
     pub contact_id: Option<String>,
 }
 
@@ -158,7 +158,7 @@ pub struct Event {
     pub member_entities: Vec<EntityId>,
 }
 
-/// A pre-written Tier 1 digest (spec §7.2): one row answers a whole scope.
+/// A pre-written Tier 1 digest: one row answers a whole scope.
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Rollup {
     /// What the digest covers.
@@ -191,7 +191,7 @@ pub struct EntityTally {
     pub place: Option<String>,
 }
 
-/// A stored correction: user signal the passes fold back in (Design Law 10).
+/// A stored correction: user signal the passes fold back in.
 ///
 /// Targets are **content-addressed** so they survive wipe-and-rebuild (row
 /// ids are regenerated every Pass 4 run): `place:{original_name}` renames a
@@ -223,8 +223,8 @@ pub struct Correction {
 /// anyone else would be an instruction the owner carries out by pressing
 /// undo. An agent's `record_correction` and the generic corrections route
 /// refuse them: the face layer changes only by the owner's hand, or a
-/// granted agent's face tool (Design Law 7), and what is held back from
-/// sharing only by the owner's (Design Law 6).
+/// granted agent's face tool, and what is held back from
+/// sharing only by the owner's.
 pub const OWNER_ONLY_CORRECTIONS: &[&str] = &[
     "person:",
     "face:",
@@ -322,7 +322,7 @@ pub trait BrainStore {
     /// All rollups in a scope, ordered by scope key descending (newest first).
     fn list_rollups(&self, scope: RollupScope) -> Result<Vec<Rollup>>;
 
-    /// Record a correction (Design Law 10). Never cleared by rebuilds.
+    /// Record a correction. Never cleared by rebuilds.
     fn record_correction(
         &self,
         target: &str,
@@ -340,7 +340,7 @@ pub trait BrainStore {
 
     /// Withdraw a correction. `false` if there was no such row.
     ///
-    /// Design Law 10 says a rebuild never clears a correction, and this is
+    /// A rebuild never clears a correction, and this is
     /// not a rebuild: it is the owner taking back something they said. What
     /// is left is what recognition read in the first place, because the
     /// remaining corrections are folded from scratch every time, so undoing

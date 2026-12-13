@@ -1,11 +1,11 @@
-//! Studio (spec §11): making a new picture from one the library holds by
+//! Studio: making a new picture from one the library holds by
 //! restoring it, restyling it, or giving it more room.
 //!
 //! The seam is [`Studio`]: a source image and an [`StudioOp`] in, a new
 //! image out, with one fact attached that nothing downstream may lose:
 //! **whether a trained model generated any of the pixels** ([`Made::generated`]).
-//! That fact decides how the result is labelled for ever after (Design
-//! Law 8): in the library, on the tile, and in the signed manifest inside
+//! That fact decides how the result is labelled for ever after:
+//! in the library, on the tile, and in the signed manifest inside
 //! the file.
 //!
 //! [`PixelStudio`] is the provider every build has. It is ordinary image

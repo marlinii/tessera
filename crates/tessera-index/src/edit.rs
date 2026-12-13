@@ -1,4 +1,4 @@
-//! Non-destructive editing (spec §8.3 `preview_edit` / `commit_edit`).
+//! Non-destructive editing (`preview_edit` / `commit_edit`).
 //!
 //! **The original is never opened for writing.** An edit reads the source
 //! frame, composes a new image, and writes it somewhere else: first as a

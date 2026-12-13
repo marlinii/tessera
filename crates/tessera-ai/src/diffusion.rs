@@ -5,8 +5,8 @@
 //! down to the model's size, partly dissolved into noise, and drawn back
 //! under a description of the style. How much is dissolved decides how much
 //! is the photo and how much is the model, and **any** of it being the
-//! model is what matters here: everything this returns is `generated`
-//! (Design Law 8), and is labelled so for good by everything downstream.
+//! model is what matters here: everything this returns is `generated`,
+//! and is labelled so for good by everything downstream.
 //!
 //! Restoring and expanding are not this model's work (it invents, where
 //! restoring must not), so those, and the plain styles, are handed to

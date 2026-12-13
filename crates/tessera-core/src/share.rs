@@ -1,4 +1,4 @@
-//! Sharing between hubs (spec §9.2–§9.3): peers, what each is granted, and
+//! Sharing between hubs: peers, what each is granted, and
 //! what each has asked for.
 //!
 //! **Pairing, not accounts.** A peer is a public key the owner has pinned,
@@ -9,7 +9,7 @@
 //!
 //! **Default deny, enforced at home.** A peer sees exactly what a live
 //! [`Share`] grants it and nothing else, and the owner's hub decides that on
-//! every request (Design Law 5). A share that was revoked, one that belongs
+//! every request. A share that was revoked, one that belongs
 //! to someone else, and one that never existed all read the same from the
 //! other side: there is no such share.
 //!
@@ -54,7 +54,7 @@ pub struct Peer {
     pub paired_at: Timestamp,
 }
 
-/// What a peer may do in a shared collection (spec §9.2).
+/// What a peer may do in a shared collection.
 ///
 /// In a space the owner's words for these are a *share* (`View`) and a
 /// *collaboration* (`Contribute`, `Curate`).
@@ -74,7 +74,7 @@ pub enum Role {
     Admin,
 }
 
-/// How much of the pixels a peer receives (spec §9.2).
+/// How much of the pixels a peer receives.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ContentLevel {
@@ -86,7 +86,7 @@ pub enum ContentLevel {
     Full,
 }
 
-/// How much of what the library *knows* a peer receives (spec §9.2).
+/// How much of what the library *knows* a peer receives.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryLevel {
@@ -131,13 +131,13 @@ impl Role {
 }
 
 /// One kind of photo a share takes in, or leaves out: every condition given
-/// must hold (spec §9.2). "Belleville in May 2024" is one selection; "the
+/// must hold. "Belleville in May 2024" is one selection; "the
 /// Job 42 album, and anything tagged *crew*" is two.
 ///
-/// **People** (§9.2's people-clusters) choose photos by who is in them, and
+/// **People** (people-clusters) choose photos by who is in them, and
 /// so are the one condition read from the face layer: inside the owner's
 /// hub, when the scope is evaluated, and nowhere else. What leaves is the
-/// photos; no face, box, vector or name goes with them (Design Law 7).
+/// photos; no face, box, vector or name goes with them.
 /// The rules are those of tags, for the same reason: what the detector
 /// thinks does not widen what leaves.
 ///
@@ -293,7 +293,7 @@ impl Selection {
 }
 
 /// What a share holds: every photo any `include` selection takes in, less
-/// every photo any `exclude` selection names (spec §9.2), and, beneath
+/// every photo any `exclude` selection names, and, beneath
 /// that and never overridden by it, less everything held back from sharing
 /// at all (vaulted, sensitive, gone).
 #[derive(Clone, Default, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -304,7 +304,7 @@ pub struct Scope {
     #[serde(default)]
     pub exclude: Vec<Selection>,
     /// Sensitive photos the owner chose, one by one, to send through this
-    /// share anyway (spec §9.1: sensitive is excluded from every grant
+    /// share anyway (sensitive is excluded from every grant
     /// unless explicitly added). Each is one the scope takes in; every other
     /// sensitive photo stays held back. Never a vaulted photo.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -441,7 +441,7 @@ pub struct Share {
     pub content: ContentLevel,
     /// How much of the library's knowledge they get.
     pub memory: MemoryLevel,
-    /// Whether their agents may search it through this hub (spec §8.7).
+    /// Whether their agents may search it through this hub.
     /// Off unless the owner turns it on: "family can view my photos, but
     /// their agents can't scrape them".
     pub agents: bool,
@@ -478,7 +478,7 @@ pub struct NewShare {
     pub space: Option<SpaceId>,
 }
 
-/// A joint gallery several peers look at and add to (spec §9.4): one of
+/// A joint gallery several peers look at and add to: one of
 /// the owner's albums, and a share of it to each member.
 ///
 /// The photos live here, in the owner's library (what a member adds is
@@ -744,7 +744,7 @@ pub struct RelayCollection {
 }
 
 /// One epoch's collection keys. A new epoch begins whenever someone who held
-/// the last one should not read what comes next (spec §9.3).
+/// the last one should not read what comes next.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct RelayEpoch {
     /// Counts up from 1.

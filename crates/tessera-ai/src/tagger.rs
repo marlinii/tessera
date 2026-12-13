@@ -1,5 +1,5 @@
-//! Real object tagging over the embedder Tessera already ships (spec §6
-//! Pass 2: "object & scene detection").
+//! Real object tagging over the embedder Tessera already ships (Pass 2:
+//! object and scene detection).
 //!
 //! The spec names a YOLO-class detector, and the [`ObjectDetector`] seam
 //! still takes one. This is the provider that makes the pass *real today*:
@@ -52,8 +52,8 @@ const LOGIT_SCALE: f32 = 100.0;
 /// At most this many labels per photo.
 const MAX_LABELS: usize = 5;
 
-/// The default vocabulary: everyday subjects, plus the field-work terms the
-/// launch vertical lives on (spec §17: Pure-Link job-site photos).
+/// The default vocabulary: everyday subjects, plus field-work terms (utility
+/// poles, job sites and their equipment).
 ///
 /// Closed by design. An open-ended tagger invents vocabulary the owner never
 /// searches for; this list is what a person would actually type.
@@ -203,8 +203,8 @@ pub const DEFAULT_VOCABULARY: &[&str] = &[
 /// Labels that mean someone was working, not visiting.
 ///
 /// A library of these is a job log, and saying so is the difference between
-/// "Jul 3 — O'Fallon" and "Work in O'Fallon". Drawn from the vocabulary's
-/// utility and field-work block (spec §17: the launch vertical).
+/// "Jul 3 · O'Fallon" and "Work in O'Fallon". Drawn from the vocabulary's
+/// utility and field-work block.
 pub fn is_fieldwork(label: &str) -> bool {
     matches!(
         label,

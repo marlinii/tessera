@@ -1,5 +1,5 @@
 //! The object-detection provider seam, a deterministic mock, and the object
-//! pass (spec §6 Pass 2: deep scan).
+//! pass (Pass 2, the deep scan).
 //!
 //! Detected labels land in the `tag` table as `ai` rows (and from there in
 //! FTS), so "every photo with a ladder in it" is a plain keyword search.
@@ -22,7 +22,7 @@ use tessera_core::{NewTag, PhotoId, PhotoStore, Result, TagStore};
 const MIN_CONFIDENCE: f32 = 0.05;
 
 /// Detects objects in an image, producing labeled detections. The production
-/// implementation is a YOLO-class model; providers are swappable per spec §12.
+/// implementation is a YOLO-class model; providers are swappable.
 pub trait ObjectDetector {
     /// What produced these facts: `"ocrs"`, `"mock"`, a model id.
     ///
@@ -134,8 +134,8 @@ where
 
     /// Call `before` with each photo just before it is handed to the
     /// provider, which, for a brain off this computer, is the moment it
-    /// leaves. The daemon records it there (spec §12: every photo sent is
-    /// logged).
+    /// leaves. The daemon records it there: every photo sent is
+    /// logged.
     pub fn sending(mut self, before: &'a dyn Fn(PhotoId)) -> Self {
         self.before = Some(before);
         self

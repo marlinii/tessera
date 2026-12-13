@@ -2,7 +2,7 @@
 //!
 //! This trait is deliberately AI-free: it stores plain `f32` vectors and does
 //! cosine math. The vectors themselves are produced by `tessera-ai` (the Pro
-//! tier); keeping their storage here preserves the free/paid seam (spec §4, §6.1).
+//! tier); keeping their storage here preserves the free/paid seam.
 
 use crate::error::Result;
 use crate::model::PhotoId;

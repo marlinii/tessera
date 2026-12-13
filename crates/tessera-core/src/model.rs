@@ -1,4 +1,4 @@
-//! Core domain model: the INDEX layer entities of the master spec (§7.1).
+//! Core domain model: the INDEX layer entities.
 
 use serde::{Deserialize, Serialize};
 
@@ -97,7 +97,7 @@ int_id!(
     AlbumId
 );
 int_id!(
-    /// Row identity of a vault (spec §9.1).
+    /// Row identity of a vault.
     VaultId
 );
 
@@ -112,7 +112,7 @@ impl std::fmt::Display for DeviceId {
 }
 
 /// Privacy tier. `Sensitive` is excluded from shares by default; `Vaulted` from
-/// everything (spec §9.1, Design Law 6). Auto-tiering happens in Pass 2.
+/// everything. Auto-tiering happens in Pass 2.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SensitivityTier {
@@ -222,7 +222,7 @@ impl AlbumKind {
     }
 }
 
-/// A single EXIF key/value pair (exploded and indexed, per spec §7.1).
+/// A single EXIF key/value pair (exploded and indexed).
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct ExifEntry {
     /// The EXIF tag name.
@@ -241,7 +241,7 @@ impl ExifEntry {
     }
 }
 
-/// A photo's reverse-geocoded location (offline; no network: spec §5.1).
+/// A photo's reverse-geocoded location (offline, with no network).
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Location {
     /// Latitude in decimal degrees.
@@ -332,7 +332,7 @@ pub struct Photo {
     pub vault: Option<VaultId>,
     /// Lifecycle status.
     pub status: PhotoStatus,
-    /// Technical quality measured at ingest (spec §6 Pass 1), when the file
+    /// Technical quality measured at ingest (Pass 1), when the file
     /// could be decoded.
     pub quality: Option<crate::quality::Quality>,
 }
@@ -443,7 +443,7 @@ impl NewAlbum {
     }
 }
 
-/// A trusted device (this hub or a paired phone): spec §7.1.
+/// A trusted device (this hub or a paired phone).
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Device {
     /// Stable identity.

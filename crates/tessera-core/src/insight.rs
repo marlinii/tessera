@@ -1,4 +1,4 @@
-//! The "you" dashboard (spec §10.6) shows the library to its owner as a set
+//! The "you" dashboard shows the library to its owner as a set
 //! of numbers: photos a month, the places most returned to, the
 //! cameras and phones carried, and where the owner has been.
 //!
