@@ -31,4 +31,4 @@ fi
 rm -rf "$PREFIX"
 
 echo "Tessera is uninstalled."
-echo "Your library is still in $DATA — delete that folder yourself if you want it gone."
+echo "Your library is still in $DATA. Delete that folder yourself if you want it gone."
