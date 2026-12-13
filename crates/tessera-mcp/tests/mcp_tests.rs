@@ -97,7 +97,7 @@ fn seeded() -> (McpServer<SqliteStore>, PhotoId, PhotoId, PhotoId, i64) {
     let event = store
         .put_event(
             EventKind::Gathering,
-            "Mar 1, 2025 — Fenton",
+            "Mar 1, 2025 · Fenton",
             Timestamp(MARCH),
             Timestamp(MARCH + day),
             Some("Fenton"),
@@ -108,7 +108,7 @@ fn seeded() -> (McpServer<SqliteStore>, PhotoId, PhotoId, PhotoId, i64) {
         .put_rollup(
             RollupScope::Month,
             "2025-03",
-            "Mar 2025 — 2 photos across 2 days.",
+            "Mar 2025: 2 photos across 2 days.",
             r#"{"photos":2,"days":2}"#,
         )
         .unwrap();
@@ -200,7 +200,7 @@ fn overview_summary_and_events() {
         json!({ "scope": "month", "id": "2025-03" }),
     );
     assert!(!err);
-    assert_eq!(summary["summary"], "Mar 2025 — 2 photos across 2 days.");
+    assert_eq!(summary["summary"], "Mar 2025: 2 photos across 2 days.");
     assert_eq!(summary["stats"]["photos"], 2);
 
     let (err, msg) = call_tool(
@@ -510,7 +510,7 @@ fn resources_serve_context_dumps_under_policy() {
         .put_rollup(
             tessera_core::RollupScope::Year,
             "2025",
-            "2025 — 2 photos across 2 days.",
+            "2025: 2 photos across 2 days.",
             "{}",
         )
         .unwrap();

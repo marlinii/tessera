@@ -436,10 +436,10 @@ where
                 None => match (kind, cluster.place.as_deref()) {
                     (EventKind::Trip, Some(place)) => format!("Trip to {place}"),
                     (EventKind::Job, Some(place)) => {
-                        format!("Work in {place} — {}", fmt_date(start))
+                        format!("Work in {place} · {}", fmt_date(start))
                     }
-                    (EventKind::Job, None) => format!("Work — {}", fmt_date(start)),
-                    (_, Some(place)) => format!("{} — {place}", fmt_date(start)),
+                    (EventKind::Job, None) => format!("Work · {}", fmt_date(start)),
+                    (_, Some(place)) => format!("{} · {place}", fmt_date(start)),
                     (_, None) => fmt_date(start),
                 },
             };
@@ -486,7 +486,7 @@ where
         for e in events {
             let terms = top_terms(e.words.iter().map(String::as_str), TOP_TERMS);
             let mut summary = format!(
-                "{} — {} · {} photos.",
+                "{}: {} · {} photos.",
                 e.title,
                 fmt_range(e.start, e.end),
                 e.photos.len()
@@ -560,7 +560,7 @@ where
                 .collect();
             let dated: Vec<i64> = photos.iter().filter_map(|f| f.taken).collect();
             let days = dated.iter().map(|&ms| day_key(ms)).collect::<HashSet<_>>();
-            let mut summary = format!("{place} — {} photos", photos.len());
+            let mut summary = format!("{place}: {} photos", photos.len());
             if !days.is_empty() {
                 summary.push_str(&format!(" across {} days", days.len()));
             }
@@ -721,7 +721,7 @@ fn scope_digest(
         top_n,
     );
 
-    let mut summary = format!("{label} — {} photos across {days} days.", photos.len());
+    let mut summary = format!("{label}: {} photos across {days} days.", photos.len());
     if !places.is_empty() {
         let names: Vec<&str> = places.iter().take(3).map(|&(p, _)| p).collect();
         summary.push_str(&format!(" Places: {}.", names.join(", ")));

@@ -127,7 +127,7 @@ fn an_export_is_what_the_library_knows_and_checks_out() {
         .store
         .put_event(
             EventKind::Job,
-            "Work in St. Louis — Mar 22, 2025",
+            "Work in St. Louis · Mar 22, 2025",
             Timestamp(MARCH_22),
             Timestamp(MARCH_22 + 3_600_000),
             Some("St. Louis"),
@@ -192,7 +192,7 @@ fn an_export_is_what_the_library_knows_and_checks_out() {
         named("St. Louis")["description"],
         "Three photos over two months."
     );
-    let ev = named("Work in St. Louis — Mar 22, 2025");
+    let ev = named("Work in St. Louis · Mar 22, 2025");
     assert_eq!(ev["photos"].as_array().unwrap().len(), 2);
     assert_eq!(ev["about"][0], named("St. Louis")["@id"]);
     assert_eq!(named("2025-03")["description"], "A working month.");
@@ -296,7 +296,7 @@ fn the_vault_never_leaves_and_sensitive_only_when_told() {
         .store
         .put_event(
             EventKind::Gathering,
-            "Mar 22, 2025 — St. Louis",
+            "Mar 22, 2025 · St. Louis",
             Timestamp(MARCH_22),
             Timestamp(MARCH_22 + 60_000),
             Some("St. Louis"),

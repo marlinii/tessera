@@ -181,7 +181,7 @@ fn march_library_builds_entities_events_and_rollups() {
     let gathering = &events[0];
     assert_eq!(gathering.kind, EventKind::Gathering);
     assert_eq!(gathering.place.as_deref(), Some("Fenton"));
-    assert_eq!(gathering.title, "Mar 22, 2025 — Fenton");
+    assert_eq!(gathering.title, "Mar 22, 2025 · Fenton");
     assert_eq!(gathering.member_entities, vec![fenton.id]);
     let trip = &events[1];
     assert_eq!(trip.kind, EventKind::Trip);
