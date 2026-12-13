@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version = "1.96" # c2pa 0.92
 license.workspace = true
 authors.workspace = true
-description = "Tessera's exports and content receipts: the library's knowledge written out as signed datasets, and the hub's signed word for each original. Part of the AGPL core — zero AI dependencies."
+description = "Tessera's exports and content receipts: the library's knowledge written out as signed datasets, and the hub's signed word for each original. Part of the AGPL core, with no AI dependencies."
 
 [dependencies]
 tessera-core = { path = "../tessera-core" }
