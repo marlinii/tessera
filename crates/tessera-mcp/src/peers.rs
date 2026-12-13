@@ -51,7 +51,7 @@ pub trait Federation {
 pub struct NoPeers;
 
 const NOT_SHARING: &str =
-    "this connection has no hub to ask — sharing runs in the Tessera daemon, not here";
+    "this connection has no hub to ask: sharing runs in the Tessera daemon, not here";
 
 impl Federation for NoPeers {
     fn shares(&self) -> Result<Value, String> {
@@ -115,7 +115,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "get_peer_summary",
-            "description": "One share from list_peer_shares in sum: how many photos, their span and photos a month — and, when the share carries facts, the places most photographed and the busiest days. The cheap first call before searching a share. The other hub answers by its owner's rules and records that an agent asked.",
+            "description": "One share from list_peer_shares in sum: how many photos, their span and photos a month, and, when the share carries facts, the places most photographed and the busiest days. The cheap first call before searching a share. The other hub answers by its owner's rules and records that an agent asked.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -139,7 +139,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "list_hubs",
-            "description": "The other Tessera hubs this library is paired with: each one's name, when it paired, what this library shares with it (and with what dials), and the spaces it is a member of. Read from this library alone — nothing is sent anywhere. Whose hub each is appears only for an agent the owner lets see people.",
+            "description": "The other Tessera hubs this library is paired with: each one's name, when it paired, what this library shares with it (and with what dials), and the spaces it is a member of. Read from this library alone: nothing is sent anywhere. Whose hub each is appears only for an agent the owner lets see people.",
             "inputSchema": { "type": "object", "properties": {} },
         }),
     ]

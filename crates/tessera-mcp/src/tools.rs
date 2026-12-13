@@ -113,12 +113,12 @@ fn data_and_write_definitions() -> Value {
     json!([
         {
             "name": "get_overview",
-            "description": "Orientation call: library stats, top entities, and recent events. Cheap — call this first.",
+            "description": "Orientation call: library stats, top entities, and recent events. Cheap: call this first.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
             "name": "get_summary",
-            "description": "A pre-written Tier-1 digest for a scope. One row answers a whole month/year/event/place — prefer this over fetching photos. Scope keys: month \"2025-03\", year \"2025\", event/place ids from get_events/get_overview.",
+            "description": "A pre-written Tier-1 digest for a scope. One row answers a whole month/year/event/place: prefer this over fetching photos. Scope keys: month \"2025-03\", year \"2025\", event/place ids from get_events/get_overview.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -171,7 +171,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "find_entity",
-            "description": "Find the things the library knows by name — places, and identified equipment like \"index 273\" or \"pole 12\" read off a photo. Use this instead of keyword search when the owner names a specific thing: search matches any photo whose text happens to contain those characters, this matches the thing itself.",
+            "description": "Find the things the library knows by name: places, and identified equipment like \"index 273\" or \"pole 12\" read off a photo. Use this instead of keyword search when the owner names a specific thing: search matches any photo whose text happens to contain those characters, this matches the thing itself.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -183,7 +183,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "get_entity",
-            "description": "One thing the library knows — a place, or a piece of equipment — and every photo of it, in capture order. This is how \"every photo of pole 273\" is answered exactly.",
+            "description": "One thing the library knows (a place, or a piece of equipment), and every photo of it, in capture order. This is how \"every photo of pole 273\" is answered exactly.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "id": { "type": "integer" } },
@@ -192,7 +192,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "get_highlights",
-            "description": "The best-looking photographs, highest aesthetic score first — the reel to show someone. Screenshots and documents are never included. Use this when asked for \"good\" or \"best\" photos rather than filtering search results yourself.",
+            "description": "The best-looking photographs, highest aesthetic score first: the reel to show someone. Screenshots and documents are never included. Use this when asked for \"good\" or \"best\" photos rather than filtering search results yourself.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -202,7 +202,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "get_on_this_day",
-            "description": "Photographs taken on this calendar day in earlier years, newest year first and the best-looking first within each — for \"what was I doing a year ago today\" and for surfacing a memory unasked. Screenshots, documents and anything sensitive are left out; a burst counts once.",
+            "description": "Photographs taken on this calendar day in earlier years, newest year first and the best-looking first within each, for \"what was I doing a year ago today\" and for surfacing a memory unasked. Screenshots, documents and anything sensitive are left out; a burst counts once.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -213,7 +213,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "get_forgotten_gems",
-            "description": "Forgotten gems: good photographs — among the library's best quarter — taken over a year ago that the owner has never opened in Tessera, the ones at a trip or gathering or with people in them first. For surfacing a memory unasked. Never work, never anything sensitive; a burst counts once and no day gives more than two. Each says the occasion it was taken at, if any, and whether a caption says people are in it.",
+            "description": "Forgotten gems: good photographs (among the library's best quarter) taken over a year ago that the owner has never opened in Tessera, with the ones at a trip or gathering or with people in them first. For surfacing a memory unasked. Never work, never anything sensitive; a burst counts once and no day gives more than two. Each says the occasion it was taken at, if any, and whether a caption says people are in it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -224,7 +224,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "get_suggestions",
-            "description": "Sets of photos the library thinks are worth gathering into an album, each with a sentence to offer it in: two people the owner named, in photos together none of which has been opened; someone named who has not been photographed for years; a trip or gathering never looked at. Few by design, and only of photos taken over a year ago, never opened in Tessera, never sensitive. For bringing one up unasked, gently — say the sentence, and make the album (answer_suggestion) only if the owner says yes. Suggestions about people come only when the owner has granted this agent the faces tools.",
+            "description": "Sets of photos the library thinks are worth gathering into an album, each with a sentence to offer it in: two people the owner named, in photos together none of which has been opened; someone named who has not been photographed for years; a trip or gathering never looked at. Few by design, and only of photos taken over a year ago, never opened in Tessera, never sensitive. For bringing one up unasked, gently: say the sentence, and make the album (answer_suggestion) only if the owner says yes. Suggestions about people come only when the owner has granted this agent the faces tools.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -234,7 +234,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "answer_suggestion",
-            "description": "WRITE — answer a suggestion from get_suggestions with the owner's word: yes makes an album of its photos, named for it; no puts it away, never to be offered again. Either is a correction the owner can undo. Only on the owner's say-so. Denied unless the owner granted it.",
+            "description": "WRITE: answer a suggestion from get_suggestions with the owner's answer. Yes makes an album of its photos, named for it; no puts it away, never to be offered again. Either is a correction the owner can undo. Only on the owner's say-so. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -260,7 +260,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "record_correction",
-            "description": "WRITE — record a correction the brain folds in on rebuild: target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event; \"asset:{label}\" with {\"label\": ...} renames a thing, merging it into that name if it already exists; \"asset-photo:{photo_id}\" with {\"assets\": [labels]} says what a photo is of, replacing what was read off it. Denied unless the owner granted it.",
+            "description": "WRITE: record a correction the brain applies on every rebuild. Target \"place:{name}\" with {\"label\": ...} renames a place; \"event:{time_start_ms}\" with {\"title\": ...} retitles an event; \"asset:{label}\" with {\"label\": ...} renames a thing, merging it into that name if it already exists; \"asset-photo:{photo_id}\" with {\"assets\": [labels]} says what a photo is of, replacing what was read off it. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -273,7 +273,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "label_cluster",
-            "description": "WRITE — name an anonymous person cluster (local-only; recorded as a correction). Denied unless the owner granted it.",
+            "description": "WRITE: name an anonymous person cluster (local-only; recorded as a correction). Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -285,7 +285,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "create_album",
-            "description": "WRITE — create an album, optionally with initial photos. Denied unless the owner granted it.",
+            "description": "WRITE: create an album, optionally with initial photos. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -297,7 +297,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "set_sensitivity",
-            "description": "WRITE — set a photo's sensitivity tier (public-ish | personal | sensitive). Denied unless the owner granted it; vaulting is a separate tool.",
+            "description": "WRITE: set a photo's sensitivity tier (public-ish | personal | sensitive). Denied unless the owner granted it; vaulting is a separate tool.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -309,7 +309,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "vault_photo",
-            "description": "WRITE — vault a photo: it disappears from every tool, share, and derived layer (Design Law 6). Only the owner can unvault, in the GUI. Denied unless the owner granted it.",
+            "description": "WRITE: vault a photo. It disappears from every tool, share, and derived layer (Design Law 6). Only the owner can unvault, in the GUI. Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "photo_id": { "type": "integer" } },
@@ -318,7 +318,7 @@ fn data_and_write_definitions() -> Value {
         },
         {
             "name": "tag_photos",
-            "description": "WRITE — add a keyword tag to photos (user-sourced; searchable immediately). Denied unless the owner granted it.",
+            "description": "WRITE: add a keyword tag to photos (user-sourced; searchable immediately). Denied unless the owner granted it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -437,7 +437,7 @@ fn get_summary<S: BrainStore>(store: &S, args: &Value) -> ToolResult {
         .map_err(|_| ToolError::Failed(format!("unknown scope: {scope_str}")))?;
     let Some(rollup) = store.get_rollup(scope, key)? else {
         return Err(ToolError::Failed(format!(
-            "no rollup for {scope_str}/{key} — the brain pass may not have run yet"
+            "no rollup for {scope_str}/{key}: the brain pass may not have run yet"
         )));
     };
     Ok(json!({
@@ -649,13 +649,13 @@ pub(crate) fn faces_on<S: FaceStore>(store: &S) -> Result<(), ToolError> {
         Ok(())
     } else if tessera_core::faces_on(store)? {
         Err(ToolError::Failed(
-            "the owner has not agreed to tell agents about people — they can, under \
-             Faces in the app — so nothing about people can be told"
+            "the owner has not agreed to tell agents about people (they can, under \
+             Faces in the app), so nothing about people can be told"
                 .into(),
         ))
     } else {
         Err(ToolError::Failed(
-            "faces are off in this library — nothing about people can be told".into(),
+            "faces are off in this library: nothing about people can be told".into(),
         ))
     }
 }
@@ -722,7 +722,7 @@ fn answer_suggestion<S: crate::Library>(store: &S, agent: &str, args: &Value) ->
         agent,
     )? {
         None => Err(ToolError::Failed(format!(
-            "nothing by {key} is suggested now — it may have been answered already"
+            "nothing by {key} is suggested now: it may have been answered already"
         ))),
         Some(tessera_core::suggest::Answered::Album(album)) => {
             Ok(json!({ "album": album.0, "made": true }))
@@ -805,7 +805,7 @@ fn find_similar<S: PhotoStore + VectorStore>(store: &S, sight: &Sight, args: &Va
         return Ok(json!({ "model": model, "photos": hits }));
     }
     Err(ToolError::Failed(format!(
-        "photo {} has no embedding — the embed pass has not covered it yet",
+        "photo {} has no embedding: the embed pass has not covered it yet",
         id.0
     )))
 }

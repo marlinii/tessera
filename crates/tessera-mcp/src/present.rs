@@ -114,7 +114,7 @@ pub fn definitions() -> Vec<Value> {
     vec![
         json!({
             "name": "display_photo",
-            "description": "PRESENTATION — open one photo full-size on the owner's screen. Returns the photo's facts and URLs, plus `shown`: when it is false no screen is attached, so describe the photo instead of pointing at it.",
+            "description": "PRESENTATION: open one photo full-size on the owner's screen. Returns the photo's facts and URLs, plus `shown`: when it is false no screen is attached, so describe the photo instead of pointing at it.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "id": { "type": "integer" } },
@@ -123,7 +123,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "display_results",
-            "description": "PRESENTATION — put a set of photos on screen as a titled grid. Give `photo_ids` to show a set you have already chosen, or `query` to run a keyword search and show what it finds.",
+            "description": "PRESENTATION: put a set of photos on screen as a titled grid. Give `photo_ids` to show a set you have already chosen, or `query` to run a keyword search and show what it finds.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -136,7 +136,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "show_comparison",
-            "description": "PRESENTATION — put 2 to 4 photos side by side, for \"which of these is better?\" moments.",
+            "description": "PRESENTATION: put 2 to 4 photos side by side, for \"which of these is better?\" moments.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -147,7 +147,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "open_album",
-            "description": "PRESENTATION — open an album on screen.",
+            "description": "PRESENTATION: open an album on screen.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "album_id": { "type": "integer" } },
@@ -156,7 +156,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "show_timeline",
-            "description": "PRESENTATION — go to the timeline (the library's default view), newest first.",
+            "description": "PRESENTATION: go to the timeline (the library's default view), newest first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -166,7 +166,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "navigate_to",
-            "description": "PRESENTATION — go somewhere the owner already knows: \"timeline\", \"highlights\", \"album:{id}\", \"event:{id}\", \"person:{id}\", or \"search:{words}\".",
+            "description": "PRESENTATION: go somewhere the owner already knows (\"timeline\", \"highlights\", \"album:{id}\", \"event:{id}\", \"person:{id}\", or \"search:{words}\").",
             "inputSchema": {
                 "type": "object",
                 "properties": { "target": { "type": "string" } },
@@ -175,7 +175,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "show_graph",
-            "description": "PRESENTATION — show how the library's entities connect, by how often they appear in the same photos. Pass `focus_entity` to center it on one. Returns the same nodes and edges it draws.",
+            "description": "PRESENTATION: show how the library's entities connect, by how often they appear in the same photos. Pass `focus_entity` to center it on one. Returns the same nodes and edges it draws.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -382,7 +382,7 @@ fn navigate_to<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult
             // then shows their name: only for an agent granted people.
             if !tools::sees_people(conn.store(), conn.agent())? {
                 return Err(ToolError::Failed(
-                    "people are not shared with this agent — the owner grants the faces tools"
+                    "people are not shared with this agent: the owner grants the faces tools"
                         .into(),
                 ));
             }
@@ -397,7 +397,7 @@ fn navigate_to<S: Library>(conn: &Connection<'_, S>, args: &Value) -> ToolResult
             shown(conn, View::Person { cluster_id: id }, json!({}))
         }
         other => Err(ToolError::Failed(format!(
-            "unknown target \"{other}\" — use timeline, highlights, album:{{id}}, event:{{id}}, person:{{id}}, or search:{{words}}"
+            "unknown target \"{other}\"; use timeline, highlights, album:{{id}}, event:{{id}}, person:{{id}}, or search:{{words}}"
         ))),
     }
 }

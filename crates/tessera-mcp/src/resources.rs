@@ -40,7 +40,7 @@ where
         json!({
             "uri": "memory://overview",
             "name": "Library overview",
-            "description": "Stats, top entities, recent events, and year digests — the orientation read.",
+            "description": "Stats, top entities, recent events, and year digests: the orientation read.",
             "mimeType": "application/json",
         }),
         json!({
