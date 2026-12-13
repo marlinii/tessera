@@ -70,6 +70,13 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    // Leave out the dependency list Google's tools add to an APK: it is
+    // encrypted for Google only, and F-Droid rejects it.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 // The Rust core and its Kotlin bindings, built fresh before every build
